@@ -1,6 +1,6 @@
 # ci.yml - the scope-baseline pipeline (tab 10, Nov 25): four required jobs
-# (lint, build-test, static, secrets) plus a 60-second fuzz smoke run on the
-# two decoder targets. codeql, supply-chain, qnx, qemu-nightly and release
+# (lint, build-test, static, secrets) plus a 60-second fuzz smoke run on each
+# decoder target (gbproto, gbrm, gbcrypto). codeql, supply-chain, qnx, qemu-nightly and release
 # are the documented target pipeline and are not set up here.
 #
 # Every action is pinned to a full commit SHA (version in the comment) and
@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
-      - run: sudo apt-get update && sudo apt-get install -y clang
+      - run: sudo apt-get update && sudo apt-get install -y clang libssl-dev
       - name: Build and unit tests (clang adds ASan + UBSan), warnings are errors
         env:
           CC: ${{ matrix.cc }}
@@ -70,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
-      - run: sudo apt-get update && sudo apt-get install -y cppcheck clang-tidy
+      - run: sudo apt-get update && sudo apt-get install -y cppcheck clang-tidy libssl-dev
       - name: cppcheck
         run: >
           cppcheck --std=c11 --enable=warning,style,portability --inline-suppr
@@ -87,8 +87,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
-      - run: sudo apt-get update && sudo apt-get install -y clang
-      - name: 60 s per target (UT-M1-03, UT-M3-02)
+      - run: sudo apt-get update && sudo apt-get install -y clang libssl-dev
+      - name: 60 s per target (UT-M1-03, UT-M3-02, gbcrypto decoders)
         run: |
           make -f host.mk CC=clang fuzz
           for t in build/fuzz/fuzz_*; do

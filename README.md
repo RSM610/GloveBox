@@ -8,14 +8,14 @@ attack or goes blind.
 Entry for the QNX Global Hackathon 2026, Automotive & Mobility. Built with
 QNX SDP 8.0 under the QNX Everywhere non-commercial licence.
 
-> **Status (Nov 27, 2026, PKT):** repo skeleton, the interface header (tab 3 v1), the
-> message codec `libgbproto` (M1) and the command table `libgbrm` (M3) with unit
-> tests and fuzz targets. Nothing in `svc/`, `host/`, `policy/` or `image/` is
-> built yet.
+> **Status (Dec 3, 2026, PKT):** repo skeleton, the interface header (tab 3 v1), the
+> message codec `libgbproto` (M1), the command table `libgbrm` (M3) and the crypto
+> library `libgbcrypto` (M2), with unit tests and fuzz targets. Nothing in `svc/`,
+> `host/`, `policy/` or `image/` is built yet.
 
 ## Build and test on any Linux host
 
-You need gcc or clang and make. No QNX licence is needed for this part.
+You need gcc or clang, make and the OpenSSL 3 headers (`libssl-dev` on Debian or Ubuntu). No QNX licence is needed for this part.
 
 ```sh
 make -f host.mk test                              # gcc, warnings are errors (objects in build/host-gcc-none/)
@@ -35,6 +35,7 @@ P1 and need QNX SDP 8.0.
 | `include/glovebox_msgs.h` | Interface contract v1: devctl subtypes, message structs, events, status codes |
 | `include/gbproto.h`, `lib/gbproto/` | Canonical wire codec: fixed-width little-endian, one encoding per value |
 | `include/gbrm.h`, `lib/gbrm/` | Which caller may send which command on which path; validation steps 1 to 5 |
+| `include/gbcrypto.h`, `lib/gbcrypto/` | All cryptography, over OpenSSL 3: driver key derivation (scrypt), vault key wrapping (AES-256-GCM), Ed25519, SHA-256, recovery codes |
 | `svc/` | keyd, vaultd, sentryd, canaryd, auditd, gbmaint (not started) |
 | `host/` | gbverify, gbcarve (not started) |
 | `policy/`, `image/`, `apps/` | Security policy, QNX image and SLM config, demo apps (not started) |

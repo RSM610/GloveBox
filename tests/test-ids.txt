@@ -9,3 +9,6 @@ UT-M1-02 unit gbproto
 UT-M1-03 fuzz gbproto
 UT-M3-01 unit gbrm
 UT-M3-02 fuzz gbrm
+UT-M2-01 unit gbcrypto
+UT-M2-02 unit gbcrypto
+UT-M2-03 unit gbcrypto

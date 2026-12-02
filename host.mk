@@ -42,7 +42,9 @@ ifneq ($(SANITIZE),none)
 UNITY_CFLAGS += -fsanitize=$(SANITIZE)
 endif
 
-LIB_SRC := lib/gbproto/gbproto.c lib/gbproto/gbproto_check.c lib/gbrm/gbrm_acl.c
+LIB_SRC := lib/gbproto/gbproto.c lib/gbproto/gbproto_check.c lib/gbrm/gbrm_acl.c \
+           lib/gbcrypto/gbcrypto.c
+LDLIBS  := -lcrypto
 LIB_OBJ := $(LIB_SRC:%.c=$(BUILD)/%.o)
 LIB     := $(BUILD)/libglovebox.a
 
@@ -74,7 +76,7 @@ tests: $(TEST_BIN)
 $(BUILD)/tests/%: tests/unit/%.c $(LIB) $(UNITY_OBJ) $(wildcard tests/unit/*/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Ithird_party/unity -Wno-missing-prototypes $< $(UNITY_OBJ) $(LIB) \
-	    $(LDFLAGS) -o $@
+	    $(LDFLAGS) $(LDLIBS) -o $@
 
 # Each test binary writes its Unity output to build/test-results/<module>/<test>.txt;
 # a failing binary fails the target after all have run.
@@ -100,16 +102,17 @@ fuzz: $(FUZZ_BIN) seeds
 
 # One valid message per type, so fuzzing starts past the header checks.
 seeds: build/fuzz/make_seeds
-	@mkdir -p build/fuzz/seeds/fuzz_gbproto build/fuzz/seeds/fuzz_gbrm
-	./build/fuzz/make_seeds build/fuzz/seeds/fuzz_gbproto build/fuzz/seeds/fuzz_gbrm
+	@mkdir -p build/fuzz/seeds/fuzz_gbproto build/fuzz/seeds/fuzz_gbrm build/fuzz/seeds/fuzz_gbcrypto
+	./build/fuzz/make_seeds build/fuzz/seeds/fuzz_gbproto build/fuzz/seeds/fuzz_gbrm \
+	    build/fuzz/seeds/fuzz_gbcrypto
 
 build/fuzz/make_seeds: tests/fuzz/make_seeds.c $(LIB_SRC) $(wildcard include/*.h) $(wildcard tests/unit/*/*.h)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $< $(LIB_SRC) -o $@
+	$(CC) $(CFLAGS) $< $(LIB_SRC) $(LDLIBS) -o $@
 
 build/fuzz/%: tests/fuzz/%.c $(LIB_SRC) $(wildcard include/*.h)
 	@mkdir -p $(dir $@)
-	$(CC) $(FUZZ_CFLAGS) $< $(LIB_SRC) -o $@
+	$(CC) $(FUZZ_CFLAGS) $< $(LIB_SRC) $(LDLIBS) -o $@
 
 clean:
 	rm -rf build

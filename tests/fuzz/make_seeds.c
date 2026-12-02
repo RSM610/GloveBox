@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "../unit/gbproto/samples.h"
+#include "gbcrypto.h"
 #include "gbrm.h"
 
 static int write_file(const char *dir, const char *name, const uint8_t *p, size_t n)
@@ -40,8 +41,8 @@ int main(int argc, char **argv)
     char name[64];
     size_t n;
 
-    if (argc != 3) {
-        (void)fprintf(stderr, "usage: %s <gbproto seed dir> <gbrm seed dir>\n", argv[0]);
+    if (argc != 4) {
+        (void)fprintf(stderr, "usage: %s <gbproto seeds> <gbrm seeds> <gbcrypto seeds>\n", argv[0]);
         return 2;
     }
     for (unsigned t = 1; t < GB_MT_COUNT; t++) {
@@ -87,6 +88,25 @@ int main(int argc, char **argv)
         wire[3] = first_role(c->roles);
         (void)snprintf(name, sizeof name, "%s.bin", c->name);
         if (write_file(argv[2], name, wire, n + 4) != 0)
+            return 1;
+    }
+    /* gbcrypto seeds: a valid recovery code, and one wrapped key */
+    {
+        uint8_t share[GB_SHARE_LEN];
+        char code[GB_RECOVERY_CHARS + 1u];
+        for (size_t i = 0; i < sizeof share; i++)
+            share[i] = (uint8_t)(i * 37u + 11u);
+        if (gbc_recovery_encode(share, code) != GB_OK ||
+            write_file(argv[3], "recovery.txt", (const uint8_t *)code, GB_RECOVERY_CHARS) != 0)
+            return 1;
+        const gb_key_t kek = {{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
+                               17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+                              32};
+        gb_key_t vkey = {{0}, 32};
+        const gbc_wrap_ctx_t ctx = {2u, GB_WRAP_PHONE, 1u}; /* not the fuzzer's context */
+        uint8_t blob[GBC_WRAPPED_MAX];
+        if (gbc_wrap(&kek, &ctx, &vkey, blob, sizeof blob, &n) != GB_OK ||
+            write_file(argv[3], "wrapped.bin", blob, n) != 0)
             return 1;
     }
     return 0;
