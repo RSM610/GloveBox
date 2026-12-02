@@ -1,9 +1,8 @@
 /*
  * glovebox_msgs.h - Glovebox interface contract, v1.
  *
- * Source of truth: master plan tab 3 "Interface specification" v1, frozen
- * Nov 26 2026 (mini-freeze Nov 29 PKT). Change only by a PR reviewed by
- * both track owners.
+ * Source of truth: master plan tab 3 "Interface specification" v1. Change
+ * only by a reviewed PR.
  *
  * These are the NATIVE structs that services fill in. They never cross a
  * process boundary as raw memory: libgbproto (gbproto.h) serializes them
@@ -66,8 +65,8 @@ _Static_assert(GB_SUB_SENTRY_CANARY_TICK <= 0xFF, "devctl subtype is 8 bits");
 _Static_assert(GB_SUB_KEYD_LOGIN >= 0xA0, "Glovebox subtypes start at 0xA0");
 
 #ifdef __QNX__
-/* qcc builds need _QNX_SOURCE (not only _POSIX_C_SOURCE) for <devctl.h>;
- * to be confirmed in spike S1. Host builds never include it. */
+/* qcc builds may need _QNX_SOURCE (not only _POSIX_C_SOURCE) for <devctl.h>;
+ * spike S1 checks this. Host builds never include it. */
 #include <devctl.h>
 /* One DCMD per devctl table row. The payload is the serialized wire buffer,
  * so every command is "to and from" a byte buffer of at most GB_WIRE_MAX. */
@@ -106,8 +105,7 @@ enum {
 };
 
 /* ---- message type ids carried in gb_hdr_t.type ----
- * Added in M1 (tab 3 names gb_hdr_t.type but not its values); to be
- * confirmed at the Nov 29 mini-freeze. Never renumber; append only. */
+ * Part of the wire format: never renumber, append only. */
 enum gb_msg_type {
     GB_MT_NONE = 0,
     GB_MT_STATUS_REP = 1, /* plain status reply */

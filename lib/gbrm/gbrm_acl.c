@@ -132,8 +132,7 @@ static bool self_event_type(uint32_t type)
 }
 
 /* Event types keyd and vaultd may report to sentryd (tab 3: "login failures,
- * denials, enrolment"; widened in M3 to the other keyd/vaultd lifecycle
- * events, to confirm at the Nov 29 mini-freeze). */
+ * denials, enrolment", plus the other keyd and vaultd lifecycle events). */
 static bool report_event_type(uint32_t type)
 {
     switch (type) {
@@ -221,9 +220,9 @@ static gb_status_t check_command(const struct gbrm_cmd *c, uint32_t path_cls, en
 gb_status_t gbrm_validate(enum gb_path path, uint32_t path_cls, uint8_t sub, enum gb_role role,
                           const uint8_t *in, size_t n, gb_msg_t *out, enum gbrm_step *step)
 {
-    enum gbrm_step dummy;
+    enum gbrm_step ignored;
     if (step == NULL)
-        step = &dummy;
+        step = &ignored;
     *step = GBRM_STEP_LENGTH;
     if (out == NULL)
         return GB_EINVAL;

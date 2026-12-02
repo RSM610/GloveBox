@@ -16,4 +16,4 @@ Rules the code keeps:
 - Handover: from the HANDOVER_STARTED marker on, every command is refused except HANDOVER, which only finishes the erase (a restart also finishes it). After it, everything is refused until the boot-time erase step.
 - A damaged keystore (bad header, zero header beside drivers, owner record that names no driver) makes keyd refuse everything.
 
-Done: core logic and keystore. Not started: QNX resource manager (`keyd_main.c`), vaultd client.
+There is no QNX resource manager or vaultd client yet, so keyd does not run on the target on its own.

@@ -1,6 +1,6 @@
 #!/bin/sh
-# coverage.sh - line coverage of every lib/*.c from a --coverage build,
-# using only gcov. Fails if any lib/ source has no coverage data.
+# coverage.sh - line coverage of every lib/ and svc/ .c file from a --coverage build,
+# using only gcov. Fails if any of those sources has no coverage data.
 #
 #   sh tests/coverage.sh <build dir> <minimum percent>
 #

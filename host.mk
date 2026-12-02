@@ -4,7 +4,7 @@
 #   make -f host.mk [CC=clang] [WERROR=1] [SANITIZE=address,undefined] all
 #   make -f host.mk test        run every unit test, results in build/test-results/
 #                               (objects go to build/host-<cc>-<sanitize>/)
-#   make -f host.mk coverage    gcc + gcov line coverage of lib/ (gate: 80%)
+#   make -f host.mk coverage    gcc + gcov line coverage of lib/ and svc/ (gate: 80%)
 #   make -f host.mk fuzz        libFuzzer targets (clang only), in build/fuzz/
 #
 # SPDX-License-Identifier: Apache-2.0
