@@ -44,7 +44,8 @@ endif
 
 LIB_SRC := lib/gbproto/gbproto.c lib/gbproto/gbproto_check.c lib/gbrm/gbrm_acl.c \
            lib/gbcrypto/gbcrypto.c svc/keyd/keystore.c svc/keyd/keyd_core.c
-LDLIBS  := -lcrypto
+# libm: Unity uses isinf, which QNX keeps in libm, not libc
+LDLIBS  := -lcrypto -lm
 LIB_OBJ := $(LIB_SRC:%.c=$(BUILD)/%.o)
 LIB     := $(BUILD)/libglovebox.a
 
@@ -102,7 +103,8 @@ fuzz: $(FUZZ_BIN) seeds
 
 # One valid message per type, so fuzzing starts past the header checks.
 seeds: build/fuzz/make_seeds
-	@mkdir -p build/fuzz/seeds/fuzz_gbproto build/fuzz/seeds/fuzz_gbrm build/fuzz/seeds/fuzz_gbcrypto
+	@mkdir -p build/fuzz/seeds/fuzz_gbproto build/fuzz/seeds/fuzz_gbrm build/fuzz/seeds/fuzz_gbcrypto \
+	    build/fuzz/corpus/fuzz_gbproto build/fuzz/corpus/fuzz_gbrm build/fuzz/corpus/fuzz_gbcrypto
 	./build/fuzz/make_seeds build/fuzz/seeds/fuzz_gbproto build/fuzz/seeds/fuzz_gbrm \
 	    build/fuzz/seeds/fuzz_gbcrypto
 
