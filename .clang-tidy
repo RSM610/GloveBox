@@ -1,0 +1,16 @@
+# clang-tidy for Glovebox (tab 10 "static" job): CERT C, bugprone and the
+# clang static analyzer, every finding an error. Two checks are off, with reasons:
+#  - bugprone-easily-swappable-parameters: fires on almost every function that
+#    takes two integers; our APIs use distinct enum types where it matters.
+#  - clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling:
+#    flags every memcpy/memset and asks for C11 Annex K (memset_s), which
+#    neither glibc nor QNX ships. Bounds are checked by the codec instead.
+Checks: >
+  -*,
+  cert-*,
+  bugprone-*,
+  clang-analyzer-*,
+  -bugprone-easily-swappable-parameters,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+WarningsAsErrors: '*'
+HeaderFilterRegex: '^include/'

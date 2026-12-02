@@ -1,0 +1,13 @@
+# Glovebox C style. CI runs: clang-format --dry-run --Werror (tab 10).
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100
+BreakBeforeBraces: Linux
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+IndentCaseLabels: false
+PointerAlignment: Right
+AlignConsecutiveMacros: Consecutive
+SortIncludes: CaseSensitive
+IncludeBlocks: Preserve

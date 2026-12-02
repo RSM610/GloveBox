@@ -1,0 +1,11 @@
+# Test IDs that must be covered before a merge (tab 7). One per line:
+#   <ID> <kind> <module>
+# unit: tests/trace.sh checks that a passing Unity test carries the ID.
+# fuzz: tests/trace.sh checks tests/fuzz/fuzz_<module>.c exists; the
+#       fuzz-smoke CI job runs it.
+# Add the line in the same PR that adds the test.
+UT-M1-01 unit gbproto
+UT-M1-02 unit gbproto
+UT-M1-03 fuzz gbproto
+UT-M3-01 unit gbrm
+UT-M3-02 fuzz gbrm
