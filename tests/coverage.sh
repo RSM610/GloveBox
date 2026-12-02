@@ -15,7 +15,7 @@ mkdir -p build
 : > "$report"
 fail=0
 
-for src in $(find lib -name '*.c' | sort); do
+for src in $(find lib svc -name "*.c" ! -name "*_main.c" | sort); do
     objdir="$build/$(dirname "$src")"
     line=$(gcov -n -o "$objdir" "$src" 2>/dev/null |
         awk -v f="$src" '

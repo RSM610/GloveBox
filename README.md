@@ -36,7 +36,8 @@ P1 and need QNX SDP 8.0.
 | `include/gbproto.h`, `lib/gbproto/` | Canonical wire codec: fixed-width little-endian, one encoding per value |
 | `include/gbrm.h`, `lib/gbrm/` | Which caller may send which command on which path; validation steps 1 to 5 |
 | `include/gbcrypto.h`, `lib/gbcrypto/` | All cryptography, over OpenSSL 3: driver key derivation (scrypt), vault key wrapping (AES-256-GCM), Ed25519, SHA-256, recovery codes |
-| `svc/` | keyd, vaultd, sentryd, canaryd, auditd, gbmaint (not started) |
+| `svc/keyd/` | keyd core and keystore; QNX resource manager not started |
+| `svc/` | vaultd, sentryd, canaryd, auditd, gbmaint (not started) |
 | `host/` | gbverify, gbcarve (not started) |
 | `policy/`, `image/`, `apps/` | Security policy, QNX image and SLM config, demo apps (not started) |
 | `tests/unit/` | Unity tests; the comment above each test names its tab 7 ID |

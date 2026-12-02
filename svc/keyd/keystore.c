@@ -1,0 +1,259 @@
+/*
+ * keystore.c - keystore slot codec and POSIX backend (M4).
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#include "keystore.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <openssl/crypto.h>
+
+static const uint8_t MAGIC_HDR[4] = {'G', 'B', 'K', 'H'};
+static const uint8_t MAGIC_DRV[4] = {'G', 'B', 'K', 'D'};
+#define KS_VERSION 1u
+#define KS_SUM_AT  (KS_SLOT_SIZE - GBC_SHA256_LEN)
+
+/* ---- POSIX backend ---- */
+
+gb_status_t ks_file_open(ks_file_t *f, const char *path, bool create)
+{
+    if (f == NULL || path == NULL)
+        return GB_EINVAL;
+    f->fd = -1;
+    int flags = O_RDWR;
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
+#endif
+    if (create)
+        flags |= O_CREAT;
+    const int fd = open(path, flags, S_IRUSR | S_IWUSR); /* 0600 */
+    if (fd < 0)
+        return errno == ENOENT ? GB_ENOENT : GB_EPERM;
+    f->fd = fd;
+    return GB_OK;
+}
+
+void ks_file_close(ks_file_t *f)
+{
+    if (f != NULL && f->fd >= 0) {
+        (void)close(f->fd);
+        f->fd = -1;
+    }
+}
+
+static gb_status_t file_read(void *ctx, uint32_t slot, uint8_t out[KS_SLOT_SIZE])
+{
+    const ks_file_t *f = ctx;
+    if (f == NULL || f->fd < 0 || slot >= KS_SLOTS)
+        return GB_EINVAL;
+    const off_t at = (off_t)slot * (off_t)KS_SLOT_SIZE;
+    const ssize_t n = pread(f->fd, out, KS_SLOT_SIZE, at);
+    if (n == (ssize_t)KS_SLOT_SIZE)
+        return GB_OK;
+    if (n >= 0) { /* past the end of a new file: a never-written slot */
+        memset(out + n, 0, KS_SLOT_SIZE - (size_t)n);
+        return GB_OK;
+    }
+    return GB_EINVAL;
+}
+
+static gb_status_t file_write(void *ctx, uint32_t slot, const uint8_t in[KS_SLOT_SIZE])
+{
+    const ks_file_t *f = ctx;
+    if (f == NULL || f->fd < 0 || slot >= KS_SLOTS)
+        return GB_EINVAL;
+    const off_t at = (off_t)slot * (off_t)KS_SLOT_SIZE;
+    if (pwrite(f->fd, in, KS_SLOT_SIZE, at) != (ssize_t)KS_SLOT_SIZE)
+        return GB_EFULL;
+    return fsync(f->fd) == 0 ? GB_OK : GB_EFULL; /* durable before we answer */
+}
+
+ks_backend_t ks_file_backend(ks_file_t *f)
+{
+    ks_backend_t b = {file_read, file_write, f};
+    return b;
+}
+
+/* ---- little-endian helpers ---- */
+
+static void put32(uint8_t *p, uint32_t v)
+{
+    for (unsigned i = 0; i < 4; i++)
+        p[i] = (uint8_t)(v >> (8u * i));
+}
+
+static uint32_t get32(const uint8_t *p)
+{
+    uint32_t v = 0;
+    for (unsigned i = 0; i < 4; i++)
+        v |= (uint32_t)p[i] << (8u * i);
+    return v;
+}
+
+static bool all_zero(const uint8_t *p, size_t n)
+{
+    uint8_t acc = 0;
+    for (size_t i = 0; i < n; i++)
+        acc |= p[i];
+    return acc == 0;
+}
+
+/* Seal: checksum over everything before it. */
+static gb_status_t seal_and_write(const ks_backend_t *b, uint32_t slot, uint8_t buf[KS_SLOT_SIZE])
+{
+    gb_status_t st = gbc_sha256(buf, KS_SUM_AT, buf + KS_SUM_AT);
+    if (st == GB_OK)
+        st = b->write(b->ctx, slot, buf);
+    OPENSSL_cleanse(buf, KS_SLOT_SIZE);
+    return st;
+}
+
+/* Read and check one slot: GB_ENOENT if all zero, GB_ECRYPTO if corrupt. */
+static gb_status_t read_checked(const ks_backend_t *b, uint32_t slot, const uint8_t magic[4],
+                                uint8_t buf[KS_SLOT_SIZE])
+{
+    if (b == NULL || b->read == NULL || slot >= KS_SLOTS)
+        return GB_EINVAL;
+    gb_status_t st = b->read(b->ctx, slot, buf);
+    if (st != GB_OK)
+        return st;
+    if (all_zero(buf, KS_SLOT_SIZE))
+        return GB_ENOENT;
+    uint8_t sum[GBC_SHA256_LEN];
+    st = gbc_sha256(buf, KS_SUM_AT, sum);
+    if (st != GB_OK)
+        return st;
+    if (!gbc_equal(sum, buf + KS_SUM_AT, sizeof sum) || memcmp(buf, magic, 4) != 0 ||
+        get32(buf + 4) != KS_VERSION || get32(buf + 8) != slot)
+        return GB_ECRYPTO; /* corrupt, foreign or moved slot: fail closed */
+    return GB_OK;
+}
+
+/* ---- header (slot 0) ---- */
+
+gb_status_t ks_store_header(const ks_backend_t *b, const ks_header_t *h)
+{
+    if (b == NULL || b->write == NULL || h == NULL || h->state > KS_ERASE_PENDING)
+        return GB_EINVAL;
+    uint8_t buf[KS_SLOT_SIZE];
+    memset(buf, 0, sizeof buf);
+    memcpy(buf, MAGIC_HDR, 4);
+    put32(buf + 4, KS_VERSION);
+    put32(buf + 8, 0u);
+    put32(buf + 12, h->epoch);
+    put32(buf + 16, h->state);
+    put32(buf + 20, h->owner);
+    memcpy(buf + 24, h->device_secret, GBC_SECRET_LEN);
+    return seal_and_write(b, 0u, buf);
+}
+
+gb_status_t ks_load_header(const ks_backend_t *b, ks_header_t *h)
+{
+    if (h == NULL)
+        return GB_EINVAL;
+    memset(h, 0, sizeof *h);
+    uint8_t buf[KS_SLOT_SIZE];
+    gb_status_t st = read_checked(b, 0u, MAGIC_HDR, buf);
+    if (st == GB_OK) {
+        h->epoch = get32(buf + 12);
+        h->state = get32(buf + 16);
+        h->owner = get32(buf + 20);
+        memcpy(h->device_secret, buf + 24, GBC_SECRET_LEN);
+        if (h->state > KS_ERASE_PENDING || h->owner > GB_MAX_DRIVERS) {
+            ks_header_wipe(h);
+            st = GB_ECRYPTO;
+        }
+    }
+    OPENSSL_cleanse(buf, sizeof buf);
+    return st;
+}
+
+/* ---- driver slots (1..100) ---- */
+
+static bool wrapped_len_ok(uint32_t len)
+{
+    return len == 0u || len == GBC_NONCE_LEN + 32u + GBC_TAG_LEN ||
+           len == GBC_NONCE_LEN + GB_MAX_VKEY + GBC_TAG_LEN;
+}
+
+gb_status_t ks_store_driver(const ks_backend_t *b, gb_driver_id_t d, const ks_driver_t *r)
+{
+    if (b == NULL || b->write == NULL || r == NULL || d < 1u || d > GB_MAX_DRIVERS ||
+        !wrapped_len_ok(r->phone_len) || !wrapped_len_ok(r->recovery_len))
+        return GB_EINVAL;
+    uint8_t buf[KS_SLOT_SIZE];
+    memset(buf, 0, sizeof buf);
+    size_t p = 0;
+    memcpy(buf, MAGIC_DRV, 4);
+    put32(buf + 4, KS_VERSION);
+    put32(buf + 8, d);
+    p = 12;
+    put32(buf + p, r->enrolled);
+    put32(buf + p + 4, r->fail_count);
+    put32(buf + p + 8, r->vkey_len);
+    put32(buf + p + 12, r->phone_len);
+    p += 16;
+    memcpy(buf + p, r->phone, GBC_WRAPPED_MAX);
+    p += GBC_WRAPPED_MAX;
+    put32(buf + p, r->recovery_len);
+    p += 4;
+    memcpy(buf + p, r->recovery, GBC_WRAPPED_MAX);
+    return seal_and_write(b, d, buf);
+}
+
+gb_status_t ks_load_driver(const ks_backend_t *b, gb_driver_id_t d, ks_driver_t *r)
+{
+    if (r == NULL)
+        return GB_EINVAL;
+    memset(r, 0, sizeof *r);
+    if (d < 1u || d > GB_MAX_DRIVERS)
+        return GB_EINVAL;
+    uint8_t buf[KS_SLOT_SIZE];
+    gb_status_t st = read_checked(b, d, MAGIC_DRV, buf);
+    if (st == GB_OK) {
+        size_t p = 12;
+        r->enrolled = get32(buf + p);
+        r->fail_count = get32(buf + p + 4);
+        r->vkey_len = get32(buf + p + 8);
+        r->phone_len = get32(buf + p + 12);
+        p += 16;
+        memcpy(r->phone, buf + p, GBC_WRAPPED_MAX);
+        p += GBC_WRAPPED_MAX;
+        r->recovery_len = get32(buf + p);
+        p += 4;
+        memcpy(r->recovery, buf + p, GBC_WRAPPED_MAX);
+        if (r->enrolled > 1u || !wrapped_len_ok(r->phone_len) || !wrapped_len_ok(r->recovery_len) ||
+            (r->vkey_len != 32u && r->vkey_len != 64u)) {
+            ks_driver_wipe(r);
+            st = GB_ECRYPTO;
+        }
+    }
+    OPENSSL_cleanse(buf, sizeof buf);
+    return st;
+}
+
+gb_status_t ks_erase_slot(const ks_backend_t *b, uint32_t slot)
+{
+    if (b == NULL || b->write == NULL || slot >= KS_SLOTS)
+        return GB_EINVAL;
+    uint8_t zero[KS_SLOT_SIZE];
+    memset(zero, 0, sizeof zero);
+    return b->write(b->ctx, slot, zero);
+}
+
+void ks_header_wipe(ks_header_t *h)
+{
+    if (h != NULL)
+        OPENSSL_cleanse(h, sizeof *h);
+}
+
+void ks_driver_wipe(ks_driver_t *r)
+{
+    if (r != NULL)
+        OPENSSL_cleanse(r, sizeof *r);
+}

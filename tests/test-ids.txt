@@ -12,3 +12,7 @@ UT-M3-02 fuzz gbrm
 UT-M2-01 unit gbcrypto
 UT-M2-02 unit gbcrypto
 UT-M2-03 unit gbcrypto
+UT-M4-01 unit keyd
+UT-M4-02 unit keyd
+UT-M4-03 unit keyd
+UT-SR30-01 unit keyd
