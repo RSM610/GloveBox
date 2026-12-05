@@ -20,17 +20,16 @@ static const uint8_t MAGIC_DRV[4] = {'G', 'B', 'K', 'D'};
 
 /* ---- POSIX backend ---- */
 
-/* A regular file only we can read and write, or a block device (the raw
- * partition on the target); never followed through a symlink. */
+/* Only we can read or write it: a block device (the raw partition on the
+ * target) or a regular file with one link; never followed through a
+ * symlink. */
 static bool keystore_node_ok(int fd)
 {
     struct stat sb;
     if (fstat(fd, &sb) != 0)
         return false;
-    if (S_ISBLK(sb.st_mode))
-        return true;
-    return S_ISREG(sb.st_mode) && sb.st_nlink == 1 && sb.st_uid == geteuid() &&
-           (sb.st_mode & (S_IRWXG | S_IRWXO)) == 0;
+    const bool node = S_ISBLK(sb.st_mode) || (S_ISREG(sb.st_mode) && sb.st_nlink == 1);
+    return node && sb.st_uid == geteuid() && (sb.st_mode & (S_IRWXG | S_IRWXO)) == 0;
 }
 
 gb_status_t ks_file_open(ks_file_t *f, const char *path, bool create)

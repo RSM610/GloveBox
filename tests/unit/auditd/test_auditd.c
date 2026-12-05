@@ -8,6 +8,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
@@ -469,6 +470,11 @@ static void test_tampered_log_left_alone(void)
     buf[GBA_HDR_LEN + 2u * gba_rec_len() + 150u] ^= 1u;
     write_log(buf, n);
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, auditd_init(&ad, &env));
+    /* a failed start keeps neither the log open nor the signing key */
+    TEST_ASSERT_EQUAL_INT(-1, ad.fd);
+    TEST_ASSERT_EQUAL_size_t(0, ad.key.len);
+    const uint8_t zero[sizeof ad.key.b] = {0};
+    TEST_ASSERT_EQUAL_MEMORY(zero, ad.key.b, sizeof zero);
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, append_one("c"));
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, self_one(1, GB_SRC_KEYD));
     (void)gbp_init(&req, GB_MT_ERASE_CERT);
@@ -582,6 +588,41 @@ static void test_first_start_crash(void)
     }
 }
 
+/* With an anchor on disk the log must exist: a deleted log is refused and
+ * not recreated */
+static void test_deleted_log_not_recreated(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, append_one("a"));
+    auditd_shutdown(&ad);
+    TEST_ASSERT_EQUAL_INT(0, unlink(log_path));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, auditd_init(&ad, &env));
+    struct stat sb;
+    TEST_ASSERT_EQUAL_INT(-1, lstat(log_path, &sb));
+    TEST_ASSERT_EQUAL_INT(ENOENT, errno);
+}
+
+/* First start: if the anchor cannot be written after GENESIS, nothing more
+ * is logged, so the next start (anchor writable again) is not refused as a
+ * log with records but no anchor */
+static void test_first_anchor_fails(void)
+{
+    auditd_shutdown(&ad);
+    TEST_ASSERT_EQUAL_INT(0, unlink(log_path));
+    TEST_ASSERT_EQUAL_INT(0, unlink(key_path));
+    TEST_ASSERT_EQUAL_INT(0, unlink(anchor_path));
+    char missing[sizeof anchor_path + 16];
+    (void)snprintf(missing, sizeof missing, "%s/none/audit.anchor", dir);
+    env.anchor_path = missing; /* its directory does not exist */
+    TEST_ASSERT_NOT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));
+    env.anchor_path = anchor_path;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));
+    uint8_t pub[32];
+    key_info(pub);
+    gba_verifier_t v;
+    TEST_ASSERT_EQUAL_INT(GBA_OK, verify_file(pub, &v));
+    TEST_ASSERT_EQUAL_UINT64(2, v.records); /* GENESIS, then this start */
+}
+
 /* A write that fails part-way is cut back; the chain on disk stays whole */
 static void test_failed_write_rolled_back(void)
 {
@@ -646,6 +687,36 @@ static void test_rate_limit_sliding(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, self_one(5, GB_SRC_KEYD));
     clock_ns -= 2u; /* a clock that went back: no room */
     TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, self_one(5, GB_SRC_KEYD));
+}
+
+/* Drops are logged under the source that made them, even when the same
+ * client goes on as another source before the count was logged */
+static void test_drops_keep_their_source(void)
+{
+    for (int i = 0; i < 12; i++)
+        (void)self_one(9, GB_SRC_VAULTD);                         /* 2 dropped */
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, self_one(9, GB_SRC_KEYD)); /* 1 dropped */
+    clock_ns += AUDITD_SEC_NS;
+    auditd_tick(&ad);
+    uint8_t pub[32];
+    key_info(pub);
+    size_t n = 0;
+    uint8_t *buf = read_log(&n);
+    gba_verifier_t v;
+    gba_verify_begin(&v, pub);
+    TEST_ASSERT_EQUAL_INT(GBA_OK, gba_verify_header(&v, buf, n));
+    uint64_t by_vaultd = 0, by_keyd = 0;
+    for (size_t off = GBA_HDR_LEN; off < n; off += gba_rec_len()) {
+        gb_event_t e;
+        TEST_ASSERT_EQUAL_INT(GBA_OK, gba_verify_record(&v, buf + off, gba_rec_len(), &e));
+        if (e.type == EV_REPORT_DROPPED && e.source == GB_SRC_VAULTD)
+            by_vaultd += e.dropped_total;
+        if (e.type == EV_REPORT_DROPPED && e.source == GB_SRC_KEYD)
+            by_keyd += e.dropped_total;
+    }
+    free(buf);
+    TEST_ASSERT_EQUAL_UINT64(2, by_vaultd);
+    TEST_ASSERT_EQUAL_UINT64(1, by_keyd);
 }
 
 /* More clients than slots: a reused slot's drop count is logged first */
@@ -841,6 +912,30 @@ static void test_second_genesis_refused(void)
     gb_key_wipe(&k);
 }
 
+/* Called directly, without the resource manager's checks: an event that
+ * fails the shape check is refused, nothing is logged and nothing signed */
+static void test_handle_rechecks_shape(void)
+{
+    struct stat before, after;
+    TEST_ASSERT_EQUAL_INT(0, stat(log_path, &before));
+    event_req(EV_TYPE_LAST + 1u, GB_SRC_SENTRYD, "x");
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, auditd_handle(&ad, GB_SUB_AUDIT_APPEND, 0, &req, &rep));
+    event_req(EV_SECPOL_DENY, GB_SRC_LAST + 1u, "x");
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, auditd_handle(&ad, GB_SUB_AUDIT_SELF, 1, &req, &rep));
+    /* a certificate for a driver that cannot exist is never signed */
+    const gb_driver_id_t bad[] = {0u, GB_MAX_DRIVERS + 1u};
+    for (size_t i = 0; i < 2; i++) {
+        (void)gbp_init(&req, GB_MT_ERASE_CERT);
+        req.u.erase_cert.body.driver = bad[i];
+        req.u.erase_cert.body.domain = bad[i];
+        TEST_ASSERT_EQUAL_UINT32(GB_EINVAL,
+                                 auditd_handle(&ad, GB_SUB_AUDIT_SIGN_CERT, 0, &req, &rep));
+        TEST_ASSERT_EACH_EQUAL_UINT8(0, rep.u.erase_cert.sig, sizeof rep.u.erase_cert.sig);
+    }
+    TEST_ASSERT_EQUAL_INT(0, stat(log_path, &after));
+    TEST_ASSERT_EQUAL_INT64((int64_t)before.st_size, (int64_t)after.st_size);
+}
+
 /* Start refuses what it cannot work with */
 static void test_init_checks(void)
 {
@@ -877,15 +972,19 @@ int main(void)
     RUN_TEST(test_key_rules);
     RUN_TEST(test_stale_tmp_key);
     RUN_TEST(test_first_start_crash);
+    RUN_TEST(test_deleted_log_not_recreated);
+    RUN_TEST(test_first_anchor_fails);
     RUN_TEST(test_failed_write_rolled_back);
     RUN_TEST(test_self_rate_limit);
     RUN_TEST(test_rate_limit_sliding);
+    RUN_TEST(test_drops_keep_their_source);
     RUN_TEST(test_rate_slots_reused);
     RUN_TEST(test_sign_cert);
     RUN_TEST(test_reserved_types_refused);
     RUN_TEST(test_sync_policy);
     RUN_TEST(test_library_edges);
     RUN_TEST(test_second_genesis_refused);
+    RUN_TEST(test_handle_rechecks_shape);
     RUN_TEST(test_init_checks);
     return UNITY_END();
 }

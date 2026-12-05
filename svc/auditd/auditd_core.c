@@ -247,9 +247,12 @@ static gb_status_t append(auditd_t *a, gb_event_t *e, bool sync_now)
     a->next_seq++;
     memcpy(a->prev, next, sizeof next);
     a->dirty = true;
-    if (a->env.mirror.mirror != NULL)
+    if (sync_now || e->sev >= SEV_HIGH)
+        st = sync_log(a);
+    /* the mirror shows only what the log holds: after the fsync, if any */
+    if (st == GB_OK && a->env.mirror.mirror != NULL)
         a->env.mirror.mirror(a->env.mirror.ctx, e);
-    return (sync_now || e->sev >= SEV_HIGH) ? sync_log(a) : GB_OK;
+    return st;
 }
 
 static gb_status_t write_genesis(auditd_t *a)
@@ -338,7 +341,11 @@ static gb_status_t create_log(auditd_t *a)
         st = gba_genesis_prev(a->prev);
     if (st == GB_OK)
         st = sync_dir_of(a->env.log_path);
-    return st == GB_OK ? write_genesis(a) : st;
+    if (st == GB_OK)
+        st = write_genesis(a);
+    /* sync_log only tries to move the anchor. Without one, a log with more
+     * than GENESIS is refused at the next start, so record 2 waits for it. */
+    return st == GB_OK ? store_anchor(a) : st;
 }
 
 static gb_status_t load_or_make_key(auditd_t *a, bool log_has_records)
@@ -373,7 +380,9 @@ static gb_status_t start(auditd_t *a)
     if (st != GB_OK)
         return st;
 
-    a->fd = open(env->log_path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+    /* With an anchor, the log must already exist: never create it then. */
+    const int create = anchor_seq == 0u ? O_CREAT : 0;
+    a->fd = open(env->log_path, O_RDWR | create | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (a->fd < 0 || fstat(a->fd, &sb) != 0 || !own_file(&sb, false))
         return GB_ECRYPTO;
     uint64_t torn = 0;
@@ -403,7 +412,13 @@ gb_status_t auditd_init(auditd_t *a, const auditd_env_t *env)
     a->fd = -1;
     const gb_status_t st = start(a);
     if (st != GB_OK) {
-        a->broken = true; /* refuse appends; never write over what is there */
+        /* refuse appends, never write over what is there, and keep neither
+         * the descriptor nor the signing key */
+        if (a->fd >= 0)
+            (void)close(a->fd);
+        a->fd = -1;
+        gb_key_wipe(&a->key);
+        a->broken = true;
         a->key_ok = false;
         return st;
     }
@@ -466,6 +481,8 @@ static gb_status_t do_self(auditd_t *a, uint32_t client, gb_event_t *e, uint64_t
     auditd_rate_t *r = rate_slot(a, client);
     const uint64_t t = now(a);
     r->last_ns = t;
+    if (r->dropped > 0u && r->source != e->source)
+        (void)log_drops(a, r); /* drops are logged under the source that made them */
     r->source = e->source;
     /* accepted[next] is the oldest of the last AUDITD_SELF_PER_SEC accepted:
      * room only if it is a full second old (a clock that went back: no room). */
@@ -496,7 +513,7 @@ void auditd_tick(auditd_t *a)
             t - r->drop_since_ns >= AUDITD_SEC_NS)
             (void)log_drops(a, r);
     }
-    if (a->dirty && (t < a->synced_ns || t - a->synced_ns >= AUDITD_SYNC_NS))
+    if (!a->broken && a->dirty && (t < a->synced_ns || t - a->synced_ns >= AUDITD_SYNC_NS))
         (void)sync_log(a);
 }
 
@@ -542,8 +559,8 @@ gb_status_t auditd_handle(auditd_t *a, uint8_t sub, uint32_t client, gb_msg_t *r
         return GB_EINVAL;
     const struct gbrm_cmd *c = gbrm_lookup(sub);
     if (a == NULL || rep == NULL || c == NULL || c->path != GB_PATH_AUDIT ||
-        req->u.h.type != c->req_type)
-        return GB_EINVAL;
+        req->u.h.type != c->req_type || gbp_check(req) != GB_OK)
+        return GB_EINVAL; /* the shape check again: nothing below uses an unchecked field */
     (void)gbp_init(rep, c->rep_type);
     const gb_hdr_t hdr = rep->u.h;
 

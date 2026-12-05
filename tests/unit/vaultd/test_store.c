@@ -87,13 +87,20 @@ static void test_arguments(void)
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, vs_dead_empty(root, GB_MAX_DRIVERS + 1u));
 }
 
-/* A root that is a file, not a directory, is refused */
+/* A root that is a file, or a directory others can use, is refused */
 static void test_root_must_be_directory(void)
 {
     char p[96];
     sub(p, sizeof p, "file");
     write_bytes(p, 1);
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, vs_init(p));
+    /* a root others can enter or change is not vaultd's */
+    TEST_ASSERT_EQUAL_INT(0, chmod(root, 0750));
+    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, vs_init(root));
+    TEST_ASSERT_EQUAL_INT(0, chmod(root, 0701));
+    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, vs_init(root));
+    TEST_ASSERT_EQUAL_INT(0, chmod(root, 0700));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, vs_init(root));
 }
 
 /* Files vaultd did not write: too big, not a regular file */

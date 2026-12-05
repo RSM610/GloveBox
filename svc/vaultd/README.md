@@ -13,12 +13,15 @@ Rules the code keeps:
 
 - Every start is LOCKDOWN with every vault locked, written to the state file. LOCKDOWN is also entered on `VAULT_LOCKDOWN`, a BLIND or GAP heartbeat, or a heartbeat older than 3 periods (checked on every tick and every data request; a clock that runs backwards counts as stale).
 - LOCKDOWN ends only with `VAULT_UNLOCK` carrying `GB_F_REAUTH`, after a fresh HEALTHY heartbeat that arrived after the LOCKDOWN began.
+- Outside LOCKDOWN an unlock still runs the watchdog first and needs a HEALTHY monitor: SUSPECT keeps an open vault working but opens none.
 - One vault is open at a time; keyd locks the old one first. A wrong key for the open vault locks it.
 - Data commands work only on the open vault. Each checks `<class>_read` or `<class>_write` (tokens: `tokens_own`, and each app type sees only its own tokens) with the permission callback, which is `secpol_check_permission()` on QNX. A caller with no type, or a type containing `/`, is refused. Every denial is reported as `EV_VAULT_ACCESS_DENIED`.
 - A record or check file that does not decrypt is an error, never data.
 - Destroy first renames `<ddd>` to `<ddd>.dead` (atomic), empties it, then asks auditd to sign the erase certificate; the marker goes once it is signed. After a crash, the next start empties any marker at once and `vaultd_tick` gets the owed certificate. If auditd is down the vault is still gone and a retry asks only for the certificate. `DESTROY_ALL` reports the totals of the whole run across keyd's retries and vaultd restarts: a `run` file holds them from the run's first step until the reply that reports them, and while it exists `vaultd_tick` leaves owed certificates to keyd's retry. A `run` file vaultd did not write stops the start.
 - At most 512 records per class per driver, so `VAULT_LIST` stays bounded, and at most 64 tokens per app type, so no app can fill the class for the others.
 - Symlinks, or files where vaultd keeps a directory, are refused (a symlinked `<ddd>` stops the start); destroy never deletes outside the vault.
+- The vault root must be vaultd's own directory with no group or other access.
+- `vaultd_handle` checks the message shape again (driver and class ranges, lengths), so a direct call never indexes by an unchecked field.
 - `vaultd_t` is not thread-safe: the resource manager holds one mutex around every call.
 - The fallback takes 32-byte vault keys only; keyd's `vkey_len` must be 32 with this path.
 

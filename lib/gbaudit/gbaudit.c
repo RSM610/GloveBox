@@ -12,7 +12,11 @@ static const char LABEL_REC[] = "GBX-AUDIT-v1";
 static const char LABEL_CERT[] = "GBX-CERT-v1";
 static const char LABEL_ANCHOR[] = "GBX-ANCHOR-v1";
 
-#define LABEL_REC_LEN    (sizeof LABEL_REC - 1u)
+#define LABEL_REC_LEN (sizeof LABEL_REC - 1u)
+/* signing buffers hold the longest label and a whole wire message */
+#define LABEL_MAX (sizeof LABEL_ANCHOR - 1u)
+_Static_assert(sizeof LABEL_REC - 1u <= LABEL_MAX, "label longer than LABEL_MAX");
+_Static_assert(sizeof LABEL_CERT - 1u <= LABEL_MAX, "label longer than LABEL_MAX");
 #define SIG_OFF_FROM_END GBC_ED25519_SIG /* sig is the last field of a record */
 
 static void put32(uint8_t *p, uint32_t v)
@@ -30,13 +34,7 @@ static void put64(uint8_t *p, uint64_t v)
 /* Every event encodes to the same length: all its fields are fixed-width. */
 size_t gba_rec_len(void)
 {
-    gb_msg_t m;
-    (void)gbp_init(&m, GB_MT_EVENT);
-    m.u.event.type = EV_GENESIS;
-    m.u.event.source = GB_SRC_AUDITD;
-    uint8_t wire[GB_WIRE_MAX];
-    size_t n = 0;
-    return gbp_encode(&m, wire, sizeof wire, &n) == GB_OK ? n : 0u;
+    return gbp_wire_size(GB_MT_EVENT, 0u); /* events are fixed length */
 }
 
 void gba_header(uint8_t out[GBA_HDR_LEN])
@@ -56,7 +54,7 @@ gb_status_t gba_genesis_prev(uint8_t out[GBC_SHA256_LEN])
 static gb_status_t sign_labelled(const gb_key_t *priv, const char *label, size_t llen,
                                  const uint8_t *data, size_t n, uint8_t sig[GBC_ED25519_SIG])
 {
-    uint8_t buf[sizeof LABEL_REC + GB_WIRE_MAX];
+    uint8_t buf[LABEL_MAX + GB_WIRE_MAX];
     if (llen + n > sizeof buf)
         return GB_EINVAL;
     memcpy(buf, label, llen);
@@ -67,7 +65,7 @@ static gb_status_t sign_labelled(const gb_key_t *priv, const char *label, size_t
 static bool verify_labelled(const uint8_t pub[GBC_ED25519_PUB], const char *label, size_t llen,
                             const uint8_t *data, size_t n, const uint8_t sig[GBC_ED25519_SIG])
 {
-    uint8_t buf[sizeof LABEL_REC + GB_WIRE_MAX];
+    uint8_t buf[LABEL_MAX + GB_WIRE_MAX];
     if (llen + n > sizeof buf)
         return false;
     memcpy(buf, label, llen);

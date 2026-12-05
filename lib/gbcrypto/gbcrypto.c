@@ -246,6 +246,11 @@ gb_status_t gbc_open(const gb_key_t *key, const uint8_t *aad, size_t aad_len, co
     const size_t ct_len = in_len - GBC_NONCE_LEN - GBC_TAG_LEN;
     if (cap < ct_len)
         return GB_EFULL;
+    /* pt is written (and wiped on a bad tag) while in is still read: they
+     * must not overlap, as in gbc_seal */
+    if (ct_len != 0u && (uintptr_t)pt < (uintptr_t)in + in_len &&
+        (uintptr_t)in < (uintptr_t)pt + ct_len)
+        return GB_EINVAL;
 
     uint8_t tag[GBC_TAG_LEN];
     memcpy(tag, in + GBC_NONCE_LEN + ct_len, GBC_TAG_LEN);

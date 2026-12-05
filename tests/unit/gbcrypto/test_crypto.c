@@ -509,6 +509,18 @@ static void test_guards(void)
     const uint8_t zero[12 + 32 + 16] = {0};
     TEST_ASSERT_EQUAL_MEMORY(zero, blob, sizeof zero);
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbc_seal(&k, NULL, 0, blob + 4, 16, blob, sizeof blob, &n));
+
+    /* open refuses overlapping buffers too, and leaves the input untouched */
+    uint8_t sealed[12 + 32 + 16], copy[sizeof sealed], pt[64];
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbc_seal(&k, NULL, 0, vk.b, 32, sealed, sizeof sealed, &n));
+    memcpy(copy, sealed, sizeof sealed);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbc_open(&k, NULL, 0, sealed, n, sealed + 4, 40, &n));
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbc_open(&k, NULL, 0, sealed + 8, 60 - 8, sealed, 60, &n));
+    TEST_ASSERT_EQUAL_MEMORY(copy, sealed, sizeof sealed);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK,
+                             gbc_open(&k, NULL, 0, sealed, sizeof sealed, pt, sizeof pt, &n));
+    TEST_ASSERT_EQUAL_size_t(32, n);
+    TEST_ASSERT_EQUAL_MEMORY(vk.b, pt, 32);
     gb_key_wipe(&vk);
 }
 

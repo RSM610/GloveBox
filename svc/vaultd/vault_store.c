@@ -247,7 +247,11 @@ gb_status_t vs_init(const char *root)
     struct stat sb;
     if (lstat(root, &sb) != 0)
         return from_errno(errno);
-    return S_ISDIR(sb.st_mode) ? GB_OK : GB_EINVAL;
+    if (!S_ISDIR(sb.st_mode))
+        return GB_EINVAL;
+    /* vaultd's own directory, closed to everyone else: anyone who could add
+     * or rename entries here could plant or move vaults */
+    return sb.st_uid == geteuid() && (sb.st_mode & (S_IRWXG | S_IRWXO)) == 0 ? GB_OK : GB_EPERM;
 }
 
 gb_status_t vs_scan(const char *root, bool exists[GB_MAX_DRIVERS + 1u],

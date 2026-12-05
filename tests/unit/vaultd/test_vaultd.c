@@ -381,6 +381,49 @@ static void test_lockdown_exit_rules(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, vkey_cmd(GB_SUB_VAULT_UNLOCK, 1, 0, 0));
 }
 
+/* UT-M5-01: outside LOCKDOWN an unlock still needs a fresh, HEALTHY monitor */
+static void test_unlock_checks_monitor(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(1));
+    open_vault(1);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, driver_cmd(GB_SUB_VAULT_LOCK, 1)); /* logout */
+    clock_ms += 3ull * P + 1u; /* sentryd stalls; no tick has run yet */
+    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKED, unlock(1));
+    TEST_ASSERT_EQUAL_INT(1, state_flag()); /* the stall put vaultd in LOCKDOWN */
+    open_vault(1);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, put(&NAV, GB_CLASS_NAV, "home", "x"));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, heartbeat(GB_MON_SUSPECT));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, put(&NAV, GB_CLASS_NAV, "home", "y")); /* stays open */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, driver_cmd(GB_SUB_VAULT_LOCK, 1));
+    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKED, unlock(1)); /* but opens nothing */
+    TEST_ASSERT_EQUAL_INT(0, state_flag());
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, heartbeat(GB_MON_HEALTHY));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, unlock(1));
+}
+
+/* Called directly, without the resource manager's checks: driver and class
+ * out of range are refused before anything is indexed by them */
+static void test_handle_rechecks_ranges(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(1));
+    open_vault(1);
+    const gb_driver_id_t bad_d[] = {0u, GB_MAX_DRIVERS + 1u, 0xFFFFFFFFu};
+    for (size_t i = 0; i < 3; i++) {
+        TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, driver_cmd(GB_SUB_VAULT_LOCK, bad_d[i]));
+        TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, driver_cmd(GB_SUB_VAULT_DESTROY, bad_d[i]));
+        TEST_ASSERT_EQUAL_UINT32(GB_EINVAL,
+                                 vkey_cmd(GB_SUB_VAULT_UNLOCK, bad_d[i], 0, GB_F_REAUTH));
+        TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, vkey_cmd(GB_SUB_VAULT_CREATE, bad_d[i], 0, 0));
+    }
+    const uint32_t bad_c[] = {0u, GB_CLASS_COUNT + 1u, 0xFFFFFFFFu};
+    for (size_t i = 0; i < 3; i++) {
+        TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, rec_cmd(GB_SUB_VAULT_GET, &NAV, bad_c[i], "home"));
+        TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, rec_cmd(GB_SUB_VAULT_DEL, &NAV, bad_c[i], "home"));
+        TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, list(&NAV, bad_c[i], 0));
+    }
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, put(&NAV, GB_CLASS_NAV, "home", "x")); /* still open */
+}
+
 /* UT-M5-01: one vault open at a time; keyd must lock the old one first */
 static void test_one_vault_open(void)
 {
@@ -1059,6 +1102,8 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_state_machine);
     RUN_TEST(test_lockdown_exit_rules);
+    RUN_TEST(test_unlock_checks_monitor);
+    RUN_TEST(test_handle_rechecks_ranges);
     RUN_TEST(test_lockdown_needs_new_heartbeat);
     RUN_TEST(test_one_vault_open);
     RUN_TEST(test_permission_matrix);

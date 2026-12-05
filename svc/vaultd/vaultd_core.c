@@ -166,11 +166,17 @@ static gb_status_t do_unlock(vaultd_t *v, const gb_vkey_req_t *q)
 {
     if (!v->exists[q->driver])
         return GB_ENOENT;
+    /* the watchdog first: a stalled monitor means LOCKDOWN, whatever the
+     * last tick saw */
+    if (!v->lockdown && !heartbeat_fresh(v))
+        (void)enter_lockdown(v, EV_SELF_LOCK, "sentryd heartbeat missing");
     if (v->lockdown) {
         /* Leaving LOCKDOWN needs a fresh login and a HEALTHY monitor. */
         if ((q->flags & GB_F_REAUTH) == 0u || !v->hb_since_lockdown || !heartbeat_fresh(v) ||
             v->hb_state != GB_MON_HEALTHY)
             return GB_ELOCKED;
+    } else if (v->hb_state != GB_MON_HEALTHY) {
+        return GB_ELOCKED; /* SUSPECT keeps an open vault working; it opens none */
     }
     if (v->active != 0u && v->active != q->driver)
         return GB_EBUSY; /* keyd locks the old driver first */
@@ -683,7 +689,9 @@ gb_status_t vaultd_handle(vaultd_t *v, uint8_t sub, const vaultd_caller_t *calle
     const struct gbrm_cmd *c = gbrm_lookup(sub);
     if (v == NULL || rep == NULL || c == NULL ||
         (c->path != GB_PATH_VAULT_ADMIN && c->path != GB_PATH_VAULT_DATA) ||
-        req->u.h.type != c->req_type) {
+        req->u.h.type != c->req_type || gbp_check(req) != GB_OK) {
+        /* the shape check again (driver and class ranges, lengths): nothing
+         * below indexes by a field that was not checked here */
         OPENSSL_cleanse(req, sizeof *req);
         return GB_EINVAL;
     }

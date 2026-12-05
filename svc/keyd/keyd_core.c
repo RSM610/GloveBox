@@ -67,10 +67,16 @@ static gb_status_t finish_handover(keyd_t *k, gb_erase_rep_t *rep)
             return st;
         k->lockout_until[d] = 0;
     }
-    k->hdr.state = KS_ERASE_PENDING;
-    k->hdr.owner = 0;
-    OPENSSL_cleanse(k->hdr.device_secret, sizeof k->hdr.device_secret);
-    st = store_header(k);
+    /* Memory follows the disk: only once ERASE_PENDING is written does keyd
+     * act on it, so a failed write leaves HANDOVER_STARTED for a retry. */
+    ks_header_t next = k->hdr;
+    next.state = KS_ERASE_PENDING;
+    next.owner = 0;
+    OPENSSL_cleanse(next.device_secret, sizeof next.device_secret);
+    st = ks_store_header(&k->env.ks, &next);
+    if (st == GB_OK)
+        k->hdr = next;
+    ks_header_wipe(&next);
     if (st != GB_OK)
         return st;
     k->active = 0;
@@ -352,6 +358,17 @@ static gb_status_t do_enrol(keyd_t *k, const gb_enrol_req_t *q, gb_enrol_rep_t *
         st = gbc_recovery_encode(rec, r->recovery_code);
     if (st == GB_OK)
         st = k->env.vault.create(k->env.vault.ctx, d, &vkey);
+    if (st == GB_EBUSY) {
+        /* A vault for a slot the keystore holds no wrapper for: left by an
+         * undone enrolment whose destroy failed. No key can ever open it,
+         * so it is destroyed (with its certificate) and made fresh. */
+        gb_erase_rep_t er;
+        st = k->env.vault.destroy(k->env.vault.ctx, d, &er);
+        if (st == GB_OK) {
+            report(k, EV_ENROL, SEV_MEDIUM, d, "vault with no wrapper destroyed");
+            st = k->env.vault.create(k->env.vault.ctx, d, &vkey);
+        }
+    }
     bool created = false;
     if (st == GB_OK) {
         created = true;
@@ -491,7 +508,8 @@ gb_status_t keyd_handle(keyd_t *k, uint8_t sub, gb_msg_t *req, gb_msg_t *rep)
         return GB_EINVAL;
     const struct gbrm_cmd *c = gbrm_lookup(sub);
     if (k == NULL || rep == NULL || c == NULL || c->path != GB_PATH_KEYD ||
-        req->u.h.type != c->req_type) {
+        req->u.h.type != c->req_type || gbp_check(req) != GB_OK) {
+        /* the shape check again: nothing below uses an unchecked field */
         OPENSSL_cleanse(req, sizeof *req);
         return GB_EINVAL;
     }

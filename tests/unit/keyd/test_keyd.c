@@ -6,10 +6,14 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+/* mknod and S_IFBLK (a block-device keystore) are XSI; a feature-test macro
+ * is how a program asks for them */
+#define _XOPEN_SOURCE 700 // NOLINT(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 #include "keyd.h"
@@ -44,6 +48,8 @@ static gb_status_t fv_create(void *ctx, gb_driver_id_t d, const gb_key_t *vkey)
 {
     (void)ctx;
     op(OP_CREATE, d);
+    if (fv.exists[d])
+        return GB_EBUSY; /* as vaultd: a vault already exists */
     fv.keys[d] = *vkey;
     fv.exists[d] = true;
     return GB_OK;
@@ -581,6 +587,24 @@ static void test_handover_header_write_fails(void)
     TEST_ASSERT_EQUAL_UINT32(KS_ERASE_PENDING, h.state);
 }
 
+/* The same failure, retried without a restart: keyd still holds
+ * HANDOVER_STARTED (what the disk says), so the retry finishes the erase */
+static void test_handover_header_write_fails_live_retry(void)
+{
+    gb_driver_id_t owner = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &owner, NULL));
+    fail_writes(0, 1);
+    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "111111", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(KS_HANDOVER_STARTED, kd.hdr.state);
+    fail_writes(-1, 0);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "000000", SHARE_B));
+    ks_header_t h;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_header(&env.ks, &h));
+    TEST_ASSERT_EQUAL_UINT32(KS_ERASE_PENDING, h.state);
+    TEST_ASSERT_EQUAL_UINT32(KS_ERASE_PENDING, kd.hdr.state);
+    assert_all_refused(GB_EBUSY);
+}
+
 /* A failing keystore gives no free guesses: the count is written before the test. */
 /* UT-M4-02: while the failure count cannot be written, no guess is tested at all */
 static void test_write_failure_gives_no_guess(void)
@@ -660,6 +684,27 @@ static void test_first_enrol_rolls_back(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &d, NULL));
     TEST_ASSERT_EQUAL_UINT32(1, d);
     TEST_ASSERT_EQUAL_UINT32(1, rep.u.enrol_rep.is_owner);
+}
+
+/* The rollback itself cut short (vaultd gone when the vault is destroyed):
+ * the vault left behind has an empty keystore slot, so no wrapper can ever
+ * open it. The next enrolment destroys it and makes the slot fresh. */
+static void test_orphan_vault_cleared_on_enrol(void)
+{
+    gb_driver_id_t d = 0;
+    fail_writes(0, 0);
+    fv.fail_destroy = true;
+    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, enrol("111111", SHARE_A, &d, NULL));
+    TEST_ASSERT_TRUE(fv.exists[1]); /* the orphan */
+    assert_all_slots_empty();
+    fail_writes(-1, 0);
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, enrol("222222", SHARE_B, &d, NULL)); /* still down */
+    assert_all_slots_empty();
+    fv.fail_destroy = false;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(1, d);
+    TEST_ASSERT_EQUAL_UINT32(1, rep.u.enrol_rep.is_owner);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "222222", "FOB-1", SHARE_B));
 }
 
 /* A first enrolment cut off between its slot write and its header write (a
@@ -789,6 +834,22 @@ static void test_keystore_file_rules(void)
     ks_file_close(&f);
     TEST_ASSERT_EQUAL_UINT32(GB_EPERM, ks_file_open(&f, "/tmp", false)); /* a directory */
     TEST_ASSERT_EQUAL_INT(-1, f.fd);
+    /* a block device (the raw partition) gets the same owner and mode rule.
+     * This part needs privilege to make the node and a device that opens
+     * (loop 0): where either is missing it is not run */
+    char blk[sizeof path + 8];
+    (void)snprintf(blk, sizeof blk, "%s.blk", path);
+    if (mknod(blk, S_IFBLK | 0600, makedev(7, 0)) == 0) {
+        const bool opens = ks_file_open(&f, blk, false) == GB_OK;
+        ks_file_close(&f);
+        if (opens) {
+            TEST_ASSERT_EQUAL_INT(0, chmod(blk, 0660));
+            TEST_ASSERT_EQUAL_UINT32(GB_EPERM, ks_file_open(&f, blk, false));
+            TEST_ASSERT_EQUAL_INT(0, chmod(blk, 0604));
+            TEST_ASSERT_EQUAL_UINT32(GB_EPERM, ks_file_open(&f, blk, false));
+        }
+        TEST_ASSERT_EQUAL_INT(0, unlink(blk));
+    }
 
     gb_driver_id_t d = 0;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
@@ -815,6 +876,23 @@ static void test_keystore_file_rules(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_store_driver(&env.ks, d, &good));
     ks_driver_wipe(&s);
     TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+}
+
+/* Called directly, without the resource manager's checks: a request that
+ * fails the shape check is refused (and wiped) before keyd uses it */
+static void test_handle_rechecks_shape(void)
+{
+    (void)gbp_init(&req, GB_MT_LOGIN_REQ);
+    req.u.login_req.driver = GB_MAX_DRIVERS + 1u;
+    req.u.login_req.wrapper = GB_WRAP_PHONE;
+    (void)snprintf(req.u.login_req.pin, GB_PIN_MAX, "111111");
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, keyd_handle(&kd, GB_SUB_KEYD_LOGIN, &req, &rep));
+    const gb_msg_t zero = {0};
+    TEST_ASSERT_EQUAL_MEMORY(&zero, &req, sizeof req);
+    (void)gbp_init(&req, GB_MT_ENROL_REQ);
+    (void)snprintf(req.u.enrol_req.pin, GB_PIN_MAX, "1234"); /* too short */
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, keyd_handle(&kd, GB_SUB_KEYD_ENROL, &req, &rep));
+    TEST_ASSERT_EQUAL_UINT32(0, nevents); /* nothing reached the logic */
 }
 
 /* keyd wipes the request (PIN, fob, share) before returning. */
@@ -844,6 +922,7 @@ int main(void)
     RUN_TEST(test_replace_needs_recovery_login);
     RUN_TEST(test_enrol_rules_and_list);
     RUN_TEST(test_first_enrol_rolls_back);
+    RUN_TEST(test_orphan_vault_cleared_on_enrol);
     RUN_TEST(test_interrupted_first_enrol_undone_at_start);
     RUN_TEST(test_ignition_off_and_logout);
     RUN_TEST(test_remove_driver);
@@ -852,9 +931,11 @@ int main(void)
     RUN_TEST(test_handover_failure_refuses_until_finished);
     RUN_TEST(test_handover_resumes_after_restart);
     RUN_TEST(test_handover_header_write_fails);
+    RUN_TEST(test_handover_header_write_fails_live_retry);
     RUN_TEST(test_corrupt_keystore_fails_closed);
     RUN_TEST(test_zero_header_with_drivers_fails_closed);
     RUN_TEST(test_keystore_file_rules);
+    RUN_TEST(test_handle_rechecks_shape);
     RUN_TEST(test_request_wiped);
     return UNITY_END();
 }
