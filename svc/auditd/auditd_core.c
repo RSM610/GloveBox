@@ -13,9 +13,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-static const uint8_t ANCHOR_MAGIC[4] = {'G', 'B', 'A', 'N'};
-#define ANCHOR_LEN (4u + 8u + GBC_SHA256_LEN + GBC_ED25519_SIG)
-
 static uint64_t now(const auditd_t *a)
 {
     return a->env.now_ns(a->env.clock_ctx);
@@ -28,20 +25,6 @@ static gb_status_t io_status(int e)
         return GB_EFULL;
 #endif
     return e == ENOSPC ? GB_EFULL : GB_EBUSY;
-}
-
-static void put64(uint8_t *p, uint64_t v)
-{
-    for (int i = 0; i < 8; i++)
-        p[i] = (uint8_t)(v >> (8 * i));
-}
-
-static uint64_t get64(const uint8_t *p)
-{
-    uint64_t v = 0;
-    for (int i = 7; i >= 0; i--)
-        v = v << 8 | p[i];
-    return v;
 }
 
 static gb_status_t write_all_at(int fd, const uint8_t *p, size_t n, uint64_t off)
@@ -163,33 +146,32 @@ static gb_status_t load_file(const char *path, uint8_t *buf, size_t n, bool secr
 
 static gb_status_t store_anchor(auditd_t *a)
 {
-    uint8_t buf[ANCHOR_LEN];
+    uint8_t sig[GBC_ED25519_SIG];
     const uint64_t seq = a->next_seq - 1u;
-    memcpy(buf, ANCHOR_MAGIC, sizeof ANCHOR_MAGIC);
-    put64(buf + 4, seq);
-    memcpy(buf + 12, a->prev, GBC_SHA256_LEN);
-    gb_status_t st = gba_anchor_sign(&a->key, seq, a->prev, buf + 12 + GBC_SHA256_LEN);
-    if (st == GB_OK)
+    gb_status_t st = gba_anchor_sign(&a->key, seq, a->prev, sig);
+    if (st == GB_OK) {
+        uint8_t buf[GBA_ANCHOR_LEN];
+        gba_anchor_encode(seq, a->prev, sig, buf);
         st = store_file(a->env.anchor_path, buf, sizeof buf);
+    }
     return st;
 }
 
 /* seq = 0 when there is no anchor yet. */
 static gb_status_t load_anchor(const auditd_t *a, uint64_t *seq, uint8_t hash[GBC_SHA256_LEN])
 {
-    uint8_t buf[ANCHOR_LEN];
+    uint8_t buf[GBA_ANCHOR_LEN], sig[GBC_ED25519_SIG];
     *seq = 0;
     const gb_status_t st = load_file(a->env.anchor_path, buf, sizeof buf, false);
     if (st == GB_ENOENT)
         return GB_OK;
     if (st != GB_OK)
         return st;
-    const uint64_t s = get64(buf + 4);
-    if (memcmp(buf, ANCHOR_MAGIC, sizeof ANCHOR_MAGIC) != 0 ||
-        !gba_anchor_verify(a->pub, s, buf + 12, buf + 12 + GBC_SHA256_LEN))
+    uint64_t s = 0;
+    if (!gba_anchor_decode(buf, sizeof buf, &s, hash, sig) ||
+        !gba_anchor_verify(a->pub, s, hash, sig))
         return GB_ECRYPTO;
     *seq = s;
-    memcpy(hash, buf + 12, GBC_SHA256_LEN);
     return GB_OK;
 }
 

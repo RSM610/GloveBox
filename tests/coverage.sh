@@ -1,5 +1,5 @@
 #!/bin/sh
-# coverage.sh - line coverage of every lib/ and svc/ .c file from a --coverage build,
+# coverage.sh - line coverage of every lib/, svc/ and host/ .c file from a --coverage build,
 # using only gcov. Fails if any of those sources has no coverage data.
 #
 #   sh tests/coverage.sh <build dir> <minimum percent>
@@ -15,7 +15,7 @@ mkdir -p build
 : > "$report"
 fail=0
 
-for src in $(find lib svc -name "*.c" ! -name "*_main.c" | sort); do
+for src in $(find lib svc host -name "*.c" ! -name "*_main.c" ! -name "main.c" | sort); do
     objdir="$build/$(dirname "$src")"
     line=$(gcov -n -o "$objdir" "$src" 2>/dev/null |
         awk -v f="$src" '

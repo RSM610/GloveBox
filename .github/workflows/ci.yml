@@ -51,7 +51,7 @@ jobs:
         run: make -f host.mk CC="$CC" WERROR=1 SANITIZE="$SAN" test
       - name: Every required test ID has a passing test
         run: sh tests/trace.sh build/test-results
-      - name: Coverage gate (80% of lib/)
+      - name: Coverage gate (80% of lib/, svc/ and host/)
         if: matrix.cc == 'gcc'
         run: make -f host.mk coverage
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -73,11 +73,11 @@ jobs:
       - name: cppcheck
         run: >
           cppcheck --std=c11 --enable=warning,style,portability --inline-suppr
-          --error-exitcode=1 -q -I include -I svc/keyd -I svc/vaultd -I svc/auditd lib svc tests/unit tests/fuzz
+          --error-exitcode=1 -q -I include -I svc/keyd -I svc/vaultd -I svc/auditd -I host/gbverify lib svc host tests/unit tests/fuzz
       - name: clang-tidy (CERT C, bugprone, analyzer; see .clang-tidy)
         run: |
-          git ls-files 'lib/*.c' 'svc/*.c' 'tests/*.c' | while read -r f; do
-            clang-tidy -quiet "$f" -- -std=c11 -D_POSIX_C_SOURCE=200809L -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Ithird_party/unity
+          git ls-files 'lib/*.c' 'svc/*.c' 'host/*.c' 'tests/*.c' | while read -r f; do
+            clang-tidy -quiet "$f" -- -std=c11 -D_POSIX_C_SOURCE=200809L -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Ihost/gbverify -Ithird_party/unity
           done
 
   fuzz-smoke:

@@ -162,6 +162,34 @@ bool gba_anchor_verify(const uint8_t pub[GBC_ED25519_PUB], uint64_t seq,
     return verify_labelled(pub, LABEL_ANCHOR, sizeof LABEL_ANCHOR - 1u, tbs, sizeof tbs, sig);
 }
 
+static const uint8_t ANCHOR_MAGIC[4] = {'G', 'B', 'A', 'N'};
+
+void gba_anchor_encode(uint64_t seq, const uint8_t hash[GBC_SHA256_LEN],
+                       const uint8_t sig[GBC_ED25519_SIG], uint8_t out[GBA_ANCHOR_LEN])
+{
+    memcpy(out, ANCHOR_MAGIC, sizeof ANCHOR_MAGIC);
+    for (unsigned i = 0; i < 8u; i++)
+        out[4u + i] = (uint8_t)(seq >> (8u * i));
+    memcpy(out + 12u, hash, GBC_SHA256_LEN);
+    memcpy(out + 12u + GBC_SHA256_LEN, sig, GBC_ED25519_SIG);
+}
+
+bool gba_anchor_decode(const uint8_t *buf, size_t n, uint64_t *seq, uint8_t hash[GBC_SHA256_LEN],
+                       uint8_t sig[GBC_ED25519_SIG])
+{
+    if (buf == NULL || n != GBA_ANCHOR_LEN || memcmp(buf, ANCHOR_MAGIC, sizeof ANCHOR_MAGIC) != 0)
+        return false;
+    uint64_t s = 0;
+    for (unsigned i = 0; i < 8u; i++)
+        s |= (uint64_t)buf[4u + i] << (8u * i);
+    if (s == 0u)
+        return false; /* an anchor names a record; seq 0 is none */
+    *seq = s;
+    memcpy(hash, buf + 12u, GBC_SHA256_LEN);
+    memcpy(sig, buf + 12u + GBC_SHA256_LEN, GBC_ED25519_SIG);
+    return true;
+}
+
 /* ---- verification ---- */
 
 void gba_verify_begin(gba_verifier_t *v, const uint8_t *pin)
@@ -172,6 +200,13 @@ void gba_verify_begin(gba_verifier_t *v, const uint8_t *pin)
         memcpy(v->pin, pin, GBC_ED25519_PUB);
     }
     v->fault = GBA_BAD_HEADER; /* until a good header is fed */
+}
+
+void gba_verify_fingerprint(gba_verifier_t *v, const uint8_t fp[GBC_SHA256_LEN])
+{
+    v->fp_pinned = fp != NULL;
+    if (v->fp_pinned)
+        memcpy(v->fp, fp, GBC_SHA256_LEN);
 }
 
 void gba_verify_anchor(gba_verifier_t *v, uint64_t seq, const uint8_t hash[GBC_SHA256_LEN])
@@ -218,6 +253,12 @@ enum gba_fault gba_verify_record(gba_verifier_t *v, const uint8_t *rec, size_t n
             return stop(v, GBA_BAD_GENESIS);
         if (v->pinned && !gbc_equal(e->aux, v->pin, GBC_ED25519_PUB))
             return stop(v, GBA_KEY_MISMATCH);
+        if (v->fp_pinned) {
+            uint8_t fp[GBC_SHA256_LEN];
+            if (gbc_sha256(e->aux, GBC_ED25519_PUB, fp) != GB_OK ||
+                !gbc_equal(fp, v->fp, GBC_SHA256_LEN))
+                return stop(v, GBA_KEY_MISMATCH);
+        }
         memcpy(v->pub, e->aux, GBC_ED25519_PUB);
         v->have_key = true;
     } else {

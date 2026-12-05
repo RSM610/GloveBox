@@ -40,6 +40,8 @@
 #define GBA_HDR_LEN   12u
 #define GBA_VERSION   1u
 #define GBA_CERT_BODY 56u /* serialized gb_cert_body_t */
+/* Anchor file: "GBAN", seq (uint64 LE), the record's SHA-256, signature */
+#define GBA_ANCHOR_LEN (4u + 8u + GBC_SHA256_LEN + GBC_ED25519_SIG)
 
 /* Length of one record on disk. */
 size_t gba_rec_len(void);
@@ -80,6 +82,8 @@ enum gba_fault {
 typedef struct {
     bool pinned;
     uint8_t pin[GBC_ED25519_PUB];
+    bool fp_pinned;
+    uint8_t fp[GBC_SHA256_LEN]; /* SHA-256 of the key, as AUDIT_KEY_INFO gives it */
     bool have_key;
     uint8_t pub[GBC_ED25519_PUB];
     uint8_t prev[GBC_SHA256_LEN];
@@ -94,6 +98,9 @@ typedef struct {
 
 /* pin may be NULL: then any GENESIS key is accepted and reported in v->pub. */
 void gba_verify_begin(gba_verifier_t *v, const uint8_t *pin);
+/* Optional: the GENESIS key must hash (SHA-256) to fp. Faults as
+ * GBA_KEY_MISMATCH, like a pinned key. */
+void gba_verify_fingerprint(gba_verifier_t *v, const uint8_t fp[GBC_SHA256_LEN]);
 /* Optional: the record with this seq must exist and hash to hash. */
 void gba_verify_anchor(gba_verifier_t *v, uint64_t seq, const uint8_t hash[GBC_SHA256_LEN]);
 enum gba_fault gba_verify_header(gba_verifier_t *v, const uint8_t *hdr, size_t n);
@@ -111,6 +118,12 @@ gb_status_t gba_anchor_sign(const gb_key_t *priv, uint64_t seq, const uint8_t ha
                             uint8_t sig[GBC_ED25519_SIG]);
 bool gba_anchor_verify(const uint8_t pub[GBC_ED25519_PUB], uint64_t seq,
                        const uint8_t hash[GBC_SHA256_LEN], const uint8_t sig[GBC_ED25519_SIG]);
+/* The anchor file's bytes. decode checks the layout only (the signature
+ * needs the key: gba_anchor_verify). */
+void gba_anchor_encode(uint64_t seq, const uint8_t hash[GBC_SHA256_LEN],
+                       const uint8_t sig[GBC_ED25519_SIG], uint8_t out[GBA_ANCHOR_LEN]);
+bool gba_anchor_decode(const uint8_t *buf, size_t n, uint64_t *seq, uint8_t hash[GBC_SHA256_LEN],
+                       uint8_t sig[GBC_ED25519_SIG]);
 
 const char *gba_fault_name(enum gba_fault f);
 

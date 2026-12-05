@@ -24,7 +24,7 @@ ifeq ($(WERROR),1)
 WARN += -Werror
 endif
 
-CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g $(WARN) -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -fno-common \
+CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g $(WARN) -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Ihost/gbverify -fno-common \
            -fstack-protector-strong -D_FORTIFY_SOURCE=2
 LDFLAGS :=
 ifneq ($(SANITIZE),none)
@@ -45,7 +45,7 @@ endif
 LIB_SRC := lib/gbproto/gbproto.c lib/gbproto/gbproto_check.c lib/gbrm/gbrm_acl.c \
            lib/gbcrypto/gbcrypto.c svc/keyd/keystore.c svc/keyd/keyd_core.c \
            svc/vaultd/vault_store.c svc/vaultd/vaultd_core.c \
-           lib/gbaudit/gbaudit.c svc/auditd/auditd_core.c
+           lib/gbaudit/gbaudit.c svc/auditd/auditd_core.c host/gbverify/gbverify.c
 # libm: Unity uses isinf, which QNX keeps in libm, not libc
 LDLIBS  := -lcrypto -lm
 LIB_OBJ := $(LIB_SRC:%.c=$(BUILD)/%.o)
@@ -57,8 +57,17 @@ UNITY_OBJ := $(BUILD)/third_party/unity/unity.o
 
 RESULTS ?= build/test-results
 
-.PHONY: all lib tests test coverage fuzz seeds clean
-all: lib tests
+# Host tools: their logic is in LIB_SRC (tested); main.c is the command line.
+TOOL_BIN := $(BUILD)/host/gbverify/gbverify
+
+.PHONY: all lib tests tools test coverage fuzz seeds clean
+all: lib tests tools
+
+tools: $(TOOL_BIN)
+
+$(BUILD)/host/gbverify/gbverify: host/gbverify/main.c $(LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $< $(LIB) $(LDFLAGS) $(LDLIBS) -o $@
 
 lib: $(LIB)
 
@@ -66,7 +75,7 @@ $(LIB): $(LIB_OBJ)
 	@mkdir -p $(dir $@)
 	$(AR) rcs $@ $^
 
-$(BUILD)/%.o: %.c $(wildcard include/*.h svc/*/*.h)
+$(BUILD)/%.o: %.c $(wildcard include/*.h svc/*/*.h host/*/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -83,11 +92,11 @@ $(BUILD)/tests/%: tests/unit/%.c $(LIB) $(UNITY_OBJ) $(wildcard tests/unit/*/*.h
 
 # Each test binary writes its Unity output to build/test-results/<module>/<test>.txt;
 # a failing binary fails the target after all have run.
-test: tests
+test: tests tools
 	@rm -rf $(RESULTS) && mkdir -p $(RESULTS)
 	@fail=0; for t in $(TEST_BIN); do \
 	    rel=$${t#$(BUILD)/tests/}; mkdir -p $(RESULTS)/$$(dirname $$rel); \
-	    if ./$$t > $(RESULTS)/$$rel.txt 2>&1; then echo "PASS $$rel"; \
+	    if "$$t" > $(RESULTS)/$$rel.txt 2>&1; then echo "PASS $$rel"; \
 	    else echo "FAIL $$rel"; cat $(RESULTS)/$$rel.txt; fail=1; fi; \
 	done; exit $$fail
 
@@ -98,7 +107,7 @@ coverage:
 
 FUZZ_SRC := $(wildcard tests/fuzz/fuzz_*.c)
 FUZZ_BIN := $(FUZZ_SRC:tests/fuzz/%.c=build/fuzz/%)
-FUZZ_CFLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -g -O1 -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -fsanitize=fuzzer,address,undefined \
+FUZZ_CFLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -g -O1 -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Ihost/gbverify -fsanitize=fuzzer,address,undefined \
                -fno-sanitize-recover=all
 
 fuzz: $(FUZZ_BIN) seeds
