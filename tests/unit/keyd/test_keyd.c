@@ -142,8 +142,9 @@ static uint64_t fake_now(void *ctx)
 static ks_backend_t inner;
 static struct {
     int slot;      /* -1: no failures */
-    unsigned skip; /* writes to `slot` let through before failing */
-} fw = {-1, 0};
+    unsigned skip; /* copy writes to `slot` let through before failing */
+    bool tear;     /* the failing write leaves half a slot behind, as power loss can */
+} fw = {-1, 0, false};
 
 static gb_status_t fw_read(void *ctx, uint32_t slot, uint8_t out[KS_SLOT_SIZE])
 {
@@ -154,18 +155,28 @@ static gb_status_t fw_read(void *ctx, uint32_t slot, uint8_t out[KS_SLOT_SIZE])
 static gb_status_t fw_write(void *ctx, uint32_t slot, const uint8_t in[KS_SLOT_SIZE])
 {
     (void)ctx;
-    if (fw.slot >= 0 && slot == (uint32_t)fw.slot) {
-        if (fw.skip == 0u)
+    if (fw.slot >= 0 && slot % KS_SLOTS == (uint32_t)fw.slot) { /* either copy */
+        if (fw.skip == 0u) {
+            if (fw.tear) {
+                uint8_t half[KS_SLOT_SIZE];
+                memcpy(half, in, KS_SLOT_SIZE / 2u);
+                memset(half + KS_SLOT_SIZE / 2u, 0xEE, KS_SLOT_SIZE / 2u);
+                (void)inner.write(inner.ctx, slot, half);
+            }
             return GB_EFULL;
+        }
         fw.skip--;
     }
     return inner.write(inner.ctx, slot, in);
 }
 
+/* Writes to logical slot `slot` fail after `skip` whole slot stores (each
+ * store writes both copies). */
 static void fail_writes(int slot, unsigned skip)
 {
     fw.slot = slot;
-    fw.skip = skip;
+    fw.skip = 2u * skip;
+    fw.tear = false;
 }
 
 /* ---- fixture ---- */
@@ -740,15 +751,95 @@ static void test_interrupted_first_enrol_undone_at_start(void)
     assert_all_refused(GB_ECRYPTO);
 }
 
+/* Flip one bit of both copies of a logical slot. */
+static void flip_both(uint32_t logical, size_t at)
+{
+    for (uint32_t c = 0; c < 2u; c++) {
+        uint8_t slot[KS_SLOT_SIZE];
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, inner.read(inner.ctx, logical + c * KS_SLOTS, slot));
+        slot[at] ^= 1u;
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, inner.write(inner.ctx, logical + c * KS_SLOTS, slot));
+    }
+}
+
+static void assert_copies_equal(uint32_t logical)
+{
+    uint8_t a[KS_SLOT_SIZE], b[KS_SLOT_SIZE];
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, inner.read(inner.ctx, logical, a));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, inner.read(inner.ctx, logical + KS_SLOTS, b));
+    TEST_ASSERT_EQUAL_MEMORY(a, b, sizeof a);
+}
+
+/* A slot write cut off by power loss cannot brick keyd: one damaged copy
+ * (header or owner) is survived and repaired by the next store; a store cut
+ * off after its first copy leaves the new version; a finished store leaves
+ * both copies equal, so no older wrapper stays on the medium; a copy moved
+ * in from another slot is not taken. */
+static void test_torn_slot_write_survived(void)
+{
+    gb_driver_id_t d = 0, other = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
+    assert_copies_equal(0);
+    assert_copies_equal(d);
+    /* the header is written rarely: one damaged copy (B) stays until the
+     * next header store, and the other carries it meanwhile */
+    for (uint32_t c = 0; c < 2u; c++) { /* either copy of the owner slot */
+        const uint32_t phys[] = {d + c * KS_SLOTS, KS_SLOTS};
+        for (size_t i = 0; i < 2; i++) {
+            uint8_t slot[KS_SLOT_SIZE];
+            TEST_ASSERT_EQUAL_UINT32(GB_OK, inner.read(inner.ctx, phys[i], slot));
+            memset(slot + 100, 0x5A, 200); /* a torn write */
+            TEST_ASSERT_EQUAL_UINT32(GB_OK, inner.write(inner.ctx, phys[i], slot));
+        }
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+        assert_copies_equal(d); /* the login's counter store repaired the owner slot */
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LOGOUT, d));
+    }
+    /* a store cut off after its first copy: the new version is the one read */
+    ks_driver_t s;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_driver(&env.ks, d, &s));
+    const uint32_t before = s.fail_count;
+    fw.slot = (int)d;
+    fw.skip = 1u; /* the first copy is written, the second fails */
+    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
+    fail_writes(-1, 0);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_driver(&env.ks, d, &s));
+    TEST_ASSERT_EQUAL_UINT32(before + 1u, s.fail_count); /* the attempt stays counted */
+    /* the copies now differ; the next store tears its first copy: that must
+     * be the older one, or the count would roll back (free guesses) */
+    fw.slot = (int)d;
+    fw.skip = 0u;
+    fw.tear = true;
+    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
+    fail_writes(-1, 0);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_driver(&env.ks, d, &s));
+    TEST_ASSERT_EQUAL_UINT32(before + 1u, s.fail_count);
+    ks_driver_wipe(&s);
+    /* a valid copy of another slot moved in is not taken for this one */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &other, NULL));
+    uint8_t moved[KS_SLOT_SIZE];
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, inner.read(inner.ctx, d, moved));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, inner.write(inner.ctx, other + KS_SLOTS, moved));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_driver(&env.ks, other, &s));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(other, GB_WRAP_PHONE, "222222", "FOB-1", SHARE_B));
+    ks_driver_wipe(&s);
+    /* erasing clears both copies */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_erase_slot(&env.ks, other));
+    uint8_t z[KS_SLOT_SIZE];
+    for (uint32_t c = 0; c < 2u; c++) {
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, inner.read(inner.ctx, other + c * KS_SLOTS, z));
+        TEST_ASSERT_EACH_EQUAL_UINT8(0, z, sizeof z);
+    }
+}
+
 /* A corrupt keystore header makes keyd refuse everything (fail closed). */
 static void test_corrupt_keystore_fails_closed(void)
 {
     gb_driver_id_t d = 0;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
-    uint8_t slot[KS_SLOT_SIZE];
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, env.ks.read(env.ks.ctx, 0, slot));
-    slot[30] ^= 1u; /* one bit of the device secret */
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, env.ks.write(env.ks.ctx, 0, slot));
+    flip_both(0, 30); /* one bit of the device secret, in both copies */
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, restart());
     fv.nops = 0;
     assert_all_refused(GB_ECRYPTO);
@@ -762,8 +853,7 @@ static void test_zero_header_with_drivers_fails_closed(void)
 {
     gb_driver_id_t d = 0;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
-    uint8_t zero[KS_SLOT_SIZE] = {0};
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, env.ks.write(env.ks.ctx, 0, zero));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_erase_slot(&env.ks, 0)); /* both copies zero */
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, restart());
     assert_all_refused(GB_ECRYPTO);
     TEST_ASSERT_TRUE(fv.exists[d]); /* nothing destroyed either */
@@ -778,10 +868,7 @@ static void test_remove_corrupt_slot_and_retry(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &second, NULL));
     TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("333333", SHARE_B, &third, NULL));
-    uint8_t slot[KS_SLOT_SIZE];
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, env.ks.read(env.ks.ctx, second, slot));
-    slot[40] ^= 1u;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, env.ks.write(env.ks.ctx, second, slot));
+    flip_both(second, 40);
     TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LIST, 0));
     TEST_ASSERT_EQUAL_UINT32(2, rep.u.drivers_rep.count);
     assert_reply_valid();
@@ -802,9 +889,7 @@ static void test_remove_corrupt_slot_and_retry(void)
     TEST_ASSERT_EQUAL_UINT32(GB_ENOENT,
                              owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, third, "111111", SHARE_A));
     /* a corrupt owner slot: no honest list exists, so refuse with an empty one */
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, env.ks.read(env.ks.ctx, owner, slot));
-    slot[40] ^= 1u;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, env.ks.write(env.ks.ctx, owner, slot));
+    flip_both(owner, 40);
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, simple(GB_SUB_KEYD_LIST, 0));
     TEST_ASSERT_EQUAL_UINT32(0, rep.u.drivers_rep.count);
     assert_reply_valid();
@@ -932,6 +1017,7 @@ int main(void)
     RUN_TEST(test_handover_resumes_after_restart);
     RUN_TEST(test_handover_header_write_fails);
     RUN_TEST(test_handover_header_write_fails_live_retry);
+    RUN_TEST(test_torn_slot_write_survived);
     RUN_TEST(test_corrupt_keystore_fails_closed);
     RUN_TEST(test_zero_header_with_drivers_fails_closed);
     RUN_TEST(test_keystore_file_rules);

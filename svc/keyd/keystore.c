@@ -15,8 +15,9 @@
 
 static const uint8_t MAGIC_HDR[4] = {'G', 'B', 'K', 'H'};
 static const uint8_t MAGIC_DRV[4] = {'G', 'B', 'K', 'D'};
-#define KS_VERSION 1u
+#define KS_VERSION 2u /* 2: two copies per slot, with a generation number */
 #define KS_SUM_AT  (KS_SLOT_SIZE - GBC_SHA256_LEN)
+#define KS_GEN_AT  (KS_SUM_AT - 8u)
 
 /* ---- POSIX backend ---- */
 
@@ -68,7 +69,7 @@ void ks_file_close(ks_file_t *f)
 static gb_status_t file_read(void *ctx, uint32_t slot, uint8_t out[KS_SLOT_SIZE])
 {
     const ks_file_t *f = ctx;
-    if (f == NULL || f->fd < 0 || slot >= KS_SLOTS)
+    if (f == NULL || f->fd < 0 || slot >= KS_PHYS_SLOTS)
         return GB_EINVAL;
     const off_t at = (off_t)slot * (off_t)KS_SLOT_SIZE;
     size_t got = 0;
@@ -89,7 +90,7 @@ static gb_status_t file_read(void *ctx, uint32_t slot, uint8_t out[KS_SLOT_SIZE]
 static gb_status_t file_write(void *ctx, uint32_t slot, const uint8_t in[KS_SLOT_SIZE])
 {
     const ks_file_t *f = ctx;
-    if (f == NULL || f->fd < 0 || slot >= KS_SLOTS)
+    if (f == NULL || f->fd < 0 || slot >= KS_PHYS_SLOTS)
         return GB_EINVAL;
     const off_t at = (off_t)slot * (off_t)KS_SLOT_SIZE;
     size_t put = 0;
@@ -126,6 +127,20 @@ static uint32_t get32(const uint8_t *p)
     return v;
 }
 
+static void put64(uint8_t *p, uint64_t v)
+{
+    for (unsigned i = 0; i < 8u; i++)
+        p[i] = (uint8_t)(v >> (8u * i));
+}
+
+static uint64_t get64(const uint8_t *p)
+{
+    uint64_t v = 0;
+    for (unsigned i = 0; i < 8u; i++)
+        v |= (uint64_t)p[i] << (8u * i);
+    return v;
+}
+
 static bool all_zero(const uint8_t *p, size_t n)
 {
     uint8_t acc = 0;
@@ -134,23 +149,13 @@ static bool all_zero(const uint8_t *p, size_t n)
     return acc == 0;
 }
 
-/* Seal: checksum over everything before it. */
-static gb_status_t seal_and_write(const ks_backend_t *b, uint32_t slot, uint8_t buf[KS_SLOT_SIZE])
+/* One copy of logical slot `slot`: GB_OK (and its generation), GB_ENOENT
+ * if all zero, GB_ECRYPTO if damaged, foreign or moved; or an I/O error. */
+static gb_status_t read_copy(const ks_backend_t *b, uint32_t phys, uint32_t slot,
+                             const uint8_t magic[4], uint8_t buf[KS_SLOT_SIZE], uint64_t *gen)
 {
-    gb_status_t st = gbc_sha256(buf, KS_SUM_AT, buf + KS_SUM_AT);
-    if (st == GB_OK)
-        st = b->write(b->ctx, slot, buf);
-    OPENSSL_cleanse(buf, KS_SLOT_SIZE);
-    return st;
-}
-
-/* Read and check one slot: GB_ENOENT if all zero, GB_ECRYPTO if corrupt. */
-static gb_status_t read_checked(const ks_backend_t *b, uint32_t slot, const uint8_t magic[4],
-                                uint8_t buf[KS_SLOT_SIZE])
-{
-    if (b == NULL || b->read == NULL || slot >= KS_SLOTS)
-        return GB_EINVAL;
-    gb_status_t st = b->read(b->ctx, slot, buf);
+    *gen = 0;
+    gb_status_t st = b->read(b->ctx, phys, buf);
     if (st != GB_OK)
         return st;
     if (all_zero(buf, KS_SLOT_SIZE))
@@ -161,15 +166,97 @@ static gb_status_t read_checked(const ks_backend_t *b, uint32_t slot, const uint
         return st;
     if (!gbc_equal(sum, buf + KS_SUM_AT, sizeof sum) || memcmp(buf, magic, 4) != 0 ||
         get32(buf + 4) != KS_VERSION || get32(buf + 8) != slot)
-        return GB_ECRYPTO; /* corrupt, foreign or moved slot: fail closed */
+        return GB_ECRYPTO; /* corrupt, foreign or moved copy */
+    *gen = get64(buf + KS_GEN_AT);
     return GB_OK;
+}
+
+static bool usable(gb_status_t st)
+{
+    return st == GB_OK || st == GB_ENOENT || st == GB_ECRYPTO;
+}
+
+/* Both copies of a slot: which holds the newest valid version (0 = A,
+ * 1 = B, -1 = neither), and its generation. buf gets that copy. */
+static gb_status_t newest(const ks_backend_t *b, uint32_t slot, const uint8_t magic[4],
+                          uint8_t buf[KS_SLOT_SIZE], int *which, uint64_t *gen,
+                          gb_status_t *why_none)
+{
+    uint8_t other[KS_SLOT_SIZE];
+    uint64_t ga = 0, gb = 0;
+    const gb_status_t sa = read_copy(b, slot, slot, magic, buf, &ga);
+    const gb_status_t sb = read_copy(b, KS_SLOTS + slot, slot, magic, other, &gb);
+    *which = -1;
+    *gen = 0;
+    *why_none = (sa == GB_ECRYPTO && sb == GB_ECRYPTO) ? GB_ECRYPTO : GB_ENOENT;
+    gb_status_t st = !usable(sa) ? sa : (!usable(sb) ? sb : GB_OK);
+    if (st == GB_OK) {
+        if (sa == GB_OK && (sb != GB_OK || ga >= gb)) {
+            *which = 0;
+            *gen = ga;
+        } else if (sb == GB_OK) {
+            *which = 1;
+            *gen = gb;
+            memcpy(buf, other, KS_SLOT_SIZE);
+        }
+    }
+    OPENSSL_cleanse(other, sizeof other);
+    return st;
+}
+
+/* Read the newest valid version of a slot: GB_ENOENT, GB_ECRYPTO as in
+ * keystore.h. */
+static gb_status_t read_checked(const ks_backend_t *b, uint32_t slot, const uint8_t magic[4],
+                                uint8_t buf[KS_SLOT_SIZE])
+{
+    if (b == NULL || b->read == NULL || slot >= KS_SLOTS)
+        return GB_EINVAL;
+    int which = -1;
+    uint64_t gen = 0;
+    gb_status_t none = GB_ENOENT;
+    const gb_status_t st = newest(b, slot, magic, buf, &which, &gen, &none);
+    if (st != GB_OK)
+        return st;
+    if (which < 0) {
+        OPENSSL_cleanse(buf, KS_SLOT_SIZE);
+        return none;
+    }
+    return GB_OK;
+}
+
+/* Seal buf (generation after the newest valid copy, then the checksum) and
+ * write it to the older copy first, then the other. */
+static gb_status_t seal_and_write(const ks_backend_t *b, uint32_t slot, const uint8_t magic[4],
+                                  uint8_t buf[KS_SLOT_SIZE])
+{
+    uint8_t cur[KS_SLOT_SIZE];
+    int which = -1;
+    uint64_t gen = 0;
+    gb_status_t none = GB_ENOENT;
+    gb_status_t st = newest(b, slot, magic, cur, &which, &gen, &none);
+    OPENSSL_cleanse(cur, sizeof cur);
+    if (st == GB_OK && gen == UINT64_MAX)
+        st = GB_EFULL;
+    if (st == GB_OK) {
+        put64(buf + KS_GEN_AT, gen + 1u);
+        st = gbc_sha256(buf, KS_SUM_AT, buf + KS_SUM_AT);
+    }
+    const uint32_t first = which == 0 ? KS_SLOTS + slot : slot; /* keep the newest until last */
+    const uint32_t second = first == slot ? KS_SLOTS + slot : slot;
+    if (st == GB_OK)
+        st = b->write(b->ctx, first, buf);
+    if (st == GB_OK)
+        st = b->write(b->ctx, second, buf);
+    OPENSSL_cleanse(buf, KS_SLOT_SIZE);
+    return st;
 }
 
 /* ---- header (slot 0) ---- */
 
 gb_status_t ks_store_header(const ks_backend_t *b, const ks_header_t *h)
 {
-    if (b == NULL || b->write == NULL || h == NULL || h->state > KS_ERASE_PENDING)
+    if (b == NULL || b->read == NULL || b->write == NULL || h == NULL ||
+        h->state > KS_ERASE_PENDING)
         return GB_EINVAL;
     uint8_t buf[KS_SLOT_SIZE];
     memset(buf, 0, sizeof buf);
@@ -180,7 +267,7 @@ gb_status_t ks_store_header(const ks_backend_t *b, const ks_header_t *h)
     put32(buf + 16, h->state);
     put32(buf + 20, h->owner);
     memcpy(buf + 24, h->device_secret, GBC_SECRET_LEN);
-    return seal_and_write(b, 0u, buf);
+    return seal_and_write(b, 0u, MAGIC_HDR, buf);
 }
 
 gb_status_t ks_load_header(const ks_backend_t *b, ks_header_t *h)
@@ -222,8 +309,8 @@ static bool driver_fields_ok(const ks_driver_t *r)
 
 gb_status_t ks_store_driver(const ks_backend_t *b, gb_driver_id_t d, const ks_driver_t *r)
 {
-    if (b == NULL || b->write == NULL || r == NULL || d < 1u || d > GB_MAX_DRIVERS ||
-        !driver_fields_ok(r))
+    if (b == NULL || b->read == NULL || b->write == NULL || r == NULL || d < 1u ||
+        d > GB_MAX_DRIVERS || !driver_fields_ok(r))
         return GB_EINVAL; /* never write a slot that would load as corrupt */
     uint8_t buf[KS_SLOT_SIZE];
     memset(buf, 0, sizeof buf);
@@ -242,7 +329,7 @@ gb_status_t ks_store_driver(const ks_backend_t *b, gb_driver_id_t d, const ks_dr
     put32(buf + p, r->recovery_len);
     p += 4;
     memcpy(buf + p, r->recovery, GBC_WRAPPED_MAX);
-    return seal_and_write(b, d, buf);
+    return seal_and_write(b, d, MAGIC_DRV, buf);
 }
 
 gb_status_t ks_load_driver(const ks_backend_t *b, gb_driver_id_t d, ks_driver_t *r)
@@ -281,7 +368,8 @@ gb_status_t ks_erase_slot(const ks_backend_t *b, uint32_t slot)
         return GB_EINVAL;
     uint8_t zero[KS_SLOT_SIZE];
     memset(zero, 0, sizeof zero);
-    return b->write(b->ctx, slot, zero);
+    const gb_status_t st = b->write(b->ctx, slot, zero);
+    return st == GB_OK ? b->write(b->ctx, KS_SLOTS + slot, zero) : st;
 }
 
 void ks_header_wipe(ks_header_t *h)

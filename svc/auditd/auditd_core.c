@@ -375,6 +375,10 @@ static gb_status_t start(auditd_t *a)
     } else {
         st = resume_log(a, (uint64_t)sb.st_size, anchor_seq, anchor_hash, &torn);
     }
+    /* No anchor yet (a first start, or one whose anchor write failed): it
+     * must exist before record 2, or every later start refuses the log. */
+    if (st == GB_OK && anchor_seq == 0u)
+        st = store_anchor(a);
     if (st != GB_OK)
         return st;
     a->key_ok = true;

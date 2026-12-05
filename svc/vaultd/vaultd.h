@@ -23,6 +23,7 @@
 #include "gbcrypto.h"
 #include "gbproto.h"
 #include "gbrm.h"
+#include "vault_store.h"
 
 /* Watchdog: LOCKDOWN when sentryd's last heartbeat is older than this many
  * periods (tab 3 "Monitor health": 3P). */
@@ -88,9 +89,9 @@ typedef struct {
     bool hb_since_lockdown; /* a heartbeat arrived after LOCKDOWN began */
     uint32_t hb_state;      /* GB_MON_* */
     uint64_t hb_at_ms;
-    bool run_active;        /* a DESTROY_ALL run is unfinished (run file) */
-    uint32_t run_count;     /* its totals, kept across retries and restarts */
-    uint64_t run_first_seq; /* until the reply that reports the run */
+    bool run_active; /* a DESTROY_ALL run is unfinished (run file) */
+    vs_run_t run;    /* its totals and the vaults it counted, kept
+                        across retries and restarts */
 } vaultd_t;
 
 /* Start: read which vaults exist, enter LOCKDOWN and write it to the state

@@ -506,12 +506,26 @@ gb_status_t vs_state_write(const char *root, bool lockdown)
     return write_atomic(root, VS_STATE, buf, sizeof buf);
 }
 
-#define VS_RUN_LEN 16u
+#define VS_RUN_LEN (16u + VS_RUN_DONE_BYTES)
+
+/* The rules a run file keeps: the count matches the drivers marked, only
+ * ids 1..GB_MAX_DRIVERS are marked, and first_seq is set once count is. */
+static bool run_ok(const vs_run_t *r)
+{
+    uint32_t bits = 0;
+    for (uint32_t d = 0; d < 8u * VS_RUN_DONE_BYTES; d++) {
+        if ((r->done[d / 8u] >> (d % 8u) & 1u) == 0u)
+            continue;
+        if (d == 0u || d > GB_MAX_DRIVERS)
+            return false;
+        bits++;
+    }
+    return r->count == bits && (r->count == 0u) == (r->first_seq == 0u);
+}
 
 gb_status_t vs_run_write(const char *root, const vs_run_t *r)
 {
-    if (root == NULL || r == NULL || r->count > GB_MAX_DRIVERS ||
-        (r->count == 0u) != (r->first_seq == 0u))
+    if (root == NULL || r == NULL || !run_ok(r))
         return GB_EINVAL;
     uint8_t buf[VS_RUN_LEN];
     memcpy(buf, RUN_MAGIC, sizeof RUN_MAGIC);
@@ -519,6 +533,7 @@ gb_status_t vs_run_write(const char *root, const vs_run_t *r)
         buf[4u + i] = (uint8_t)(r->count >> (8u * i));
     for (unsigned i = 0; i < 8u; i++)
         buf[8u + i] = (uint8_t)(r->first_seq >> (8u * i));
+    memcpy(buf + 16u, r->done, VS_RUN_DONE_BYTES);
     return write_atomic(root, VS_RUN, buf, sizeof buf);
 }
 
@@ -545,7 +560,8 @@ gb_status_t vs_run_load(const char *root, vs_run_t *r, bool *active)
         r->count |= (uint32_t)buf[4u + i] << (8u * i);
     for (unsigned i = 0; i < 8u; i++)
         r->first_seq |= (uint64_t)buf[8u + i] << (8u * i);
-    if (r->count > GB_MAX_DRIVERS || (r->count == 0u) != (r->first_seq == 0u)) {
+    memcpy(r->done, buf + 16u, VS_RUN_DONE_BYTES);
+    if (!run_ok(r)) {
         memset(r, 0, sizeof *r);
         return GB_ECRYPTO;
     }

@@ -86,7 +86,7 @@ static bool heartbeat_fresh(const vaultd_t *v)
     return t >= v->hb_at_ms && t - v->hb_at_ms <= limit;
 }
 
-static gb_status_t sign_erase_cert(vaultd_t *v, gb_driver_id_t d, uint64_t *seq);
+static gb_status_t sign_erase_cert(vaultd_t *v, gb_driver_id_t d, uint64_t *seq, bool clear);
 
 void vaultd_tick(vaultd_t *v)
 {
@@ -101,7 +101,7 @@ void vaultd_tick(vaultd_t *v)
         return;
     for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++) {
         uint64_t seq = 0;
-        if (v->cert_owed[d] && sign_erase_cert(v, d, &seq) != GB_OK)
+        if (v->cert_owed[d] && sign_erase_cert(v, d, &seq, true) != GB_OK)
             break; /* auditd down: try again next tick */
     }
 }
@@ -219,7 +219,9 @@ static gb_status_t do_lock(vaultd_t *v, gb_driver_id_t d)
 /* Ask auditd to sign the erase certificate for d. Once signed, the
  * <ddd>.dead marker goes; if removing it fails, the next start signs a
  * second certificate for the same erase, never none. */
-static gb_status_t sign_erase_cert(vaultd_t *v, gb_driver_id_t d, uint64_t *seq)
+/* Sign d's erase certificate. clear: drop the <ddd>.dead marker at once;
+ * a DESTROY_ALL run clears it only after its run file counts d. */
+static gb_status_t sign_erase_cert(vaultd_t *v, gb_driver_id_t d, uint64_t *seq, bool clear)
 {
     gb_msg_t m;
     (void)gbp_init(&m, GB_MT_ERASE_CERT);
@@ -237,15 +239,17 @@ static gb_status_t sign_erase_cert(vaultd_t *v, gb_driver_id_t d, uint64_t *seq)
         st = GB_EBUSY; /* auditd did not log it */
     if (st != GB_OK)
         return st;
-    v->cert_owed[d] = false;
-    (void)vs_dead_clear(v->env.root, d);
     *seq = c.seq;
+    if (clear) {
+        v->cert_owed[d] = false;
+        (void)vs_dead_clear(v->env.root, d);
+    }
     return GB_OK;
 }
 
 /* Destroy one vault and get its certificate. A retry finishes whatever an
  * earlier call, or a crash, left: files to remove or a certificate. */
-static gb_status_t destroy_one(vaultd_t *v, gb_driver_id_t d, uint64_t *seq)
+static gb_status_t destroy_one(vaultd_t *v, gb_driver_id_t d, uint64_t *seq, bool clear)
 {
     if (!v->exists[d] && !v->cert_owed[d])
         return GB_ENOENT; /* nothing to destroy */
@@ -253,7 +257,7 @@ static gb_status_t destroy_one(vaultd_t *v, gb_driver_id_t d, uint64_t *seq)
         /* An earlier erase of this id still owes its certificate: sign it
          * first, so two erases never share one certificate. */
         uint64_t earlier = 0;
-        const gb_status_t es = sign_erase_cert(v, d, &earlier);
+        const gb_status_t es = sign_erase_cert(v, d, &earlier, true);
         if (es != GB_OK)
             return es;
     }
@@ -270,13 +274,13 @@ static gb_status_t destroy_one(vaultd_t *v, gb_driver_id_t d, uint64_t *seq)
     }
     v->exists[d] = false;
     v->cert_owed[d] = true;
-    return sign_erase_cert(v, d, seq);
+    return sign_erase_cert(v, d, seq, clear);
 }
 
 static gb_status_t do_destroy(vaultd_t *v, gb_driver_id_t d, gb_erase_rep_t *r)
 {
     uint64_t seq = 0;
-    const gb_status_t st = destroy_one(v, d, &seq);
+    const gb_status_t st = destroy_one(v, d, &seq, true);
     if (st == GB_OK) {
         r->count = 1;
         r->first_seq = seq;
@@ -286,8 +290,7 @@ static gb_status_t do_destroy(vaultd_t *v, gb_driver_id_t d, gb_erase_rep_t *r)
 
 static gb_status_t save_run(const vaultd_t *v)
 {
-    const vs_run_t r = {v->run_count, v->run_first_seq};
-    return vs_run_write(v->env.root, &r);
+    return vs_run_write(v->env.root, &v->run);
 }
 
 /* Handover step 3. keyd retries a failed call; the totals cover the whole
@@ -305,25 +308,39 @@ static gb_status_t do_destroy_all(vaultd_t *v, gb_erase_rep_t *r)
     for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++) {
         if (!v->exists[d] && !v->cert_owed[d])
             continue;
+        if ((v->run.done[d / 8u] >> (d % 8u) & 1u) != 0u) {
+            /* counted and signed already; its run-file save failed last
+             * time: save again, then the marker goes */
+            st = save_run(v);
+            if (st != GB_OK)
+                return st;
+            v->cert_owed[d] = false;
+            (void)vs_dead_clear(v->env.root, d);
+            continue;
+        }
         uint64_t seq = 0;
-        st = destroy_one(v, d, &seq);
+        st = destroy_one(v, d, &seq, false); /* the marker stays for now */
         if (st != GB_OK)
             return st;
-        if (v->run_count == 0u)
-            v->run_first_seq = seq;
-        v->run_count++;
+        if (v->run.count == 0u)
+            v->run.first_seq = seq;
+        v->run.count++;
+        v->run.done[d / 8u] |= (uint8_t)(1u << (d % 8u));
+        /* counted on disk first, then the marker goes: a restart in between
+         * finds d counted and only clears its marker (vaultd_init) */
         st = save_run(v);
         if (st != GB_OK)
             return st; /* the retry still has the count in memory */
+        v->cert_owed[d] = false;
+        (void)vs_dead_clear(v->env.root, d);
     }
     st = vs_run_clear(v->env.root);
     if (st != GB_OK)
         return st;
-    r->count = v->run_count;
-    r->first_seq = v->run_first_seq;
+    r->count = v->run.count;
+    r->first_seq = v->run.first_seq;
     v->run_active = false;
-    v->run_count = 0;
-    v->run_first_seq = 0;
+    memset(&v->run, 0, sizeof v->run);
     return GB_OK;
 }
 
@@ -657,18 +674,20 @@ gb_status_t vaultd_init(vaultd_t *v, const vaultd_env_t *env)
     gb_status_t st = vs_init(env->root);
     if (st == GB_OK)
         st = vs_scan(env->root, v->exists, v->cert_owed); /* <ddd>.dead: owed */
-    vs_run_t run;
     if (st == GB_OK)
-        st = vs_run_load(env->root, &run, &v->run_active); /* a run cut off by a crash */
-    if (st == GB_OK) {
-        v->run_count = run.count;
-        v->run_first_seq = run.first_seq;
-    }
+        st = vs_run_load(env->root, &v->run, &v->run_active); /* a run cut off by a crash */
     /* A destroy cut off by a crash: remove what it left now; the
-     * certificate follows (vaultd_tick or the caller's retry). */
-    for (gb_driver_id_t d = 1; st == GB_OK && d <= GB_MAX_DRIVERS; d++)
-        if (v->cert_owed[d])
-            st = vs_dead_empty(env->root, d);
+     * certificate follows (vaultd_tick or the caller's retry). A vault the
+     * run already counted had its certificate: only its marker is left. */
+    for (gb_driver_id_t d = 1; st == GB_OK && d <= GB_MAX_DRIVERS; d++) {
+        if (!v->cert_owed[d])
+            continue;
+        st = vs_dead_empty(env->root, d);
+        if (st == GB_OK && v->run_active && (v->run.done[d / 8u] >> (d % 8u) & 1u) != 0u) {
+            st = vs_dead_clear(env->root, d);
+            v->cert_owed[d] = false;
+        }
+    }
     if (st != GB_OK) {
         v->broken = true;
         return st;

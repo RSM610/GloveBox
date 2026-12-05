@@ -60,6 +60,8 @@ static size_t ncerts;
 static bool sign_fails;
 static int sign_fail_call; /* fail only the n-th call (1-based), 0 = never */
 static int sign_calls;
+static bool jam_run_on_sign; /* the next run-file save fails (run.tmp a directory) */
+static char root[64];
 static uint64_t audit_seq;
 
 static gb_status_t sign(void *ctx, gb_erase_cert_t *c)
@@ -68,6 +70,11 @@ static gb_status_t sign(void *ctx, gb_erase_cert_t *c)
     sign_calls++;
     if (sign_fails || sign_calls == sign_fail_call)
         return GB_EBUSY;
+    if (jam_run_on_sign) {
+        char p[96];
+        (void)snprintf(p, sizeof p, "%s/run.tmp", root);
+        TEST_ASSERT_EQUAL_INT(0, mkdir(p, 0700));
+    }
     c->seq = ++audit_seq;
     memset(c->sig, 0xA5, sizeof c->sig); /* auditd's signature is checked in its own tests */
     if (ncerts < 128)
@@ -108,7 +115,6 @@ static uint64_t now_ms(void *ctx)
 
 #define P 500u /* heartbeat period in ms */
 
-static char root[64];
 static vaultd_t vd;
 static vaultd_env_t env;
 static gb_msg_t req, rep;
@@ -125,6 +131,7 @@ void setUp(void)
     grant_all = false;
     sign_fails = false;
     sign_fail_call = 0;
+    jam_run_on_sign = false;
     sign_calls = 0;
     audit_seq = 100;
     nevents = 0;
@@ -642,25 +649,107 @@ static void test_destroy_all_survives_restart(void)
     }
 }
 
-/* UT-M5-03: a run file vaultd did not write stops the start */
-static void test_bad_run_file(void)
+static void write_run(const uint8_t *b, size_t n)
 {
     char p[128];
     (void)snprintf(p, sizeof p, "%s/run", root);
-    const uint8_t junk[16] = {'G', 'B', 'V', 'R', 101}; /* more vaults than exist */
     FILE *f = fopen(p, "wb");
     TEST_ASSERT_NOT_NULL(f);
-    TEST_ASSERT_EQUAL_size_t(sizeof junk, fwrite(junk, 1, sizeof junk, f));
+    TEST_ASSERT_EQUAL_size_t(n, fwrite(b, 1, n, f));
     TEST_ASSERT_EQUAL_INT(0, fclose(f));
+}
+
+static const uint8_t RUN_MAGIC[4] = {'G', 'B', 'V', 'R'};
+
+/* UT-M5-03: a run file vaultd did not write stops the start */
+static void test_bad_run_file(void)
+{
+    /* magic, count, first_seq, then a bit per driver id */
+    uint8_t b[16 + VS_RUN_DONE_BYTES];
+    const struct {
+        uint8_t count, seq, byte, bit;
+    } bad[] = {
+        {2, 7, 0, 2},  /* count 2, one driver marked */
+        {1, 0, 0, 2},  /* a count with no first seq */
+        {1, 7, 0, 0},  /* driver 0 marked */
+        {1, 7, 12, 5}, /* driver 101 marked */
+        {0, 7, 0, 0},  /* a first seq with nothing counted */
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        memset(b, 0, sizeof b);
+        memcpy(b, RUN_MAGIC, sizeof RUN_MAGIC);
+        b[4] = bad[i].count;
+        b[8] = bad[i].seq;
+        if (bad[i].count != 0u || bad[i].bit != 0u)
+            b[16 + bad[i].byte] = (uint8_t)(1u << bad[i].bit);
+        write_run(b, sizeof b);
+        TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, restart());
+    }
+    write_run(b, sizeof b - 1u); /* short */
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, restart());
-    const uint8_t no_seq[16] = {'G', 'B', 'V', 'R', 1}; /* a count with no first seq */
-    f = fopen(p, "wb");
-    TEST_ASSERT_NOT_NULL(f);
-    TEST_ASSERT_EQUAL_size_t(sizeof no_seq, fwrite(no_seq, 1, sizeof no_seq, f));
-    TEST_ASSERT_EQUAL_INT(0, fclose(f));
-    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, restart());
-    TEST_ASSERT_EQUAL_INT(0, unlink(p));
+    memset(b, 0, sizeof b); /* a valid run: driver 2 counted, seq 7 */
+    memcpy(b, RUN_MAGIC, sizeof RUN_MAGIC);
+    b[4] = 1;
+    b[8] = 7;
+    b[16] = 1u << 2;
+    write_run(b, sizeof b);
     TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+    (void)gbp_init(&req, GB_MT_EMPTY_REQ);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, vaultd_handle(&vd, GB_SUB_VAULT_DESTROY_ALL, NULL, &req, &rep));
+    TEST_ASSERT_EQUAL_UINT32(1, rep.u.erase_rep.count);
+    TEST_ASSERT_EQUAL_UINT64(7, rep.u.erase_rep.first_seq);
+}
+
+/* A restart after a vault's certificate was counted in the run file but
+ * before its <ddd>.dead marker went: the start clears the marker, and the
+ * retry neither signs that vault again nor counts it twice */
+static void test_destroy_all_counted_marker_left(void)
+{
+    const gb_driver_id_t ids[] = {2, 5, 9};
+    for (size_t i = 0; i < 3; i++)
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, create(ids[i]));
+    sign_fail_call = sign_calls + 2; /* vault 2 done and counted, vault 5 fails */
+    (void)gbp_init(&req, GB_MT_EMPTY_REQ);
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY,
+                             vaultd_handle(&vd, GB_SUB_VAULT_DESTROY_ALL, NULL, &req, &rep));
+    TEST_ASSERT_EQUAL_size_t(1, ncerts);
+    const uint64_t first = certs[0].seq;
+    char p[128];
+    (void)snprintf(p, sizeof p, "%s/002.dead", root);
+    TEST_ASSERT_EQUAL_INT(0, mkdir(p, 0700)); /* as if the crash came before the rmdir */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+    struct stat sb;
+    TEST_ASSERT_EQUAL_INT(-1, lstat(p, &sb)); /* the start cleared it */
+    vaultd_tick(&vd);
+    TEST_ASSERT_EQUAL_size_t(1, ncerts);
+    (void)gbp_init(&req, GB_MT_EMPTY_REQ);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, vaultd_handle(&vd, GB_SUB_VAULT_DESTROY_ALL, NULL, &req, &rep));
+    TEST_ASSERT_EQUAL_UINT32(3, rep.u.erase_rep.count);
+    TEST_ASSERT_EQUAL_UINT64(first, rep.u.erase_rep.first_seq);
+    TEST_ASSERT_EQUAL_size_t(3, ncerts); /* one certificate per vault */
+}
+
+/* The run-file save fails right after a certificate (no restart): the
+ * retry does not sign or count that vault again */
+static void test_destroy_all_save_fails_after_cert(void)
+{
+    const gb_driver_id_t ids[] = {2, 5};
+    for (size_t i = 0; i < 2; i++)
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, create(ids[i]));
+    jam_run_on_sign = true;
+    (void)gbp_init(&req, GB_MT_EMPTY_REQ);
+    TEST_ASSERT_NOT_EQUAL_UINT32(GB_OK,
+                                 vaultd_handle(&vd, GB_SUB_VAULT_DESTROY_ALL, NULL, &req, &rep));
+    jam_run_on_sign = false;
+    TEST_ASSERT_EQUAL_size_t(1, ncerts);
+    char p[96];
+    (void)snprintf(p, sizeof p, "%s/run.tmp", root);
+    TEST_ASSERT_EQUAL_INT(0, rmdir(p));
+    (void)gbp_init(&req, GB_MT_EMPTY_REQ);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, vaultd_handle(&vd, GB_SUB_VAULT_DESTROY_ALL, NULL, &req, &rep));
+    TEST_ASSERT_EQUAL_UINT32(2, rep.u.erase_rep.count);
+    TEST_ASSERT_EQUAL_size_t(2, ncerts); /* vault 2 was not signed twice */
+    TEST_ASSERT_EQUAL_UINT64(certs[0].seq, rep.u.erase_rep.first_seq);
 }
 
 /* UT-M5-02: one app cannot fill the tokens class for the others */
@@ -1125,6 +1214,8 @@ int main(void)
     RUN_TEST(test_destroy_all_partial_failure);
     RUN_TEST(test_destroy_all_survives_restart);
     RUN_TEST(test_bad_run_file);
+    RUN_TEST(test_destroy_all_counted_marker_left);
+    RUN_TEST(test_destroy_all_save_fails_after_cert);
     RUN_TEST(test_destroy_survives_crash);
     RUN_TEST(test_destroy_retry_after_restart);
     RUN_TEST(test_reused_id_gets_own_certificate);

@@ -601,7 +601,7 @@ static void test_deleted_log_not_recreated(void)
     TEST_ASSERT_EQUAL_INT(ENOENT, errno);
 }
 
-/* First start: if the anchor cannot be written after GENESIS, nothing more
+/* First starts: while the anchor cannot be written, nothing past GENESIS
  * is logged, so the next start (anchor writable again) is not refused as a
  * log with records but no anchor */
 static void test_first_anchor_fails(void)
@@ -613,6 +613,8 @@ static void test_first_anchor_fails(void)
     char missing[sizeof anchor_path + 16];
     (void)snprintf(missing, sizeof missing, "%s/none/audit.anchor", dir);
     env.anchor_path = missing; /* its directory does not exist */
+    TEST_ASSERT_NOT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));
+    TEST_ASSERT_NOT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env)); /* and again, resuming */
     TEST_ASSERT_NOT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));
     env.anchor_path = anchor_path;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));

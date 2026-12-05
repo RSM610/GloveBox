@@ -75,10 +75,14 @@ gb_status_t vs_state_write(const char *root, bool lockdown);
 
 /* A DESTROY_ALL run in progress, so a restart part-way through still
  * reports the whole run: 'G' 'B' 'V' 'R', count (u32 LE), first_seq (u64
- * LE). Present from the run's first step until the reply that reports it. */
+ * LE), then one bit per driver id (bit d of byte d/8) for the vaults the run
+ * has counted. Present from the run's first step until the reply that
+ * reports it. count is the number of bits set. */
+#define VS_RUN_DONE_BYTES ((GB_MAX_DRIVERS + 8u) / 8u)
 typedef struct {
     uint32_t count;     /* vaults erased so far in the run */
     uint64_t first_seq; /* the first certificate's seq; 0 while count is 0 */
+    uint8_t done[VS_RUN_DONE_BYTES];
 } vs_run_t;
 
 gb_status_t vs_run_write(const char *root, const vs_run_t *r);

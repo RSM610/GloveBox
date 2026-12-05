@@ -2,9 +2,9 @@
  * keystore.h - keyd's raw keystore partition (M4, SR-16, SR-30, SR-33).
  *
  * The keystore is a raw partition (or, on a host, a plain file) of fixed
- * 512-byte slots, owned by keyd's user with mode 0600 (tab 4). It is not a
- * filesystem, so overwriting a slot really replaces the old bytes on the
- * medium (tab 9, "How erasure works").
+ * 512-byte slots, two copies of each (KS_PHYS_SLOTS x 512 bytes in all), owned by keyd's user with
+ * mode 0600 (tab 4). It is not a filesystem, so overwriting a slot really replaces the old bytes on
+ * the medium (tab 9, "How erasure works").
  *
  *   slot 0               header: epoch, state marker, owner, device secret
  *   slot d (1..100)      driver d: wrappers and back-off counters
@@ -35,8 +35,9 @@
 #include "gbcrypto.h"
 #include "glovebox_msgs.h"
 
-#define KS_SLOT_SIZE 512u
-#define KS_SLOTS     (1u + GB_MAX_DRIVERS)
+#define KS_SLOT_SIZE  512u
+#define KS_SLOTS      (1u + GB_MAX_DRIVERS) /* logical slots */
+#define KS_PHYS_SLOTS (2u * KS_SLOTS)       /* copy A at slot s, copy B at KS_SLOTS + s */
 
 /* Header state markers for the handover sequence (tab 3, SR-33). */
 enum ks_state {
@@ -62,7 +63,8 @@ typedef struct {
     uint8_t recovery[GBC_WRAPPED_MAX];
 } ks_driver_t;
 
-/* Backend: whole-slot reads and durable writes. */
+/* Backend: whole-slot reads and durable writes, by physical slot
+ * (0 .. KS_PHYS_SLOTS-1). */
 typedef struct {
     gb_status_t (*read)(void *ctx, uint32_t slot, uint8_t out[KS_SLOT_SIZE]);
     gb_status_t (*write)(void *ctx, uint32_t slot, const uint8_t in[KS_SLOT_SIZE]);
@@ -78,14 +80,22 @@ gb_status_t ks_file_open(ks_file_t *f, const char *path, bool create);
 void ks_file_close(ks_file_t *f);
 ks_backend_t ks_file_backend(ks_file_t *f);
 
-/* Slot codec. Load returns GB_ENOENT for an all-zero (never written or
- * erased) slot and GB_ECRYPTO for a checksum failure. */
+/* Slot codec. Every logical slot has two copies, each with its own
+ * checksum and a generation number. A store writes the copy that does not
+ * hold the newest valid version first, then the other, so a write cut off
+ * by power loss leaves the old or the new version whole, and a finished
+ * store leaves both copies equal (no older wrapper stays on the medium).
+ * Load takes the newest valid copy: GB_ENOENT when no copy holds a valid
+ * version and at least one is all zero (never written, erased, or a first
+ * write cut off), GB_ECRYPTO when both copies are damaged. A failed store
+ * may still have written the new version to one copy. */
 gb_status_t ks_load_header(const ks_backend_t *b, ks_header_t *h);
 gb_status_t ks_store_header(const ks_backend_t *b, const ks_header_t *h);
 gb_status_t ks_load_driver(const ks_backend_t *b, gb_driver_id_t d, ks_driver_t *r);
 gb_status_t ks_store_driver(const ks_backend_t *b, gb_driver_id_t d, const ks_driver_t *r);
 
-/* Overwrite a slot with zeros (driver removal, handover step 4). */
+/* Overwrite both copies of a slot with zeros (driver removal, handover
+ * step 4). */
 gb_status_t ks_erase_slot(const ks_backend_t *b, uint32_t slot);
 
 /* Wipe in-memory copies. */
