@@ -24,7 +24,7 @@ ifeq ($(WERROR),1)
 WARN += -Werror
 endif
 
-CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g $(WARN) -Iinclude -Isvc/keyd -Isvc/vaultd -fno-common \
+CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g $(WARN) -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -fno-common \
            -fstack-protector-strong -D_FORTIFY_SOURCE=2
 LDFLAGS :=
 ifneq ($(SANITIZE),none)
@@ -44,7 +44,8 @@ endif
 
 LIB_SRC := lib/gbproto/gbproto.c lib/gbproto/gbproto_check.c lib/gbrm/gbrm_acl.c \
            lib/gbcrypto/gbcrypto.c svc/keyd/keystore.c svc/keyd/keyd_core.c \
-           svc/vaultd/vault_store.c svc/vaultd/vaultd_core.c
+           svc/vaultd/vault_store.c svc/vaultd/vaultd_core.c \
+           lib/gbaudit/gbaudit.c svc/auditd/auditd_core.c
 # libm: Unity uses isinf, which QNX keeps in libm, not libc
 LDLIBS  := -lcrypto -lm
 LIB_OBJ := $(LIB_SRC:%.c=$(BUILD)/%.o)
@@ -97,7 +98,7 @@ coverage:
 
 FUZZ_SRC := $(wildcard tests/fuzz/fuzz_*.c)
 FUZZ_BIN := $(FUZZ_SRC:tests/fuzz/%.c=build/fuzz/%)
-FUZZ_CFLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -g -O1 -Iinclude -Isvc/keyd -Isvc/vaultd -fsanitize=fuzzer,address,undefined \
+FUZZ_CFLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -g -O1 -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -fsanitize=fuzzer,address,undefined \
                -fno-sanitize-recover=all
 
 fuzz: $(FUZZ_BIN) seeds
@@ -105,9 +106,10 @@ fuzz: $(FUZZ_BIN) seeds
 # One valid message per type, so fuzzing starts past the header checks.
 seeds: build/fuzz/make_seeds
 	@mkdir -p build/fuzz/seeds/fuzz_gbproto build/fuzz/seeds/fuzz_gbrm build/fuzz/seeds/fuzz_gbcrypto \
-	    build/fuzz/corpus/fuzz_gbproto build/fuzz/corpus/fuzz_gbrm build/fuzz/corpus/fuzz_gbcrypto
+	    build/fuzz/seeds/fuzz_gbaudit build/fuzz/corpus/fuzz_gbproto build/fuzz/corpus/fuzz_gbrm \
+	    build/fuzz/corpus/fuzz_gbcrypto build/fuzz/corpus/fuzz_gbaudit
 	./build/fuzz/make_seeds build/fuzz/seeds/fuzz_gbproto build/fuzz/seeds/fuzz_gbrm \
-	    build/fuzz/seeds/fuzz_gbcrypto
+	    build/fuzz/seeds/fuzz_gbcrypto build/fuzz/seeds/fuzz_gbaudit
 
 build/fuzz/make_seeds: tests/fuzz/make_seeds.c $(LIB_SRC) $(wildcard include/*.h) $(wildcard tests/unit/*/*.h)
 	@mkdir -p $(dir $@)

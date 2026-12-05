@@ -153,11 +153,13 @@ static bool report_event_type(uint32_t type)
     }
 }
 
-/* Records only auditd itself writes: its key record, signed erase
- * certificates (via AUDIT_SIGN_CERT) and the boot-time erase result. */
+/* Records sentryd may never append. auditd writes GENESIS, ERASE_CERT (via
+ * AUDIT_SIGN_CERT) and AUDIT_START itself; ERASE_DONE comes only from keyd or
+ * vaultd through AUDIT_SELF (tab 3), or from auditd after gbmaint's step. */
 static bool auditd_only_type(uint32_t type)
 {
-    return type == EV_GENESIS || type == EV_ERASE_CERT || type == EV_ERASE_DONE;
+    return type == EV_GENESIS || type == EV_ERASE_CERT || type == EV_ERASE_DONE ||
+           type == EV_AUDIT_START;
 }
 
 /* AUDIT_APPEND from sentryd: its own events, or a keyd/vaultd report it is

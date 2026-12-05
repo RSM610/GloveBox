@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "../unit/gbproto/samples.h"
+#include "gbaudit.h"
 #include "gbcrypto.h"
 #include "gbrm.h"
 
@@ -41,8 +42,10 @@ int main(int argc, char **argv)
     char name[64];
     size_t n;
 
-    if (argc != 4) {
-        (void)fprintf(stderr, "usage: %s <gbproto seeds> <gbrm seeds> <gbcrypto seeds>\n", argv[0]);
+    if (argc != 5) {
+        (void)fprintf(stderr,
+                      "usage: %s <gbproto seeds> <gbrm seeds> <gbcrypto seeds> <gbaudit seeds>\n",
+                      argv[0]);
         return 2;
     }
     for (unsigned t = 1; t < GB_MT_COUNT; t++) {
@@ -107,6 +110,34 @@ int main(int argc, char **argv)
         uint8_t blob[GBC_WRAPPED_MAX];
         if (gbc_wrap(&kek, &ctx, &vkey, blob, sizeof blob, &n) != GB_OK ||
             write_file(argv[3], "wrapped.bin", blob, n) != 0)
+            return 1;
+    }
+    /* gbaudit seed: a valid log of GENESIS and two records, so the fuzzer
+     * starts with every check passing */
+    {
+        static uint8_t log[GBA_HDR_LEN + 3u * GB_WIRE_MAX];
+        const gb_key_t key = {{9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 8, 7, 6, 5, 4,
+                               3, 2, 1, 0, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 8},
+                              32};
+        uint8_t pub[GBC_ED25519_PUB], prev[GBC_SHA256_LEN];
+        const size_t len = gba_rec_len();
+        size_t used = GBA_HDR_LEN;
+        gba_header(log);
+        if (gbc_ed25519_public(&key, pub) != GB_OK || gba_genesis_prev(prev) != GB_OK)
+            return 1;
+        for (uint32_t i = 0; i < 3u; i++) {
+            gb_event_t e;
+            memset(&e, 0, sizeof e);
+            e.seq = i + 1u;
+            e.type = i == 0u ? EV_GENESIS : EV_SECPOL_DENY;
+            e.source = i == 0u ? GB_SRC_AUDITD : GB_SRC_SENTRYD;
+            if (i == 0u)
+                memcpy(e.aux, pub, sizeof pub);
+            if (gba_seal(&key, &e, prev, log + used, sizeof log - used, prev) != GB_OK)
+                return 1;
+            used += len;
+        }
+        if (write_file(argv[4], "log.bin", log, used) != 0)
             return 1;
     }
     return 0;

@@ -361,6 +361,26 @@ static void test_audit_append_rules(void)
     n = make_event(EV_SELF_LOCK, GB_SRC_GBMAINT);
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_APPEND,
                                                       GB_ROLE_SENTRYD, wire, n, &out, &step));
+    /* no client may send a record as auditd, on any path: refused at the
+     * field step, before any handler sees it */
+    n = make_event(EV_CANARY_MISS, GB_SRC_AUDITD);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_APPEND,
+                                                      GB_ROLE_SENTRYD, wire, n, &out, &step));
+    TEST_ASSERT_EQUAL_INT(GBRM_STEP_FIELDS, step);
+    n = make_event(EV_SELF_LOCK, GB_SRC_AUDITD);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
+                                                      GB_ROLE_KEYD, wire, n, &out, &step));
+    TEST_ASSERT_EQUAL_INT(GBRM_STEP_FIELDS, step);
+    n = make_event(EV_LOGIN_FAIL, GB_SRC_AUDITD);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL,
+                             gbrm_validate(GB_PATH_SENTRY_REPORT, 0, GB_SUB_SENTRY_REPORT,
+                                           GB_ROLE_KEYD, wire, n, &out, &step));
+    TEST_ASSERT_EQUAL_INT(GBRM_STEP_FIELDS, step);
+    /* nor append auditd's own start record */
+    n = make_event(EV_AUDIT_START, GB_SRC_SENTRYD);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_APPEND,
+                                                      GB_ROLE_SENTRYD, wire, n, &out, &step));
+    TEST_ASSERT_EQUAL_INT(GBRM_STEP_FIELDS, step);
     /* and no one else may append */
     n = make_event(EV_CANARY_MISS, GB_SRC_SENTRYD);
     TEST_ASSERT_EQUAL_UINT32(GB_EPERM, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_APPEND,

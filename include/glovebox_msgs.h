@@ -342,7 +342,8 @@ enum gb_ev_type {
     EV_RESTART_LIMIT,
     EV_IGNITION_OFF,
     EV_REPORT_DROPPED,
-    EV_TYPE_LAST = EV_REPORT_DROPPED
+    EV_AUDIT_START, /* auditd started or recovered; written only by auditd */
+    EV_TYPE_LAST = EV_AUDIT_START
 }; /* EV_CRASH removed: no dumper, R08 dropped */
 
 enum { SEV_INFO = 0, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL };
@@ -351,7 +352,8 @@ enum {
     GB_SRC_KEYD,
     GB_SRC_VAULTD,
     GB_SRC_GBMAINT,
-    GB_SRC_LAST = GB_SRC_GBMAINT
+    GB_SRC_AUDITD, /* auditd's own records (GENESIS); never accepted from a client */
+    GB_SRC_LAST = GB_SRC_AUDITD
 };
 
 typedef struct {

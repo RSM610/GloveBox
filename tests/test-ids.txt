@@ -19,3 +19,5 @@ UT-SR30-01 unit keyd
 UT-M5-01 unit vaultd
 UT-M5-02 unit vaultd
 UT-M5-03 unit vaultd
+UT-M6-01 unit auditd
+UT-M6-02 unit auditd
