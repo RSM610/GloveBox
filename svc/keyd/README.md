@@ -15,5 +15,9 @@ Rules the code keeps:
 - The phone wrapper can be replaced once per recovery-code login.
 - Handover: from the HANDOVER_STARTED marker on, every command is refused except HANDOVER, which only finishes the erase (a restart also finishes it). After it, everything is refused until the boot-time erase step.
 - A damaged keystore (bad header, zero header beside drivers, owner record that names no driver) makes keyd refuse everything.
+- The keystore is opened only if it is a block device, or a regular file with one link, owned by keyd's user, mode 0600, and not reached through a symlink. Interrupted reads and writes are resumed; a slot that would load as corrupt is never written.
+- PINs are 6 to 15 decimal digits (SR-14); shorter or non-digit PINs are refused at validation, before keyd sees them. A `HANDOVER` retry still sends a well-formed PIN and share, but keyd does not check them (the owner slot may already be erased).
+- The epoch is bound into every wrapper and erase certificate. A blank keystore starts at epoch 1; the boot-time erase step must write a fresh header with the old epoch + 1 instead of leaving it blank.
+- `keyd_t` is not thread-safe: the resource manager holds one mutex around every call. A login runs scrypt with up to 256 MiB (`GBC_KDF_MAX_MEM`, the same bound OpenSSL is given), so only one runs at a time.
 
 There is no QNX resource manager or vaultd client yet, so keyd does not run on the target on its own.

@@ -77,6 +77,22 @@ static bool kind_ok(uint32_t kind)
     return kind == GB_WRAP_PHONE || kind == GB_WRAP_RECOVERY;
 }
 
+static bool scrypt_params_ok(const gbc_scrypt_params_t *q)
+{
+    const uint64_t n = q->n;
+    return n >= 2u && n <= (1ull << 24) && (n & (n - 1u)) == 0u && q->r >= 1u && q->r <= 64u &&
+           q->p >= 1u && q->p <= 16u;
+}
+
+/* The memory one derivation may use: scrypt needs about 128 * r * (N + p)
+ * bytes; this allows that plus headroom, and is both the limit handed to
+ * OpenSSL and what GBC_KDF_MAX_MEM is checked against. Within
+ * scrypt_params_ok it stays below 2^41, far from overflow. */
+static uint64_t scrypt_mem(const gbc_scrypt_params_t *q)
+{
+    return 129u * (uint64_t)q->r * ((uint64_t)q->n + q->p + 2u);
+}
+
 gb_status_t gbc_derive_kek(const char *pin, const char *fob_id, const uint8_t secret[GB_SHARE_LEN],
                            const uint8_t device_secret[GBC_SECRET_LEN], gb_driver_id_t driver,
                            uint32_t kind, const gbc_scrypt_params_t *params, gb_key_t *kek)
@@ -94,9 +110,9 @@ gb_status_t gbc_derive_kek(const char *pin, const char *fob_id, const uint8_t se
         return GB_EINVAL;
     /* never weaker than the default cost, and never more than GBC_KDF_MAX_MEM
      * of (locked) memory, so a bad parameter cannot exhaust RAM */
-    if (params->n < GBC_SCRYPT_DEFAULT.n || params->r < GBC_SCRYPT_DEFAULT.r ||
-        params->n > (1ull << 24) || params->r > 64u ||
-        128u * params->r * params->n > GBC_KDF_MAX_MEM)
+    if (!scrypt_params_ok(params) || params->n < GBC_SCRYPT_DEFAULT.n ||
+        params->r < GBC_SCRYPT_DEFAULT.r || params->p < GBC_SCRYPT_DEFAULT.p ||
+        scrypt_mem(params) > GBC_KDF_MAX_MEM)
         return GB_EINVAL;
 
     /* password = len(pin) || pin || len(fob) || fob || secret */
@@ -139,16 +155,10 @@ gb_status_t gbc_scrypt(const uint8_t *pass, size_t pass_len, const uint8_t *salt
     gb_key_wipe(out);
     if (pass == NULL || salt == NULL || params == NULL || out_len == 0u || out_len > GBC_KEY_MAX)
         return GB_EINVAL;
-    const uint64_t n = params->n, r = params->r, p = params->p;
-    if (n < 2u || n > (1ull << 24) || (n & (n - 1u)) != 0u || r < 1u || r > 64u || p < 1u ||
-        p > 16u)
+    if (!scrypt_params_ok(params))
         return GB_EINVAL;
-
-    /* scrypt needs about 128 * r * (N + p) bytes; allow that plus headroom.
-     * The bounds above keep this below 2^41, far from overflow. */
-    const uint64_t maxmem = 129u * r * (n + p + 2u);
-    if (EVP_PBE_scrypt((const char *)pass, pass_len, salt, salt_len, n, r, p, maxmem, out->b,
-                       out_len) != 1) {
+    if (EVP_PBE_scrypt((const char *)pass, pass_len, salt, salt_len, params->n, params->r,
+                       params->p, scrypt_mem(params), out->b, out_len) != 1) {
         gb_key_wipe(out);
         return GB_ECRYPTO;
     }

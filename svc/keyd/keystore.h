@@ -9,6 +9,16 @@
  *   slot 0               header: epoch, state marker, owner, device secret
  *   slot d (1..100)      driver d: wrappers and back-off counters
  *
+ * The epoch is bound into every wrapper and every erase certificate. keyd
+ * starts a blank keystore at epoch 1; the boot-time erase step (gbmaint)
+ * must not leave a blank header behind but write a fresh one with the old
+ * epoch + 1, so certificates and wrappers from before the handover can
+ * never be confused with later ones.
+ *
+ * The file backend opens only a block device, or a regular file with one
+ * link, owned by keyd's user, with no group or other access, never through
+ * a symlink. A slot that would load as corrupt is never written.
+ *
  * Every slot ends with a SHA-256 of the rest. A slot whose checksum fails is
  * treated as corrupt and keyd fails closed. Slots are serialized field by
  * field (little-endian), never as raw struct memory.

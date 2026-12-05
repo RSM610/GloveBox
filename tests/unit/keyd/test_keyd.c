@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "keyd.h"
@@ -214,6 +215,7 @@ static gb_status_t enrol(const char *pin, const uint8_t share[32], gb_driver_id_
     (void)snprintf(req.u.enrol_req.pin, GB_PIN_MAX, "%s", pin);
     (void)snprintf(req.u.enrol_req.fob_id, GB_FOB_MAX, "FOB-1");
     memcpy(req.u.enrol_req.phone_share, share, 32);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbp_check(&req)); /* what the resource manager passes on */
     const gb_status_t st = keyd_handle(&kd, GB_SUB_KEYD_ENROL, &req, &rep);
     if (st == GB_OK) {
         *d = rep.u.enrol_rep.driver;
@@ -232,6 +234,7 @@ static gb_status_t login(gb_driver_id_t d, uint32_t kind, const char *pin, const
     (void)snprintf(req.u.login_req.pin, GB_PIN_MAX, "%s", pin);
     (void)snprintf(req.u.login_req.fob_id, GB_FOB_MAX, "%s", fob);
     memcpy(req.u.login_req.secret, secret, 32);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbp_check(&req)); /* what the resource manager passes on */
     return keyd_handle(&kd, GB_SUB_KEYD_LOGIN, &req, &rep);
 }
 
@@ -250,6 +253,7 @@ static gb_status_t owner_cmd(uint8_t sub, gb_driver_id_t target, const char *pin
     (void)snprintf(req.u.owner_req.owner_pin, GB_PIN_MAX, "%s", pin);
     (void)snprintf(req.u.owner_req.fob_id, GB_FOB_MAX, "FOB-1");
     memcpy(req.u.owner_req.owner_share, share, 32);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbp_check(&req)); /* what the resource manager passes on */
     return keyd_handle(&kd, sub, &req, &rep);
 }
 
@@ -302,30 +306,30 @@ static void test_login_inputs(void)
 static void test_backoff_doubles_and_persists(void)
 {
     gb_driver_id_t d = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
     for (int i = 0; i < 4; i++)
-        TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "0000", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login(d, GB_WRAP_PHONE, "0000", "FOB-1", SHARE_A));
+        TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(30, rep.u.login_rep.lockout_s);
     assert_reply_valid();
     /* locked: even the right PIN is refused, and nothing is tried */
-    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login(d, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
     /* a restart does not shorten the lockout */
     clock_s += 20;
     keyd_shutdown(&kd);
     start_keyd();
-    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login(d, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(30, rep.u.login_rep.lockout_s);
     /* after it, five more wrong ones double it */
     clock_s += 31;
     for (int i = 0; i < 4; i++)
-        TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "0000", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login(d, GB_WRAP_PHONE, "0000", "FOB-1", SHARE_A));
+        TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(60, rep.u.login_rep.lockout_s);
     /* and the right PIN, once it ends, clears the counter */
     clock_s += 61;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "0000", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(4, rep.u.login_rep.attempts_left);
 }
 
@@ -333,18 +337,18 @@ static void test_backoff_doubles_and_persists(void)
 static void test_switch_lock_first(void)
 {
     gb_driver_id_t owner = 0, second = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &owner, NULL));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("2222", SHARE_B, &second, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &owner, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &second, NULL));
     fv.nops = 0;
     fv.fail_lock = true;
-    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, login(second, GB_WRAP_PHONE, "2222", "FOB-1", SHARE_B));
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, login(second, GB_WRAP_PHONE, "222222", "FOB-1", SHARE_B));
     for (size_t i = 0; i < fv.nops; i++)
         TEST_ASSERT_FALSE(fv.ops[i] == OP_UNLOCK);
     /* when the lock works, the order is lock(old) then unlock(new) */
     fv.nops = 0;
     fv.fail_lock = false;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(second, GB_WRAP_PHONE, "2222", "FOB-1", SHARE_B));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(second, GB_WRAP_PHONE, "222222", "FOB-1", SHARE_B));
     TEST_ASSERT_EQUAL_size_t(2, fv.nops);
     TEST_ASSERT_EQUAL_INT(OP_LOCK, fv.ops[0]);
     TEST_ASSERT_EQUAL_UINT32(owner, fv.op_driver[0]);
@@ -357,12 +361,12 @@ static void test_both_wrappers_open(void)
 {
     gb_driver_id_t d = 0;
     char code[GB_RECOVERY_CHARS + 1u];
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1234", SHARE_A, &d, code));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("123456", SHARE_A, &d, code));
     TEST_ASSERT_EQUAL_size_t(GB_RECOVERY_CHARS, strlen(code));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "1234", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login_code(d, "1234", code)); /* fake vaultd checks the key */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "123456", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login_code(d, "123456", code)); /* fake vaultd checks the key */
     /* the recovery code still needs the PIN */
-    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login_code(d, "9999", code));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login_code(d, "999999", code));
 }
 
 /* UT-SR30-01: after a recovery login the phone can be replaced; the old share stops working */
@@ -370,12 +374,12 @@ static void test_replace_phone(void)
 {
     gb_driver_id_t d = 0;
     char code[GB_RECOVERY_CHARS + 1u];
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1234", SHARE_A, &d, code));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login_code(d, "1234", code));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("123456", SHARE_A, &d, code));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login_code(d, "123456", code));
     TEST_ASSERT_EQUAL_UINT32(GB_OK, replace_phone(SHARE_B));
     TEST_ASSERT_EQUAL_size_t(1, count_events(EV_WRAPPER_REPLACED));
-    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "1234", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "1234", "FOB-1", SHARE_B));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "123456", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "123456", "FOB-1", SHARE_B));
 }
 
 /* UT-SR30-01: a wrapper cannot be added without first opening an existing one */
@@ -383,30 +387,30 @@ static void test_replace_needs_recovery_login(void)
 {
     gb_driver_id_t d = 0;
     char code[GB_RECOVERY_CHARS + 1u];
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1234", SHARE_A, &d, code));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("123456", SHARE_A, &d, code));
     TEST_ASSERT_EQUAL_UINT32(GB_EPERM, replace_phone(SHARE_B));
     /* a phone login is not enough either */
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "1234", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "123456", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(GB_EPERM, replace_phone(SHARE_B));
     /* and a recovery login allows exactly one replacement */
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login_code(d, "1234", code));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login_code(d, "123456", code));
     TEST_ASSERT_EQUAL_UINT32(GB_OK, replace_phone(SHARE_B));
     TEST_ASSERT_EQUAL_UINT32(GB_EPERM, replace_phone(SHARE_B));
     /* the new phone wrapper works, so it was written with the same vault key */
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "1234", "FOB-1", SHARE_B));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "123456", "FOB-1", SHARE_B));
 }
 
 /* Only the logged-in owner can enrol a second driver; the list reflects it. */
 static void test_enrol_rules_and_list(void)
 {
     gb_driver_id_t owner = 0, second = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &owner, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &owner, NULL));
     TEST_ASSERT_EQUAL_UINT32(1, rep.u.enrol_rep.is_owner);
     assert_reply_valid();
-    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, enrol("2222", SHARE_B, &second, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, enrol("222222", SHARE_B, &second, NULL));
     assert_reply_valid();
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("2222", SHARE_B, &second, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &second, NULL));
     TEST_ASSERT_EQUAL_UINT32(0, rep.u.enrol_rep.is_owner);
     TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LIST, 0));
     TEST_ASSERT_EQUAL_UINT32(2, rep.u.drivers_rep.count);
@@ -418,17 +422,17 @@ static void test_enrol_rules_and_list(void)
 static void test_ignition_off_and_logout(void)
 {
     gb_driver_id_t d = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &d, NULL));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
     fv.nops = 0;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_IGNITION_OFF, 0));
     TEST_ASSERT_EQUAL_INT(OP_LOCK, fv.ops[0]);
     TEST_ASSERT_EQUAL_size_t(1, count_events(EV_IGNITION_OFF));
     TEST_ASSERT_EQUAL_UINT32(GB_ENOENT, simple(GB_SUB_KEYD_LOGOUT, d)); /* nobody active now */
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LOGOUT, d));
     /* a failed lock is reported back, not hidden */
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
     fv.fail_lock = true;
     TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, simple(GB_SUB_KEYD_IGNITION_OFF, 0));
 }
@@ -437,20 +441,21 @@ static void test_ignition_off_and_logout(void)
 static void test_remove_driver(void)
 {
     gb_driver_id_t owner = 0, second = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &owner, NULL));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("2222", SHARE_B, &second, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &owner, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &second, NULL));
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO,
-                             owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, second, "0000", SHARE_A));
+                             owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, second, "000000", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL,
-                             owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, owner, "1111", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, second, "1111", SHARE_A));
+                             owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, owner, "111111", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK,
+                             owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, second, "111111", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(1, rep.u.erase_rep.count);
     assert_reply_valid();
     TEST_ASSERT_FALSE(fv.exists[second]);
     ks_driver_t s;
     TEST_ASSERT_EQUAL_UINT32(GB_ENOENT, ks_load_driver(&env.ks, second, &s)); /* all zeros */
-    TEST_ASSERT_EQUAL_UINT32(GB_ENOENT, login(second, GB_WRAP_PHONE, "2222", "FOB-1", SHARE_B));
+    TEST_ASSERT_EQUAL_UINT32(GB_ENOENT, login(second, GB_WRAP_PHONE, "222222", "FOB-1", SHARE_B));
 }
 
 /* Restart keyd on the same keystore file; returns keyd_init's status. */
@@ -475,10 +480,10 @@ static void assert_all_slots_empty(void)
 static void assert_all_refused(gb_status_t want)
 {
     gb_driver_id_t d = 0;
-    TEST_ASSERT_EQUAL_UINT32(want, login(1, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(want, enrol("1111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(want, login(1, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(want, enrol("111111", SHARE_A, &d, NULL));
     TEST_ASSERT_EQUAL_UINT32(want, replace_phone(SHARE_B));
-    TEST_ASSERT_EQUAL_UINT32(want, owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, 2, "1111", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(want, owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, 2, "111111", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(want, simple(GB_SUB_KEYD_LIST, 0));
     assert_reply_valid();
     TEST_ASSERT_EQUAL_UINT32(want, simple(GB_SUB_KEYD_IGNITION_OFF, 0));
@@ -489,11 +494,11 @@ static void assert_all_refused(gb_status_t want)
 static void test_handover(void)
 {
     gb_driver_id_t owner = 0, second = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &owner, NULL));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("2222", SHARE_B, &second, NULL));
-    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "2222", SHARE_B));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "1111", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &owner, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &second, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "222222", SHARE_B));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "111111", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(2, rep.u.erase_rep.count);
     assert_reply_valid();
     TEST_ASSERT_FALSE(fv.exists[owner] || fv.exists[second]);
@@ -505,7 +510,7 @@ static void test_handover(void)
     const uint8_t zero[GBC_SECRET_LEN] = {0};
     TEST_ASSERT_EQUAL_MEMORY(zero, h.device_secret, GBC_SECRET_LEN); /* old secret gone */
     assert_all_refused(GB_EBUSY);
-    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "1111", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "111111", SHARE_A));
     /* still refused after a restart, until the boot-time erase step runs */
     TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
     assert_all_refused(GB_EBUSY);
@@ -516,11 +521,11 @@ static void test_handover(void)
 static void test_handover_failure_refuses_until_finished(void)
 {
     gb_driver_id_t owner = 0, second = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &owner, NULL));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("2222", SHARE_B, &second, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &owner, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &second, NULL));
     fv.fail_destroy_all = true;
-    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "1111", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "111111", SHARE_A));
     assert_reply_valid();
     ks_header_t h;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_header(&env.ks, &h));
@@ -529,9 +534,10 @@ static void test_handover_failure_refuses_until_finished(void)
     /* restart while vaultd is still down: keyd stays closed */
     TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, restart());
     assert_all_refused(GB_EBUSY);
-    /* vaultd back: a retry needs no credentials (the owner slot may be gone) */
+    /* vaultd back: the retry is a well-formed request, but its credentials
+     * are not checked (the owner slot may be gone): a wrong PIN and share */
     fv.fail_destroy_all = false;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "", SHARE_B));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "000000", SHARE_B));
     assert_reply_valid();
     assert_all_slots_empty();
     TEST_ASSERT_FALSE(fv.exists[owner] || fv.exists[second]);
@@ -543,11 +549,11 @@ static void test_handover_failure_refuses_until_finished(void)
 static void test_handover_resumes_after_restart(void)
 {
     gb_driver_id_t owner = 0, second = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &owner, NULL));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("2222", SHARE_B, &second, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &owner, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &second, NULL));
     fail_writes((int)second, 0); /* the erase of the second slot fails */
-    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "1111", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "111111", SHARE_A));
     assert_reply_valid();
     assert_all_refused(GB_EBUSY);
     fail_writes(-1, 0);
@@ -564,9 +570,9 @@ static void test_handover_resumes_after_restart(void)
 static void test_handover_header_write_fails(void)
 {
     gb_driver_id_t owner = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &owner, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &owner, NULL));
     fail_writes(0, 1); /* HANDOVER_STARTED is written, ERASE_PENDING is not */
-    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "1111", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "111111", SHARE_A));
     assert_all_refused(GB_EBUSY);
     fail_writes(-1, 0);
     TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
@@ -580,22 +586,22 @@ static void test_handover_header_write_fails(void)
 static void test_write_failure_gives_no_guess(void)
 {
     gb_driver_id_t d = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
     fail_writes((int)d, 0);
     fv.nops = 0;
     for (int i = 0; i < 12; i++)
-        TEST_ASSERT_EQUAL_UINT32(GB_EFULL, login(d, GB_WRAP_PHONE, "0000", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, login(d, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
+        TEST_ASSERT_EQUAL_UINT32(GB_EFULL, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_size_t(0, fv.nops); /* nothing unlocked */
     TEST_ASSERT_EQUAL_size_t(0, count_events(EV_LOGIN_FAIL));
     /* the reset after a right guess cannot be written either: fail closed */
     fail_writes((int)d, 1);
-    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, login(d, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_size_t(0, fv.nops);
     fail_writes(-1, 0);
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
     /* the attempt counted before the failed reset is cleared by this login */
-    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "0000", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(4, rep.u.login_rep.attempts_left);
 }
 
@@ -605,14 +611,14 @@ static void test_lockout_shared_across_paths(void)
 {
     gb_driver_id_t d = 0;
     char code[GB_RECOVERY_CHARS + 1u];
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &d, code));
-    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "0000", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "0000", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login_code(d, "0000", code));
-    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login_code(d, "0000", code));
-    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "0000", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login_code(d, "1111", code));
-    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "1111", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, code));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login_code(d, "000000", code));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login_code(d, "000000", code));
+    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "000000", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login_code(d, "111111", code));
+    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "111111", SHARE_A));
     ks_header_t h;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_header(&env.ks, &h));
     TEST_ASSERT_EQUAL_UINT32(KS_NORMAL, h.state); /* the locked-out handover did nothing */
@@ -622,17 +628,17 @@ static void test_lockout_shared_across_paths(void)
 static void test_lockout_cap(void)
 {
     gb_driver_id_t d = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
     ks_driver_t s;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_driver(&env.ks, d, &s));
     s.fail_count = KEYD_FAILS_PER_STEP * 40u - 1u; /* the next failure is step 40 */
     TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_store_driver(&env.ks, d, &s));
     ks_driver_wipe(&s);
     TEST_ASSERT_EQUAL_UINT32(GB_OK, restart()); /* 199 failures: step 39 lockout on start */
-    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login(d, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(KEYD_LOCKOUT_MAX_S, rep.u.login_rep.lockout_s);
     clock_s += KEYD_LOCKOUT_MAX_S + 1u;
-    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login(d, GB_WRAP_PHONE, "0000", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKOUT, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(KEYD_LOCKOUT_MAX_S, rep.u.login_rep.lockout_s);
     assert_reply_valid();
 }
@@ -643,7 +649,7 @@ static void test_first_enrol_rolls_back(void)
 {
     gb_driver_id_t d = 0;
     fail_writes(0, 0);
-    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, enrol("1111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, enrol("111111", SHARE_A, &d, NULL));
     assert_reply_valid();
     TEST_ASSERT_EACH_EQUAL_CHAR(0, rep.u.enrol_rep.recovery_code, GB_RECOVERY_CHARS + 1u);
     TEST_ASSERT_FALSE(fv.exists[1]);
@@ -651,7 +657,7 @@ static void test_first_enrol_rolls_back(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LIST, 0));
     TEST_ASSERT_EQUAL_UINT32(0, rep.u.drivers_rep.count);
     fail_writes(-1, 0);
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("2222", SHARE_B, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &d, NULL));
     TEST_ASSERT_EQUAL_UINT32(1, d);
     TEST_ASSERT_EQUAL_UINT32(1, rep.u.enrol_rep.is_owner);
 }
@@ -661,7 +667,7 @@ static void test_first_enrol_rolls_back(void)
 static void test_interrupted_first_enrol_undone_at_start(void)
 {
     gb_driver_id_t d = 0, other = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
     ks_header_t h;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_header(&env.ks, &h));
     h.owner = 0; /* as if the header write never happened */
@@ -673,9 +679,9 @@ static void test_interrupted_first_enrol_undone_at_start(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LIST, 0));
     assert_reply_valid();
     /* two drivers and no owner cannot come from a crash: fail closed */
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &d, NULL));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("2222", SHARE_B, &other, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &other, NULL));
     TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_header(&env.ks, &h));
     h.owner = 0;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_store_header(&env.ks, &h));
@@ -693,7 +699,7 @@ static void test_interrupted_first_enrol_undone_at_start(void)
 static void test_corrupt_keystore_fails_closed(void)
 {
     gb_driver_id_t d = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
     uint8_t slot[KS_SLOT_SIZE];
     TEST_ASSERT_EQUAL_UINT32(GB_OK, env.ks.read(env.ks.ctx, 0, slot));
     slot[30] ^= 1u; /* one bit of the device secret */
@@ -701,7 +707,7 @@ static void test_corrupt_keystore_fails_closed(void)
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, restart());
     fv.nops = 0;
     assert_all_refused(GB_ECRYPTO);
-    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "1111", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "111111", SHARE_A));
     TEST_ASSERT_EQUAL_size_t(0, fv.nops); /* vaultd never asked for anything */
 }
 
@@ -710,7 +716,7 @@ static void test_corrupt_keystore_fails_closed(void)
 static void test_zero_header_with_drivers_fails_closed(void)
 {
     gb_driver_id_t d = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
     uint8_t zero[KS_SLOT_SIZE] = {0};
     TEST_ASSERT_EQUAL_UINT32(GB_OK, env.ks.write(env.ks.ctx, 0, zero));
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, restart());
@@ -723,10 +729,10 @@ static void test_zero_header_with_drivers_fails_closed(void)
 static void test_remove_corrupt_slot_and_retry(void)
 {
     gb_driver_id_t owner = 0, second = 0, third = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &owner, NULL));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "1111", "FOB-1", SHARE_A));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("2222", SHARE_B, &second, NULL));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("3333", SHARE_B, &third, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &owner, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &second, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("333333", SHARE_B, &third, NULL));
     uint8_t slot[KS_SLOT_SIZE];
     TEST_ASSERT_EQUAL_UINT32(GB_OK, env.ks.read(env.ks.ctx, second, slot));
     slot[40] ^= 1u;
@@ -734,21 +740,22 @@ static void test_remove_corrupt_slot_and_retry(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LIST, 0));
     TEST_ASSERT_EQUAL_UINT32(2, rep.u.drivers_rep.count);
     assert_reply_valid();
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, second, "1111", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK,
+                             owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, second, "111111", SHARE_A));
     TEST_ASSERT_FALSE(fv.exists[second]);
     ks_driver_t s;
     TEST_ASSERT_EQUAL_UINT32(GB_ENOENT, ks_load_driver(&env.ks, second, &s)); /* erased */
     /* vaultd fails the destroy: the wrappers are already gone, a retry finishes */
     fv.fail_destroy = true;
     TEST_ASSERT_EQUAL_UINT32(GB_EBUSY,
-                             owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, third, "1111", SHARE_A));
+                             owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, third, "111111", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(GB_ENOENT, ks_load_driver(&env.ks, third, &s));
     TEST_ASSERT_TRUE(fv.exists[third]);
     fv.fail_destroy = false;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, third, "1111", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, third, "111111", SHARE_A));
     TEST_ASSERT_FALSE(fv.exists[third]);
     TEST_ASSERT_EQUAL_UINT32(GB_ENOENT,
-                             owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, third, "1111", SHARE_A));
+                             owner_cmd(GB_SUB_KEYD_REMOVE_DRIVER, third, "111111", SHARE_A));
     /* a corrupt owner slot: no honest list exists, so refuse with an empty one */
     TEST_ASSERT_EQUAL_UINT32(GB_OK, env.ks.read(env.ks.ctx, owner, slot));
     slot[40] ^= 1u;
@@ -758,13 +765,65 @@ static void test_remove_corrupt_slot_and_retry(void)
     assert_reply_valid();
 }
 
+/* The keystore file is opened only if it is a regular file with one link,
+ * owned by us, with no group or other access, and not through a symlink;
+ * a slot that would load as corrupt is never written. */
+static void test_keystore_file_rules(void)
+{
+    ks_file_t f;
+    char other[sizeof path + 8];
+    (void)snprintf(other, sizeof other, "%s.alt", path);
+    TEST_ASSERT_EQUAL_INT(0, symlink(path, other));
+    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, ks_file_open(&f, other, false));
+    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, ks_file_open(&f, other, true));
+    TEST_ASSERT_EQUAL_INT(0, unlink(other));
+    TEST_ASSERT_EQUAL_INT(0, link(path, other));
+    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, ks_file_open(&f, path, false));
+    TEST_ASSERT_EQUAL_INT(0, unlink(other));
+    TEST_ASSERT_EQUAL_INT(0, chmod(path, 0640));
+    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, ks_file_open(&f, path, false));
+    TEST_ASSERT_EQUAL_INT(0, chmod(path, 0602));
+    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, ks_file_open(&f, path, false));
+    TEST_ASSERT_EQUAL_INT(0, chmod(path, 0600));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_file_open(&f, path, false));
+    ks_file_close(&f);
+    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, ks_file_open(&f, "/tmp", false)); /* a directory */
+    TEST_ASSERT_EQUAL_INT(-1, f.fd);
+
+    gb_driver_id_t d = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
+    ks_driver_t s;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_driver(&env.ks, d, &s));
+    const ks_driver_t good = s;
+    s.enrolled = 2;
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, ks_store_driver(&env.ks, d, &s));
+    s = good;
+    s.vkey_len = 48;
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, ks_store_driver(&env.ks, d, &s));
+    s = good;
+    s.vkey_len = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, ks_store_driver(&env.ks, d, &s));
+    s = good;
+    s.phone_len = 5;
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, ks_store_driver(&env.ks, d, &s));
+    s = good;
+    s.vkey_len = GB_MAX_VKEY; /* wrappers still hold a 32-byte key */
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, ks_store_driver(&env.ks, d, &s));
+    s = good;
+    s.recovery_len = 0; /* a wrapper may be absent */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_store_driver(&env.ks, d, &s));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_store_driver(&env.ks, d, &good));
+    ks_driver_wipe(&s);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+}
+
 /* keyd wipes the request (PIN, fob, share) before returning. */
 static void test_request_wiped(void)
 {
     gb_driver_id_t d = 0;
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("1111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
     TEST_ASSERT_EACH_EQUAL_UINT8(0, (const uint8_t *)&req, sizeof req);
-    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "0000", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, login(d, GB_WRAP_PHONE, "000000", "FOB-1", SHARE_A));
     TEST_ASSERT_EACH_EQUAL_UINT8(0, (const uint8_t *)&req, sizeof req);
     (void)gbp_init(&req, GB_MT_EMPTY_REQ);
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, keyd_handle(&kd, GB_SUB_KEYD_LOGIN, &req, &rep));
@@ -795,6 +854,7 @@ int main(void)
     RUN_TEST(test_handover_header_write_fails);
     RUN_TEST(test_corrupt_keystore_fails_closed);
     RUN_TEST(test_zero_header_with_drivers_fails_closed);
+    RUN_TEST(test_keystore_file_rules);
     RUN_TEST(test_request_wiped);
     return UNITY_END();
 }

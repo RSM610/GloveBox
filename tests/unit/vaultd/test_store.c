@@ -133,6 +133,18 @@ static void test_foreign_files(void)
     TEST_ASSERT_EQUAL_INT(0, mkdir(p, 0700));
     TEST_ASSERT_EQUAL_UINT32(GB_OK, vs_scan(root, seen, dead));
     TEST_ASSERT_FALSE(seen[4]);
+    /* a symlinked vault directory, even one leading to a real vault, is
+     * not ours: start fails closed rather than counting it */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, vs_create(root, 6, CHECK, sizeof CHECK));
+    char target[160];
+    sub(target, sizeof target, "006");
+    sub(p, sizeof p, "005");
+    TEST_ASSERT_EQUAL_INT(0, symlink(target, p));
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, vs_scan(root, seen, dead));
+    TEST_ASSERT_EQUAL_INT(0, unlink(p));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, vs_scan(root, seen, dead));
+    TEST_ASSERT_FALSE(seen[5]);
+    TEST_ASSERT_TRUE(seen[6]);
 }
 
 /* A missing class or vault directory: an error, nothing created elsewhere */

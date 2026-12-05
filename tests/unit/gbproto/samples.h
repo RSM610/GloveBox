@@ -54,7 +54,7 @@ static int sample_msg(gb_msg_t *m, uint16_t type, uint32_t val_len)
         m->u.driver_req.driver = GB_MAX_DRIVERS;
         break;
     case GB_MT_ENROL_REQ:
-        set_str(m->u.enrol_req.pin, sizeof m->u.enrol_req.pin, "1234");
+        set_str(m->u.enrol_req.pin, sizeof m->u.enrol_req.pin, "123456");
         set_str(m->u.enrol_req.fob_id, sizeof m->u.enrol_req.fob_id, "");
         fill_bytes(m->u.enrol_req.phone_share, sizeof m->u.enrol_req.phone_share, 0x22);
         break;

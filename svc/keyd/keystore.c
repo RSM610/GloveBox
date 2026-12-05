@@ -20,20 +20,40 @@ static const uint8_t MAGIC_DRV[4] = {'G', 'B', 'K', 'D'};
 
 /* ---- POSIX backend ---- */
 
+/* A regular file only we can read and write, or a block device (the raw
+ * partition on the target); never followed through a symlink. */
+static bool keystore_node_ok(int fd)
+{
+    struct stat sb;
+    if (fstat(fd, &sb) != 0)
+        return false;
+    if (S_ISBLK(sb.st_mode))
+        return true;
+    return S_ISREG(sb.st_mode) && sb.st_nlink == 1 && sb.st_uid == geteuid() &&
+           (sb.st_mode & (S_IRWXG | S_IRWXO)) == 0;
+}
+
 gb_status_t ks_file_open(ks_file_t *f, const char *path, bool create)
 {
     if (f == NULL || path == NULL)
         return GB_EINVAL;
     f->fd = -1;
-    int flags = O_RDWR;
+    int flags = O_RDWR | O_NOFOLLOW;
 #ifdef O_CLOEXEC
     flags |= O_CLOEXEC;
 #endif
     if (create)
         flags |= O_CREAT;
-    const int fd = open(path, flags, S_IRUSR | S_IWUSR); /* 0600 */
+    int fd;
+    do
+        fd = open(path, flags, S_IRUSR | S_IWUSR); /* 0600 */
+    while (fd < 0 && errno == EINTR);
     if (fd < 0)
         return errno == ENOENT ? GB_ENOENT : GB_EPERM;
+    if (!keystore_node_ok(fd)) {
+        (void)close(fd);
+        return GB_EPERM;
+    }
     f->fd = fd;
     return GB_OK;
 }
@@ -52,14 +72,19 @@ static gb_status_t file_read(void *ctx, uint32_t slot, uint8_t out[KS_SLOT_SIZE]
     if (f == NULL || f->fd < 0 || slot >= KS_SLOTS)
         return GB_EINVAL;
     const off_t at = (off_t)slot * (off_t)KS_SLOT_SIZE;
-    const ssize_t n = pread(f->fd, out, KS_SLOT_SIZE, at);
-    if (n == (ssize_t)KS_SLOT_SIZE)
-        return GB_OK;
-    if (n >= 0) { /* past the end of a new file: a never-written slot */
-        memset(out + n, 0, KS_SLOT_SIZE - (size_t)n);
-        return GB_OK;
+    size_t got = 0;
+    while (got < KS_SLOT_SIZE) {
+        const ssize_t n = pread(f->fd, out + got, KS_SLOT_SIZE - got, at + (off_t)got);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            return GB_EINVAL;
+        if (n == 0)
+            break; /* past the end of a new file: a never-written slot */
+        got += (size_t)n;
     }
-    return GB_EINVAL;
+    memset(out + got, 0, KS_SLOT_SIZE - got);
+    return GB_OK;
 }
 
 static gb_status_t file_write(void *ctx, uint32_t slot, const uint8_t in[KS_SLOT_SIZE])
@@ -68,8 +93,15 @@ static gb_status_t file_write(void *ctx, uint32_t slot, const uint8_t in[KS_SLOT
     if (f == NULL || f->fd < 0 || slot >= KS_SLOTS)
         return GB_EINVAL;
     const off_t at = (off_t)slot * (off_t)KS_SLOT_SIZE;
-    if (pwrite(f->fd, in, KS_SLOT_SIZE, at) != (ssize_t)KS_SLOT_SIZE)
-        return GB_EFULL;
+    size_t put = 0;
+    while (put < KS_SLOT_SIZE) {
+        const ssize_t n = pwrite(f->fd, in + put, KS_SLOT_SIZE - put, at + (off_t)put);
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            return GB_EFULL;
+        put += (size_t)n;
+    }
     return fsync(f->fd) == 0 ? GB_OK : GB_EFULL; /* durable before we answer */
 }
 
@@ -175,17 +207,25 @@ gb_status_t ks_load_header(const ks_backend_t *b, ks_header_t *h)
 
 /* ---- driver slots (1..100) ---- */
 
-static bool wrapped_len_ok(uint32_t len)
+/* A wrapper is absent, or holds this slot's vault key: nonce, key, tag. */
+static bool wrapped_len_ok(uint32_t len, uint32_t vkey_len)
 {
-    return len == 0u || len == GBC_NONCE_LEN + 32u + GBC_TAG_LEN ||
-           len == GBC_NONCE_LEN + GB_MAX_VKEY + GBC_TAG_LEN;
+    return len == 0u || len == GBC_NONCE_LEN + vkey_len + GBC_TAG_LEN;
+}
+
+/* The same rules on store and on load. */
+static bool driver_fields_ok(const ks_driver_t *r)
+{
+    return r->enrolled <= 1u && (r->vkey_len == 32u || r->vkey_len == GB_MAX_VKEY) &&
+           wrapped_len_ok(r->phone_len, r->vkey_len) &&
+           wrapped_len_ok(r->recovery_len, r->vkey_len);
 }
 
 gb_status_t ks_store_driver(const ks_backend_t *b, gb_driver_id_t d, const ks_driver_t *r)
 {
     if (b == NULL || b->write == NULL || r == NULL || d < 1u || d > GB_MAX_DRIVERS ||
-        !wrapped_len_ok(r->phone_len) || !wrapped_len_ok(r->recovery_len))
-        return GB_EINVAL;
+        !driver_fields_ok(r))
+        return GB_EINVAL; /* never write a slot that would load as corrupt */
     uint8_t buf[KS_SLOT_SIZE];
     memset(buf, 0, sizeof buf);
     size_t p = 0;
@@ -227,8 +267,7 @@ gb_status_t ks_load_driver(const ks_backend_t *b, gb_driver_id_t d, ks_driver_t 
         r->recovery_len = get32(buf + p);
         p += 4;
         memcpy(r->recovery, buf + p, GBC_WRAPPED_MAX);
-        if (r->enrolled > 1u || !wrapped_len_ok(r->phone_len) || !wrapped_len_ok(r->recovery_len) ||
-            (r->vkey_len != 32u && r->vkey_len != 64u)) {
+        if (!driver_fields_ok(r)) {
             ks_driver_wipe(r);
             st = GB_ECRYPTO;
         }

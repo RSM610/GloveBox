@@ -73,6 +73,8 @@ typedef struct {
     uint32_t boot;         /* boot counter */
 } vaultd_env_t;
 
+/* Not thread-safe: the resource manager serializes every call on one
+ * instance (one mutex around init, handle, tick and shutdown). */
 typedef struct {
     vaultd_env_t env;
     bool broken;   /* store unreadable: refuse everything */
@@ -86,8 +88,9 @@ typedef struct {
     bool hb_since_lockdown; /* a heartbeat arrived after LOCKDOWN began */
     uint32_t hb_state;      /* GB_MON_* */
     uint64_t hb_at_ms;
-    uint32_t run_count;     /* DESTROY_ALL totals, kept across retries */
-    uint64_t run_first_seq; /* until a call finishes the run */
+    bool run_active;        /* a DESTROY_ALL run is unfinished (run file) */
+    uint32_t run_count;     /* its totals, kept across retries and restarts */
+    uint64_t run_first_seq; /* until the reply that reports the run */
 } vaultd_t;
 
 /* Start: read which vaults exist, enter LOCKDOWN and write it to the state

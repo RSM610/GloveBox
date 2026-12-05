@@ -52,6 +52,8 @@ typedef struct {
     uint32_t vkey_len; /* 32, or 64 for XTS domains (pending S1) */
 } keyd_env_t;
 
+/* Not thread-safe: the resource manager serializes every call on one
+ * instance (one mutex around init, handle, tick and shutdown). */
 typedef struct {
     keyd_env_t env;
     ks_header_t hdr;

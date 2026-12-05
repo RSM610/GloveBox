@@ -95,9 +95,9 @@ void vaultd_tick(vaultd_t *v)
     if (!v->lockdown && !heartbeat_fresh(v))
         (void)enter_lockdown(v, EV_SELF_LOCK, "sentryd heartbeat missing");
     /* Certificates owed by a destroy that no caller will retry (cut off by
-     * a restart). A DESTROY_ALL run in progress is left to keyd's retry,
-     * whose reply must count them. */
-    if (v->run_count != 0u)
+     * a restart). A DESTROY_ALL run in progress, even one begun before a
+     * restart, is left to keyd's retry, whose reply must count them. */
+    if (v->run_active)
         return;
     for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++) {
         uint64_t seq = 0;
@@ -276,23 +276,44 @@ static gb_status_t do_destroy(vaultd_t *v, gb_driver_id_t d, gb_erase_rep_t *r)
     return st;
 }
 
+static gb_status_t save_run(const vaultd_t *v)
+{
+    const vs_run_t r = {v->run_count, v->run_first_seq};
+    return vs_run_write(v->env.root, &r);
+}
+
 /* Handover step 3. keyd retries a failed call; the totals cover the whole
- * run, so the reply that finally succeeds reports every vault erased. */
+ * run, across retries and restarts (the run file), so the reply that
+ * finally succeeds reports every vault erased. */
 static gb_status_t do_destroy_all(vaultd_t *v, gb_erase_rep_t *r)
 {
+    gb_status_t st;
+    if (!v->run_active) {
+        st = save_run(v); /* before the first erase: tick keeps its hands off */
+        if (st != GB_OK)
+            return st;
+        v->run_active = true;
+    }
     for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++) {
         if (!v->exists[d] && !v->cert_owed[d])
             continue;
         uint64_t seq = 0;
-        const gb_status_t st = destroy_one(v, d, &seq);
+        st = destroy_one(v, d, &seq);
         if (st != GB_OK)
             return st;
         if (v->run_count == 0u)
             v->run_first_seq = seq;
         v->run_count++;
+        st = save_run(v);
+        if (st != GB_OK)
+            return st; /* the retry still has the count in memory */
     }
+    st = vs_run_clear(v->env.root);
+    if (st != GB_OK)
+        return st;
     r->count = v->run_count;
     r->first_seq = v->run_first_seq;
+    v->run_active = false;
     v->run_count = 0;
     v->run_first_seq = 0;
     return GB_OK;
@@ -628,6 +649,13 @@ gb_status_t vaultd_init(vaultd_t *v, const vaultd_env_t *env)
     gb_status_t st = vs_init(env->root);
     if (st == GB_OK)
         st = vs_scan(env->root, v->exists, v->cert_owed); /* <ddd>.dead: owed */
+    vs_run_t run;
+    if (st == GB_OK)
+        st = vs_run_load(env->root, &run, &v->run_active); /* a run cut off by a crash */
+    if (st == GB_OK) {
+        v->run_count = run.count;
+        v->run_first_seq = run.first_seq;
+    }
     /* A destroy cut off by a crash: remove what it left now; the
      * certificate follows (vaultd_tick or the caller's retry). */
     for (gb_driver_id_t d = 1; st == GB_OK && d <= GB_MAX_DRIVERS; d++)

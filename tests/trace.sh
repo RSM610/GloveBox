@@ -5,7 +5,8 @@
 #
 # kind "unit": at least one Unity test function carries the ID, and every
 #   function carrying it passed. A function carries an ID when a comment line
-#   "/* <ID>:" or "/* <ID> " sits directly above its "static void test_" line.
+#   "/* <ID>:" or "/* <ID> " sits directly above its "static void test_" line;
+#   an ID comment anywhere else fails the check.
 # kind "fuzz": tests/fuzz/fuzz_<module>.c exists (the fuzz job runs it).
 # Any other kind, a missing file, or a malformed line fails the check.
 #
@@ -90,5 +91,18 @@ while read -r id kind module rest; do
         ;;
     esac
 done < "$ids"
+
+# An ID comment must sit directly above a test function; otherwise that
+# test is silently not traced.
+for f in $(find tests/unit -name 'test_*.c' | sort); do
+    dangling=$(awk '
+        want && $0 !~ /^static void test_[A-Za-z0-9_]*\(void\)/ { print FILENAME ":" want }
+        { want = 0 }
+        /^[ \t]*\/\* UT-[A-Z0-9]+-[0-9]+[: ]/ { want = FNR }' "$f")
+    for at in $dangling; do
+        echo "DANGLING test ID comment at $at: not directly above a test function"
+        fail=1
+    done
+done
 
 exit "$fail"

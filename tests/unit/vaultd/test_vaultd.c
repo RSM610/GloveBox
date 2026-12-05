@@ -562,6 +562,62 @@ static void test_destroy_all_partial_failure(void)
     TEST_ASSERT_EQUAL_UINT32(0, rep.u.erase_rep.count);
 }
 
+/* DESTROY_ALL cut off by a restart: the run file keeps the totals, tick
+ * leaves the owed certificates to keyd's retry, and the retry's reply
+ * counts the whole run, whether the cut came before or after the first
+ * certificate */
+static void test_destroy_all_survives_restart(void)
+{
+    const gb_driver_id_t ids[] = {2, 5, 9};
+    for (unsigned first_fail = 1; first_fail <= 2; first_fail++) {
+        for (size_t i = 0; i < 3; i++)
+            TEST_ASSERT_EQUAL_UINT32(GB_OK, create(ids[i]));
+        const size_t before = ncerts;
+        sign_fail_call = sign_calls + (int)first_fail;
+        (void)gbp_init(&req, GB_MT_EMPTY_REQ);
+        TEST_ASSERT_EQUAL_UINT32(GB_EBUSY,
+                                 vaultd_handle(&vd, GB_SUB_VAULT_DESTROY_ALL, NULL, &req, &rep));
+        TEST_ASSERT_EQUAL_size_t(before + first_fail - 1u, ncerts);
+        const uint64_t first = first_fail == 1u ? 0u : certs[before].seq;
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+        vaultd_tick(&vd); /* the run is keyd's: no certificate taken */
+        TEST_ASSERT_EQUAL_size_t(before + first_fail - 1u, ncerts);
+        (void)gbp_init(&req, GB_MT_EMPTY_REQ);
+        TEST_ASSERT_EQUAL_UINT32(GB_OK,
+                                 vaultd_handle(&vd, GB_SUB_VAULT_DESTROY_ALL, NULL, &req, &rep));
+        TEST_ASSERT_EQUAL_UINT32(3, rep.u.erase_rep.count);
+        TEST_ASSERT_EQUAL_size_t(before + 3u, ncerts);
+        TEST_ASSERT_EQUAL_UINT64(first_fail == 1u ? certs[before].seq : first,
+                                 rep.u.erase_rep.first_seq);
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, restart()); /* the finished run is gone */
+        (void)gbp_init(&req, GB_MT_EMPTY_REQ);
+        TEST_ASSERT_EQUAL_UINT32(GB_OK,
+                                 vaultd_handle(&vd, GB_SUB_VAULT_DESTROY_ALL, NULL, &req, &rep));
+        TEST_ASSERT_EQUAL_UINT32(0, rep.u.erase_rep.count);
+    }
+}
+
+/* UT-M5-03: a run file vaultd did not write stops the start */
+static void test_bad_run_file(void)
+{
+    char p[128];
+    (void)snprintf(p, sizeof p, "%s/run", root);
+    const uint8_t junk[16] = {'G', 'B', 'V', 'R', 101}; /* more vaults than exist */
+    FILE *f = fopen(p, "wb");
+    TEST_ASSERT_NOT_NULL(f);
+    TEST_ASSERT_EQUAL_size_t(sizeof junk, fwrite(junk, 1, sizeof junk, f));
+    TEST_ASSERT_EQUAL_INT(0, fclose(f));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, restart());
+    const uint8_t no_seq[16] = {'G', 'B', 'V', 'R', 1}; /* a count with no first seq */
+    f = fopen(p, "wb");
+    TEST_ASSERT_NOT_NULL(f);
+    TEST_ASSERT_EQUAL_size_t(sizeof no_seq, fwrite(no_seq, 1, sizeof no_seq, f));
+    TEST_ASSERT_EQUAL_INT(0, fclose(f));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, restart());
+    TEST_ASSERT_EQUAL_INT(0, unlink(p));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+}
+
 /* UT-M5-02: one app cannot fill the tokens class for the others */
 static void test_token_quota_per_app(void)
 {
@@ -723,10 +779,9 @@ static void test_tampering_fails_closed(void)
     TEST_ASSERT_EQUAL_INT(1, probe(1));
 }
 
-/* Every vault locked, or a 64-byte key the fallback does not use. */
-/* UT-M5-03: no usable key: never data */
-/* UT-M5-03: two drivers with the same key: a record copied across is still
- * refused, because the driver id is bound into every record */
+/* Two drivers with the same key: a record copied across is still refused,
+ * because the driver id is bound into every record. */
+/* UT-M5-03: same key, other driver: never data */
 static void test_driver_binding_same_key(void)
 {
     gb_driver_id_t ds[] = {1, 2};
@@ -759,6 +814,8 @@ static void test_driver_binding_same_key(void)
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, list(&NAV, GB_CLASS_NAV, 0));
 }
 
+/* Every vault locked, or a 64-byte key the fallback does not use. */
+/* UT-M5-03: no usable key: never data */
 static void test_missing_key_fails_closed(void)
 {
     TEST_ASSERT_EQUAL_UINT32(GB_OK, create(1));
@@ -1019,6 +1076,8 @@ int main(void)
     RUN_TEST(test_certificate_retry);
     RUN_TEST(test_destroy_all);
     RUN_TEST(test_destroy_all_partial_failure);
+    RUN_TEST(test_destroy_all_survives_restart);
+    RUN_TEST(test_bad_run_file);
     RUN_TEST(test_destroy_survives_crash);
     RUN_TEST(test_destroy_retry_after_restart);
     RUN_TEST(test_reused_id_gets_own_certificate);

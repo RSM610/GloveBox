@@ -43,6 +43,20 @@ static bool nonempty_str(const char *s, size_t size)
     return has_nul(s, size) && s[0] != '\0';
 }
 
+/* SR-14: GB_PIN_MIN to GB_PIN_MAX - 1 decimal digits */
+static bool pin_ok(const char *pin)
+{
+    if (!has_nul(pin, GB_PIN_MAX))
+        return false;
+    size_t n = 0;
+    while (pin[n] != '\0') {
+        if (pin[n] < '0' || pin[n] > '9')
+            return false;
+        n++;
+    }
+    return n >= GB_PIN_MIN;
+}
+
 static bool all_zero(const uint8_t *p, size_t n)
 {
     for (size_t i = 0; i < n; i++)
@@ -79,7 +93,7 @@ static gb_status_t check_login_req(const gb_login_req_t *r)
         return GB_EINVAL;
     if (r->wrapper != GB_WRAP_PHONE && r->wrapper != GB_WRAP_RECOVERY)
         return GB_EINVAL;
-    if (!nonempty_str(r->pin, sizeof r->pin) || !has_nul(r->fob_id, sizeof r->fob_id))
+    if (!pin_ok(r->pin) || !has_nul(r->fob_id, sizeof r->fob_id))
         return GB_EINVAL;
     return GB_OK;
 }
@@ -192,7 +206,7 @@ gb_status_t gbp_check(const gb_msg_t *m)
         return driver_ok(m->u.driver_req.driver) ? GB_OK : GB_EINVAL;
     case GB_MT_ENROL_REQ: {
         const gb_enrol_req_t *r = &m->u.enrol_req;
-        if (!nonempty_str(r->pin, sizeof r->pin) || !has_nul(r->fob_id, sizeof r->fob_id))
+        if (!pin_ok(r->pin) || !has_nul(r->fob_id, sizeof r->fob_id))
             return GB_EINVAL;
         return GB_OK;
     }
@@ -204,8 +218,7 @@ gb_status_t gbp_check(const gb_msg_t *m)
         const gb_owner_req_t *r = &m->u.owner_req;
         if (r->target != 0u && !driver_ok(r->target))
             return GB_EINVAL;
-        if (!nonempty_str(r->owner_pin, sizeof r->owner_pin) ||
-            !has_nul(r->fob_id, sizeof r->fob_id))
+        if (!pin_ok(r->owner_pin) || !has_nul(r->fob_id, sizeof r->fob_id))
             return GB_EINVAL;
         return GB_OK;
     }

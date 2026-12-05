@@ -73,4 +73,19 @@ gb_status_t vs_count(const char *root, gb_driver_id_t d, uint32_t cls, uint32_t 
 /* LOCKDOWN flag: 'G' 'B' 'V' 'S' then 1 (on) or 0 (off). */
 gb_status_t vs_state_write(const char *root, bool lockdown);
 
+/* A DESTROY_ALL run in progress, so a restart part-way through still
+ * reports the whole run: 'G' 'B' 'V' 'R', count (u32 LE), first_seq (u64
+ * LE). Present from the run's first step until the reply that reports it. */
+typedef struct {
+    uint32_t count;     /* vaults erased so far in the run */
+    uint64_t first_seq; /* the first certificate's seq; 0 while count is 0 */
+} vs_run_t;
+
+gb_status_t vs_run_write(const char *root, const vs_run_t *r);
+/* GB_OK with *active false when no run file exists; GB_ECRYPTO if the file
+ * is not one vaultd wrote. */
+gb_status_t vs_run_load(const char *root, vs_run_t *r, bool *active);
+/* Remove the run file (missing is fine) and fsync the directory. */
+gb_status_t vs_run_clear(const char *root);
+
 #endif /* VAULT_STORE_H */

@@ -16,9 +16,11 @@
 #define VS_PATH_MAX 1024u
 #define VS_CHECK    "check"
 #define VS_STATE    "state"
+#define VS_RUN      "run"
 #define VS_TMP      ".tmp"
 
 static const uint8_t STATE_MAGIC[4] = {'G', 'B', 'V', 'S'};
+static const uint8_t RUN_MAGIC[4] = {'G', 'B', 'V', 'R'};
 
 static gb_status_t from_errno(int e)
 {
@@ -260,13 +262,25 @@ gb_status_t vs_scan(const char *root, bool exists[GB_MAX_DRIVERS + 1u],
             st = dead_path(q, root, d);
         if (st != GB_OK)
             return st;
-        struct stat sb;
-        if (lstat(p, &sb) == 0)
-            exists[d] = S_ISREG(sb.st_mode);
-        else if (errno == ENOENT)
+        /* <ddd> itself first: lstat of <ddd>/check would follow a
+         * symlinked <ddd> to a vault that is not ours */
+        char dir[VS_PATH_MAX];
+        st = path_of(dir, root, d, 0, NULL);
+        if (st == GB_OK)
+            st = real_dir(dir);
+        if (st == GB_ENOENT) {
             exists[d] = false;
-        else
-            return from_errno(errno);
+        } else if (st != GB_OK) {
+            return st;
+        } else {
+            struct stat sb;
+            if (lstat(p, &sb) == 0)
+                exists[d] = S_ISREG(sb.st_mode);
+            else if (errno == ENOENT)
+                exists[d] = false;
+            else
+                return from_errno(errno);
+        }
         st = real_dir(q);
         if (st == GB_ENOENT)
             dead[d] = false;
@@ -486,4 +500,64 @@ gb_status_t vs_state_write(const char *root, bool lockdown)
     memcpy(buf, STATE_MAGIC, sizeof STATE_MAGIC);
     buf[4] = lockdown ? 1u : 0u;
     return write_atomic(root, VS_STATE, buf, sizeof buf);
+}
+
+#define VS_RUN_LEN 16u
+
+gb_status_t vs_run_write(const char *root, const vs_run_t *r)
+{
+    if (root == NULL || r == NULL || r->count > GB_MAX_DRIVERS ||
+        (r->count == 0u) != (r->first_seq == 0u))
+        return GB_EINVAL;
+    uint8_t buf[VS_RUN_LEN];
+    memcpy(buf, RUN_MAGIC, sizeof RUN_MAGIC);
+    for (unsigned i = 0; i < 4u; i++)
+        buf[4u + i] = (uint8_t)(r->count >> (8u * i));
+    for (unsigned i = 0; i < 8u; i++)
+        buf[8u + i] = (uint8_t)(r->first_seq >> (8u * i));
+    return write_atomic(root, VS_RUN, buf, sizeof buf);
+}
+
+gb_status_t vs_run_load(const char *root, vs_run_t *r, bool *active)
+{
+    if (root == NULL || r == NULL || active == NULL)
+        return GB_EINVAL;
+    memset(r, 0, sizeof *r);
+    *active = false;
+    char p[VS_PATH_MAX];
+    const int n = snprintf(p, sizeof p, "%s/%s", root, VS_RUN);
+    if (n < 0 || (size_t)n >= sizeof p)
+        return GB_EINVAL;
+    uint8_t buf[VS_RUN_LEN];
+    size_t len = 0;
+    const gb_status_t st = read_file(p, buf, sizeof buf, &len);
+    if (st == GB_ENOENT)
+        return GB_OK;
+    if (st != GB_OK)
+        return st;
+    if (len != VS_RUN_LEN || memcmp(buf, RUN_MAGIC, sizeof RUN_MAGIC) != 0)
+        return GB_ECRYPTO;
+    for (unsigned i = 0; i < 4u; i++)
+        r->count |= (uint32_t)buf[4u + i] << (8u * i);
+    for (unsigned i = 0; i < 8u; i++)
+        r->first_seq |= (uint64_t)buf[8u + i] << (8u * i);
+    if (r->count > GB_MAX_DRIVERS || (r->count == 0u) != (r->first_seq == 0u)) {
+        memset(r, 0, sizeof *r);
+        return GB_ECRYPTO;
+    }
+    *active = true;
+    return GB_OK;
+}
+
+gb_status_t vs_run_clear(const char *root)
+{
+    if (root == NULL)
+        return GB_EINVAL;
+    char p[VS_PATH_MAX];
+    const int n = snprintf(p, sizeof p, "%s/%s", root, VS_RUN);
+    if (n < 0 || (size_t)n >= sizeof p)
+        return GB_EINVAL;
+    if (unlink(p) != 0 && errno != ENOENT)
+        return from_errno(errno);
+    return fsync_dir(root);
 }

@@ -405,6 +405,36 @@ static void test_reject_bad_owner_req(void)
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbp_check(&msg));
 }
 
+static void set_pin(uint16_t type, const char *pin)
+{
+    sample_msg(&msg, type, 0);
+    char *p = type == GB_MT_ENROL_REQ   ? msg.u.enrol_req.pin
+              : type == GB_MT_LOGIN_REQ ? msg.u.login_req.pin
+                                        : msg.u.owner_req.owner_pin;
+    memset(p, 0, GB_PIN_MAX);
+    (void)snprintf(p, GB_PIN_MAX, "%s", pin);
+}
+
+/* UT-M1-02: every PIN (enrol, login, owner) is 6 to 15 decimal digits (SR-14) */
+static void test_pin_rule(void)
+{
+    const uint16_t types[] = {GB_MT_ENROL_REQ, GB_MT_LOGIN_REQ, GB_MT_OWNER_REQ};
+    const char *good[] = {"000000", "482913", "123456789012345"};
+    const char *bad[] = {"", "12345", "12345a", "1234 6", "-12345", "12345\x80", "abcdef"};
+    for (size_t t = 0; t < 3; t++) {
+        for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
+            set_pin(types[t], good[i]);
+            TEST_ASSERT_EQUAL_UINT32(GB_OK, gbp_check(&msg));
+        }
+        for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+            set_pin(types[t], bad[i]);
+            TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbp_check(&msg));
+            size_t n = 0;
+            TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbp_encode(&msg, buf, sizeof buf, &n));
+        }
+    }
+}
+
 /* UT-M1-02: driver lists are strictly ascending, owner listed, none means no owner */
 static void test_reject_bad_driver_list(void)
 {
@@ -492,6 +522,7 @@ int main(void)
     RUN_TEST(test_reject_bad_event_gap);
     RUN_TEST(test_reject_bad_login_rep);
     RUN_TEST(test_reject_bad_owner_req);
+    RUN_TEST(test_pin_rule);
     RUN_TEST(test_reject_bad_driver_list);
     RUN_TEST(test_reject_other_ranges);
     return UNITY_END();

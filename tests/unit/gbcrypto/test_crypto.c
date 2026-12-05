@@ -463,6 +463,10 @@ static void test_guards(void)
     gb_key_t k = test_kek(), vk, out;
     const gbc_scrypt_params_t low_r = {1u << 17, 1u, 1u};
     const gbc_scrypt_params_t too_big = {1u << 20, 8u, 1u}; /* 1 GiB > GBC_KDF_MAX_MEM */
+    /* 128 * r * N is exactly the cap, but scrypt also needs its p and
+     * working blocks on top: over the cap */
+    const gbc_scrypt_params_t at_cap = {1u << 18, 8u, 1u};
+    const gbc_scrypt_params_t p_zero = {1u << 17, 8u, 0u};
     const gbc_scrypt_params_t huge_n = {1ull << 25, 8u, 1u};
     const gbc_scrypt_params_t big_p = {1024u, 8u, 17u};
     const gbc_scrypt_params_t big_r = {1024u, 65u, 1u};
@@ -470,6 +474,10 @@ static void test_guards(void)
                              gbc_derive_kek("1234", "", s, d, 7u, GB_WRAP_PHONE, &low_r, &out));
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL,
                              gbc_derive_kek("1234", "", s, d, 7u, GB_WRAP_PHONE, &too_big, &out));
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL,
+                             gbc_derive_kek("1234", "", s, d, 7u, GB_WRAP_PHONE, &at_cap, &out));
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL,
+                             gbc_derive_kek("1234", "", s, d, 7u, GB_WRAP_PHONE, &p_zero, &out));
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL,
                              gbc_derive_kek("1234", "", s, d, 7u, GB_WRAP_PHONE, &huge_n, &out));
     TEST_ASSERT_EQUAL_UINT32(

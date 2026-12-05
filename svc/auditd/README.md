@@ -17,5 +17,6 @@ Rules the code keeps:
 - `AUDIT_SIGN_CERT` logs an `EV_ERASE_CERT` record holding the certificate body, fsyncs it, then signs the certificate with the record's `seq`.
 - `AUDIT_SELF` is limited to 10 in any one-second window per client; the rest are refused and logged once as `EV_REPORT_DROPPED` with their count.
 - HIGH and CRITICAL records and certificates are fsynced at once; others within a second through `auditd_tick`.
+- `auditd_t` is not thread-safe: the resource manager holds one mutex around every call.
 
 There is no QNX resource manager (`auditd_main.c`) yet. `EV_ERASE_DONE` after the boot-time erase is logged once gbmaint exists.

@@ -24,6 +24,7 @@
 #define GB_MAX_REC        4096u /* bytes per vault record value */
 #define GB_MAX_NAME       48u
 #define GB_PIN_MAX        16u
+#define GB_PIN_MIN        6u /* SR-14: a PIN is 6 to 15 decimal digits */
 #define GB_FOB_MAX        32u
 #define GB_SHARE_LEN      32u  /* phone share; also the recovery code's 32 bytes */
 #define GB_RECOVERY_CHARS 52u  /* 32 bytes as Crockford base32 (13 groups of 4) */

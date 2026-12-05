@@ -54,6 +54,8 @@ typedef struct {
     bool used;
 } auditd_rate_t;
 
+/* Not thread-safe: the resource manager serializes every call on one
+ * instance (one mutex around init, handle, tick and shutdown). */
 typedef struct {
     auditd_env_t env;
     bool broken; /* log unusable: refuse appends */
