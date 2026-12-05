@@ -1,0 +1,76 @@
+/*
+ * vault_store.h - vaultd's on-disk layout (fallback encryption path).
+ *
+ *   <root>/state                       LOCKDOWN flag, survives restarts
+ *   <root>/<ddd>.dead/                 a destroyed vault whose erase certificate
+ *                                      is not signed yet (empty once finished)
+ *   <root>/<ddd>/check                 sealed check value: proves a vault key
+ *   <root>/<ddd>/<c>/<64 hex chars>    one sealed record; the name is a keyed
+ *                                      hash, the record's own name is inside
+ *
+ * <ddd> is the driver id in three digits, <c> the class number. Directories
+ * are 0700 and files 0600, owned by vaultd's user. Every write goes to a
+ * temporary file, is fsynced, then renamed over the target, and the
+ * directory is fsynced, so a crash leaves the old or the new content.
+ * Symlinks, and files where a directory belongs, are refused (GB_EBUSY).
+ * This layer only moves bytes; vaultd_core.c does all the cryptography.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#ifndef VAULT_STORE_H
+#define VAULT_STORE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "glovebox_msgs.h"
+
+#define VS_NAME_LEN 64u /* hex characters in a record file name */
+
+/* Create <root> if missing; GB_EINVAL if root is not an absolute path. */
+gb_status_t vs_init(const char *root);
+
+/* exists[d]: driver d's vault has a check file. dead[d]: a destroy of d
+ * started and its certificate is not signed yet. */
+gb_status_t vs_scan(const char *root, bool exists[GB_MAX_DRIVERS + 1u],
+                    bool dead[GB_MAX_DRIVERS + 1u]);
+
+/* Make <root>/<ddd>, every class directory and the check file.
+ * GB_EBUSY if the driver's directory already exists. */
+gb_status_t vs_create(const char *root, gb_driver_id_t d, const uint8_t *check, size_t len);
+
+gb_status_t vs_read_check(const char *root, gb_driver_id_t d, uint8_t *buf, size_t cap,
+                          size_t *len);
+
+/* Destroy: rename <root>/<ddd> to <root>/<ddd>.dead (atomic; the vault is
+ * gone from then on), then empty the .dead directory. Also finishes an
+ * earlier destroy cut off part-way. GB_ENOENT if neither exists. */
+gb_status_t vs_destroy(const char *root, gb_driver_id_t d);
+
+/* Empty <root>/<ddd>.dead (what a crash left of a destroy) without touching
+ * a live <root>/<ddd>. GB_ENOENT if there is no marker. */
+gb_status_t vs_dead_empty(const char *root, gb_driver_id_t d);
+
+/* Remove the empty <root>/<ddd>.dead once the certificate is signed. */
+gb_status_t vs_dead_clear(const char *root, gb_driver_id_t d);
+
+/* Records. name is VS_NAME_LEN hex characters. */
+gb_status_t vs_put(const char *root, gb_driver_id_t d, uint32_t cls, const char *name,
+                   const uint8_t *blob, size_t len);
+gb_status_t vs_get(const char *root, gb_driver_id_t d, uint32_t cls, const char *name, uint8_t *buf,
+                   size_t cap, size_t *len);
+gb_status_t vs_del(const char *root, gb_driver_id_t d, uint32_t cls, const char *name);
+
+/* Calls fn once per record file in the class, in no particular order; stops
+ * and returns fn's status if it is not GB_OK. */
+gb_status_t vs_each(const char *root, gb_driver_id_t d, uint32_t cls,
+                    gb_status_t (*fn)(void *ctx, const char *name), void *ctx);
+
+/* Count of record files in the class. */
+gb_status_t vs_count(const char *root, gb_driver_id_t d, uint32_t cls, uint32_t *n);
+
+/* LOCKDOWN flag: 'G' 'B' 'V' 'S' then 1 (on) or 0 (off). */
+gb_status_t vs_state_write(const char *root, bool lockdown);
+
+#endif /* VAULT_STORE_H */

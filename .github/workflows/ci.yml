@@ -72,11 +72,11 @@ jobs:
       - name: cppcheck
         run: >
           cppcheck --std=c11 --enable=warning,style,portability --inline-suppr
-          --error-exitcode=1 -q -I include -I svc/keyd lib svc tests/unit tests/fuzz
+          --error-exitcode=1 -q -I include -I svc/keyd -I svc/vaultd lib svc tests/unit tests/fuzz
       - name: clang-tidy (CERT C, bugprone, analyzer; see .clang-tidy)
         run: |
           git ls-files 'lib/*.c' 'svc/*.c' 'tests/*.c' | while read -r f; do
-            clang-tidy -quiet "$f" -- -std=c11 -D_POSIX_C_SOURCE=200809L -Iinclude -Isvc/keyd -Ithird_party/unity
+            clang-tidy -quiet "$f" -- -std=c11 -D_POSIX_C_SOURCE=200809L -Iinclude -Isvc/keyd -Isvc/vaultd -Ithird_party/unity
           done
 
   fuzz-smoke:

@@ -1,0 +1,489 @@
+/*
+ * vault_store.c - vaultd's on-disk layout (see vault_store.h).
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#include "vault_store.h"
+
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define VS_PATH_MAX 1024u
+#define VS_CHECK    "check"
+#define VS_STATE    "state"
+#define VS_TMP      ".tmp"
+
+static const uint8_t STATE_MAGIC[4] = {'G', 'B', 'V', 'S'};
+
+static gb_status_t from_errno(int e)
+{
+    switch (e) {
+    case ENOENT:
+        return GB_ENOENT;
+    case ENOSPC:
+#ifdef EDQUOT
+    case EDQUOT:
+#endif
+        return GB_EFULL;
+    default:
+        return GB_EBUSY; /* EEXIST, or an I/O error the caller may retry */
+    }
+}
+
+/* Every path is built here; a path that does not fit is refused. */
+static gb_status_t path_of(char out[VS_PATH_MAX], const char *root, gb_driver_id_t d, uint32_t cls,
+                           const char *leaf)
+{
+    int n;
+    if (d == 0u)
+        n = snprintf(out, VS_PATH_MAX, "%s/%s", root, leaf != NULL ? leaf : "");
+    else if (cls == 0u)
+        n = snprintf(out, VS_PATH_MAX, "%s/%03u%s%s", root, (unsigned)d, leaf != NULL ? "/" : "",
+                     leaf != NULL ? leaf : "");
+    else
+        n = snprintf(out, VS_PATH_MAX, "%s/%03u/%u%s%s", root, (unsigned)d, (unsigned)cls,
+                     leaf != NULL ? "/" : "", leaf != NULL ? leaf : "");
+    return (n < 0 || (size_t)n >= VS_PATH_MAX) ? GB_EINVAL : GB_OK;
+}
+
+static bool driver_ok(gb_driver_id_t d)
+{
+    return d >= 1u && d <= GB_MAX_DRIVERS;
+}
+
+static bool class_ok(uint32_t cls)
+{
+    return cls >= GB_CLASS_CONTACTS && cls <= GB_CLASS_COUNT;
+}
+
+static bool name_ok(const char *name)
+{
+    if (name == NULL)
+        return false;
+    for (size_t i = 0; i < VS_NAME_LEN; i++) {
+        const char c = name[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+            return false;
+    }
+    return name[VS_NAME_LEN] == '\0';
+}
+
+static gb_status_t fsync_dir(const char *dir)
+{
+    const int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0)
+        return from_errno(errno);
+    const int r = fsync(fd);
+    const int e = errno;
+    (void)close(fd);
+    return r == 0 ? GB_OK : from_errno(e);
+}
+
+static gb_status_t write_all(int fd, const uint8_t *p, size_t len)
+{
+    while (len > 0u) {
+        const ssize_t w = write(fd, p, len);
+        if (w < 0) {
+            if (errno == EINTR)
+                continue;
+            return from_errno(errno);
+        }
+        p += (size_t)w;
+        len -= (size_t)w;
+    }
+    return GB_OK;
+}
+
+/* dir/leaf := data, through dir/leaf.tmp, fsync, rename, fsync dir. */
+static gb_status_t write_atomic(const char *dir, const char *leaf, const uint8_t *data, size_t len)
+{
+    char tmp[VS_PATH_MAX], dst[VS_PATH_MAX];
+    int n = snprintf(tmp, sizeof tmp, "%s/%s%s", dir, leaf, VS_TMP);
+    if (n < 0 || (size_t)n >= sizeof tmp)
+        return GB_EINVAL;
+    n = snprintf(dst, sizeof dst, "%s/%s", dir, leaf);
+    if (n < 0 || (size_t)n >= sizeof dst)
+        return GB_EINVAL;
+
+    const int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0)
+        return from_errno(errno);
+    gb_status_t st = write_all(fd, data, len);
+    if (st == GB_OK && fsync(fd) != 0)
+        st = from_errno(errno);
+    if (close(fd) != 0 && st == GB_OK)
+        st = from_errno(errno);
+    if (st == GB_OK && rename(tmp, dst) != 0)
+        st = from_errno(errno);
+    if (st != GB_OK) {
+        (void)unlink(tmp);
+        return st;
+    }
+    return fsync_dir(dir);
+}
+
+static gb_status_t read_file(const char *path, uint8_t *buf, size_t cap, size_t *len)
+{
+    *len = 0;
+    const int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0)
+        return from_errno(errno);
+    struct stat sb;
+    gb_status_t st = GB_OK;
+    if (fstat(fd, &sb) != 0)
+        st = from_errno(errno);
+    else if (!S_ISREG(sb.st_mode) || sb.st_size < 0 || (uint64_t)sb.st_size > cap)
+        st = GB_ECRYPTO; /* not something vaultd wrote */
+    size_t got = 0;
+    const size_t want = st == GB_OK ? (size_t)sb.st_size : 0u;
+    while (st == GB_OK && got < want) {
+        const ssize_t r = read(fd, buf + got, want - got);
+        if (r < 0) {
+            if (errno == EINTR)
+                continue;
+            st = from_errno(errno);
+        } else if (r == 0) {
+            st = GB_ECRYPTO; /* shorter than fstat said */
+        } else {
+            got += (size_t)r;
+        }
+    }
+    (void)close(fd);
+    if (st == GB_OK)
+        *len = got;
+    return st;
+}
+
+static gb_status_t make_dir(const char *path)
+{
+    if (mkdir(path, 0700) == 0)
+        return GB_OK;
+    return from_errno(errno);
+}
+
+/* ENOENT, a real directory (GB_OK), or anything else: a symlink or a file
+ * where vaultd keeps a directory is not ours (GB_EBUSY). */
+static gb_status_t real_dir(const char *path)
+{
+    struct stat sb;
+    if (lstat(path, &sb) != 0)
+        return from_errno(errno);
+    return S_ISDIR(sb.st_mode) ? GB_OK : GB_EBUSY;
+}
+
+/* Unlink every regular file in dir; then remove dir too when asked. A
+ * subdirectory, symlink or any other entry type is not ours: refuse. */
+static gb_status_t remove_files(const char *dir, bool and_dir)
+{
+    gb_status_t st = real_dir(dir);
+    if (st != GB_OK)
+        return st;
+    DIR *dp = opendir(dir);
+    if (dp == NULL)
+        return from_errno(errno);
+    const struct dirent *e;
+    errno = 0;
+    while (st == GB_OK && (e = readdir(dp)) != NULL) {
+        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+            continue;
+        char p[VS_PATH_MAX];
+        const int n = snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+        if (n < 0 || (size_t)n >= sizeof p) {
+            st = GB_EINVAL;
+            break;
+        }
+        struct stat sb;
+        const bool seen = lstat(p, &sb) == 0;
+        if (seen && !S_ISREG(sb.st_mode))
+            st = GB_EBUSY; /* not ours: leave it */
+        else if (!seen || unlink(p) != 0)
+            st = from_errno(errno);
+        errno = 0;
+    }
+    if (st == GB_OK && errno != 0)
+        st = from_errno(errno);
+    (void)closedir(dp);
+    if (st == GB_OK && and_dir && rmdir(dir) != 0)
+        st = from_errno(errno);
+    return st;
+}
+
+/* Empty a vault directory (class directories, check file, leftovers) and
+ * keep the directory itself. */
+static gb_status_t empty_vault_dir(const char *dir)
+{
+    gb_status_t st = GB_OK;
+    for (uint32_t c = GB_CLASS_CONTACTS; st == GB_OK && c <= GB_CLASS_COUNT; c++) {
+        char cdir[VS_PATH_MAX];
+        const int n = snprintf(cdir, sizeof cdir, "%s/%u", dir, (unsigned)c);
+        if (n < 0 || (size_t)n >= sizeof cdir)
+            return GB_EINVAL;
+        st = remove_files(cdir, true);
+        if (st == GB_ENOENT)
+            st = GB_OK;
+    }
+    return st == GB_OK ? remove_files(dir, false) : st;
+}
+
+static gb_status_t dead_path(char out[VS_PATH_MAX], const char *root, gb_driver_id_t d)
+{
+    const int n = snprintf(out, VS_PATH_MAX, "%s/%03u.dead", root, (unsigned)d);
+    return (n < 0 || (size_t)n >= VS_PATH_MAX) ? GB_EINVAL : GB_OK;
+}
+
+gb_status_t vs_init(const char *root)
+{
+    if (root == NULL || root[0] != '/' || strlen(root) > VS_PATH_MAX - 32u)
+        return GB_EINVAL;
+    if (mkdir(root, 0700) != 0 && errno != EEXIST)
+        return from_errno(errno);
+    struct stat sb;
+    if (lstat(root, &sb) != 0)
+        return from_errno(errno);
+    return S_ISDIR(sb.st_mode) ? GB_OK : GB_EINVAL;
+}
+
+gb_status_t vs_scan(const char *root, bool exists[GB_MAX_DRIVERS + 1u],
+                    bool dead[GB_MAX_DRIVERS + 1u])
+{
+    exists[0] = false;
+    dead[0] = false;
+    for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++) {
+        char p[VS_PATH_MAX], q[VS_PATH_MAX];
+        gb_status_t st = path_of(p, root, d, 0, VS_CHECK);
+        if (st == GB_OK)
+            st = dead_path(q, root, d);
+        if (st != GB_OK)
+            return st;
+        struct stat sb;
+        if (lstat(p, &sb) == 0)
+            exists[d] = S_ISREG(sb.st_mode);
+        else if (errno == ENOENT)
+            exists[d] = false;
+        else
+            return from_errno(errno);
+        st = real_dir(q);
+        if (st == GB_ENOENT)
+            dead[d] = false;
+        else if (st == GB_OK)
+            dead[d] = true;
+        else
+            return st;
+    }
+    return GB_OK;
+}
+
+gb_status_t vs_create(const char *root, gb_driver_id_t d, const uint8_t *check, size_t len)
+{
+    if (!driver_ok(d) || check == NULL)
+        return GB_EINVAL;
+    char dir[VS_PATH_MAX], chk[VS_PATH_MAX];
+    gb_status_t st = path_of(dir, root, d, 0, NULL);
+    if (st == GB_OK)
+        st = path_of(chk, root, d, 0, VS_CHECK);
+    if (st != GB_OK)
+        return st;
+    struct stat sb;
+    if (lstat(chk, &sb) == 0)
+        return GB_EBUSY; /* a vault already exists */
+    st = real_dir(dir);
+    if (st == GB_OK) {
+        /* A directory without a check file is a create cut off by a crash:
+         * nothing in it was ever usable. Clear it and start again. */
+        st = empty_vault_dir(dir);
+        if (st == GB_OK && rmdir(dir) != 0)
+            st = from_errno(errno);
+    } else if (st == GB_ENOENT) {
+        st = GB_OK;
+    }
+    if (st == GB_OK)
+        st = make_dir(dir);
+    for (uint32_t c = GB_CLASS_CONTACTS; st == GB_OK && c <= GB_CLASS_COUNT; c++) {
+        char cdir[VS_PATH_MAX];
+        st = path_of(cdir, root, d, c, NULL);
+        if (st == GB_OK)
+            st = make_dir(cdir);
+    }
+    /* The check file is written last: its presence means the vault exists. */
+    if (st == GB_OK)
+        st = write_atomic(dir, VS_CHECK, check, len);
+    if (st == GB_OK)
+        st = fsync_dir(root);
+    if (st != GB_OK && real_dir(dir) == GB_OK && empty_vault_dir(dir) == GB_OK)
+        (void)rmdir(dir);
+    return st;
+}
+
+gb_status_t vs_read_check(const char *root, gb_driver_id_t d, uint8_t *buf, size_t cap, size_t *len)
+{
+    if (!driver_ok(d))
+        return GB_EINVAL;
+    char dir[VS_PATH_MAX], p[VS_PATH_MAX];
+    gb_status_t st = path_of(dir, root, d, 0, NULL);
+    if (st == GB_OK)
+        st = path_of(p, root, d, 0, VS_CHECK);
+    if (st == GB_OK)
+        st = real_dir(dir);
+    return st == GB_OK ? read_file(p, buf, cap, len) : st;
+}
+
+gb_status_t vs_destroy(const char *root, gb_driver_id_t d)
+{
+    if (!driver_ok(d))
+        return GB_EINVAL;
+    char dir[VS_PATH_MAX], dead[VS_PATH_MAX];
+    gb_status_t st = path_of(dir, root, d, 0, NULL);
+    if (st == GB_OK)
+        st = dead_path(dead, root, d);
+    if (st != GB_OK)
+        return st;
+    const gb_status_t live = real_dir(dir);
+    const gb_status_t gone = real_dir(dead);
+    if (live == GB_ENOENT && gone == GB_ENOENT)
+        return GB_ENOENT;
+    if ((live != GB_OK && live != GB_ENOENT) || (gone != GB_OK && gone != GB_ENOENT))
+        return GB_EBUSY; /* a symlink or file where a vault should be */
+    if (live == GB_OK) {
+        /* Step 1, atomic: <ddd> becomes <ddd>.dead. From here the vault no
+         * longer exists, and a restart finds the marker and finishes. An
+         * earlier marker is emptied first, so the rename can replace it. */
+        if (gone == GB_OK)
+            st = empty_vault_dir(dead);
+        if (st == GB_OK && rename(dir, dead) != 0)
+            st = from_errno(errno);
+        if (st == GB_OK)
+            st = fsync_dir(root);
+        if (st != GB_OK)
+            return st;
+    }
+    /* Step 2: empty the marker. It stays until the certificate is signed. */
+    st = empty_vault_dir(dead);
+    return st == GB_OK ? fsync_dir(dead) : st;
+}
+
+gb_status_t vs_dead_empty(const char *root, gb_driver_id_t d)
+{
+    if (!driver_ok(d))
+        return GB_EINVAL;
+    char dead[VS_PATH_MAX];
+    gb_status_t st = dead_path(dead, root, d);
+    if (st == GB_OK)
+        st = empty_vault_dir(dead);
+    return st == GB_OK ? fsync_dir(dead) : st;
+}
+
+gb_status_t vs_dead_clear(const char *root, gb_driver_id_t d)
+{
+    if (!driver_ok(d))
+        return GB_EINVAL;
+    char dead[VS_PATH_MAX];
+    const gb_status_t st = dead_path(dead, root, d);
+    if (st != GB_OK)
+        return st;
+    if (rmdir(dead) != 0)
+        return from_errno(errno);
+    return fsync_dir(root);
+}
+
+/* The class directory of a record, checked to be real directories. */
+static gb_status_t class_dir(char out[VS_PATH_MAX], const char *root, gb_driver_id_t d,
+                             uint32_t cls)
+{
+    char dir[VS_PATH_MAX];
+    gb_status_t st = path_of(dir, root, d, 0, NULL);
+    if (st == GB_OK)
+        st = path_of(out, root, d, cls, NULL);
+    if (st == GB_OK)
+        st = real_dir(dir);
+    if (st == GB_OK)
+        st = real_dir(out);
+    return st;
+}
+
+gb_status_t vs_put(const char *root, gb_driver_id_t d, uint32_t cls, const char *name,
+                   const uint8_t *blob, size_t len)
+{
+    if (!driver_ok(d) || !class_ok(cls) || !name_ok(name) || blob == NULL)
+        return GB_EINVAL;
+    char cdir[VS_PATH_MAX];
+    const gb_status_t st = class_dir(cdir, root, d, cls);
+    return st == GB_OK ? write_atomic(cdir, name, blob, len) : st;
+}
+
+gb_status_t vs_get(const char *root, gb_driver_id_t d, uint32_t cls, const char *name, uint8_t *buf,
+                   size_t cap, size_t *len)
+{
+    if (!driver_ok(d) || !class_ok(cls) || !name_ok(name))
+        return GB_EINVAL;
+    char p[VS_PATH_MAX], cdir[VS_PATH_MAX];
+    gb_status_t st = class_dir(cdir, root, d, cls);
+    if (st == GB_OK)
+        st = path_of(p, root, d, cls, name);
+    return st == GB_OK ? read_file(p, buf, cap, len) : st;
+}
+
+gb_status_t vs_del(const char *root, gb_driver_id_t d, uint32_t cls, const char *name)
+{
+    if (!driver_ok(d) || !class_ok(cls) || !name_ok(name))
+        return GB_EINVAL;
+    char p[VS_PATH_MAX], cdir[VS_PATH_MAX];
+    gb_status_t st = class_dir(cdir, root, d, cls);
+    if (st == GB_OK)
+        st = path_of(p, root, d, cls, name);
+    if (st != GB_OK)
+        return st;
+    if (unlink(p) != 0)
+        return from_errno(errno);
+    return fsync_dir(cdir);
+}
+
+gb_status_t vs_each(const char *root, gb_driver_id_t d, uint32_t cls,
+                    gb_status_t (*fn)(void *ctx, const char *name), void *ctx)
+{
+    if (!driver_ok(d) || !class_ok(cls) || fn == NULL)
+        return GB_EINVAL;
+    char cdir[VS_PATH_MAX];
+    gb_status_t st = class_dir(cdir, root, d, cls);
+    if (st != GB_OK)
+        return st;
+    DIR *dp = opendir(cdir);
+    if (dp == NULL)
+        return from_errno(errno);
+    const struct dirent *e;
+    errno = 0;
+    while (st == GB_OK && (e = readdir(dp)) != NULL) {
+        if (name_ok(e->d_name)) /* skips ".", "..", and *.tmp left by a crash */
+            st = fn(ctx, e->d_name);
+        errno = 0;
+    }
+    if (st == GB_OK && errno != 0)
+        st = from_errno(errno);
+    (void)closedir(dp);
+    return st;
+}
+
+static gb_status_t count_one(void *ctx, const char *name)
+{
+    (void)name;
+    (*(uint32_t *)ctx)++;
+    return GB_OK;
+}
+
+gb_status_t vs_count(const char *root, gb_driver_id_t d, uint32_t cls, uint32_t *n)
+{
+    *n = 0;
+    return vs_each(root, d, cls, count_one, n);
+}
+
+gb_status_t vs_state_write(const char *root, bool lockdown)
+{
+    uint8_t buf[5];
+    memcpy(buf, STATE_MAGIC, sizeof STATE_MAGIC);
+    buf[4] = lockdown ? 1u : 0u;
+    return write_atomic(root, VS_STATE, buf, sizeof buf);
+}

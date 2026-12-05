@@ -31,6 +31,7 @@ There is no QNX build file yet; `host.mk` is the only build.
 | `include/gbrm.h`, `lib/gbrm/` | Which caller may send which command on which path; validation steps 1 to 5 |
 | `include/gbcrypto.h`, `lib/gbcrypto/` | All cryptography, over OpenSSL 3: driver key derivation (scrypt), vault key wrapping (AES-256-GCM), Ed25519, SHA-256, recovery codes |
 | `svc/keyd/` | keyd command logic and its raw-partition keystore |
+| `svc/vaultd/` | vaultd command logic and its encrypted record store |
 | `tests/unit/` | Unity tests; the comment above each test names its tab 7 ID |
 | `tests/fuzz/` | libFuzzer targets and the seed generator |
 | `tests/test-ids.txt` | Tab 7 test IDs that must be covered; checked by `tests/trace.sh` |
