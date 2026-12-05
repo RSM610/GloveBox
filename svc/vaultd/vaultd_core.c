@@ -175,9 +175,11 @@ static gb_status_t do_unlock(vaultd_t *v, const gb_vkey_req_t *q)
         if ((q->flags & GB_F_REAUTH) == 0u || !v->hb_since_lockdown || !heartbeat_fresh(v) ||
             v->hb_state != GB_MON_HEALTHY)
             return GB_ELOCKED;
-    } else if (v->hb_state != GB_MON_HEALTHY) {
-        return GB_ELOCKED; /* SUSPECT keeps an open vault working; it opens none */
     }
+    /* Outside LOCKDOWN a fresh SUSPECT monitor still lets drivers log in:
+     * SUSPECT is "watch closely", not an attack, and refusing logins on it
+     * would let whoever can make the monitor look SUSPECT lock every driver
+     * out (TS13, SR-18). BLIND, GAP and a stale heartbeat are LOCKDOWN. */
     if (v->active != 0u && v->active != q->driver)
         return GB_EBUSY; /* keyd locks the old driver first */
 

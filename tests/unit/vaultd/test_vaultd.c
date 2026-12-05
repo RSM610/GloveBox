@@ -381,7 +381,7 @@ static void test_lockdown_exit_rules(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, vkey_cmd(GB_SUB_VAULT_UNLOCK, 1, 0, 0));
 }
 
-/* UT-M5-01: outside LOCKDOWN an unlock still needs a fresh, HEALTHY monitor */
+/* UT-M5-01: outside LOCKDOWN an unlock still needs a fresh heartbeat */
 static void test_unlock_checks_monitor(void)
 {
     TEST_ASSERT_EQUAL_UINT32(GB_OK, create(1));
@@ -395,10 +395,12 @@ static void test_unlock_checks_monitor(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, heartbeat(GB_MON_SUSPECT));
     TEST_ASSERT_EQUAL_UINT32(GB_OK, put(&NAV, GB_CLASS_NAV, "home", "y")); /* stays open */
     TEST_ASSERT_EQUAL_UINT32(GB_OK, driver_cmd(GB_SUB_VAULT_LOCK, 1));
-    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKED, unlock(1)); /* but opens nothing */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, unlock(1)); /* SUSPECT: the driver logs back in */
     TEST_ASSERT_EQUAL_INT(0, state_flag());
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, heartbeat(GB_MON_HEALTHY));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, unlock(1));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, driver_cmd(GB_SUB_VAULT_LOCK, 1));
+    clock_ms += 3ull * P + 1u; /* but a SUSPECT heartbeat that goes stale is LOCKDOWN */
+    TEST_ASSERT_EQUAL_UINT32(GB_ELOCKED, unlock(1));
+    TEST_ASSERT_EQUAL_INT(1, state_flag());
 }
 
 /* Called directly, without the resource manager's checks: driver and class

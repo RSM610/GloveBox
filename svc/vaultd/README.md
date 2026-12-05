@@ -13,7 +13,7 @@ Rules the code keeps:
 
 - Every start is LOCKDOWN with every vault locked, written to the state file. LOCKDOWN is also entered on `VAULT_LOCKDOWN`, a BLIND or GAP heartbeat, or a heartbeat older than 3 periods (checked on every tick and every data request; a clock that runs backwards counts as stale).
 - LOCKDOWN ends only with `VAULT_UNLOCK` carrying `GB_F_REAUTH`, after a fresh HEALTHY heartbeat that arrived after the LOCKDOWN began.
-- Outside LOCKDOWN an unlock still runs the watchdog first and needs a HEALTHY monitor: SUSPECT keeps an open vault working but opens none.
+- Outside LOCKDOWN an unlock still runs the watchdog first: a stale heartbeat means LOCKDOWN. A fresh SUSPECT heartbeat does not block logins (refusing them would let anyone who can make the monitor look SUSPECT lock drivers out).
 - One vault is open at a time; keyd locks the old one first. A wrong key for the open vault locks it.
 - Data commands work only on the open vault. Each checks `<class>_read` or `<class>_write` (tokens: `tokens_own`, and each app type sees only its own tokens) with the permission callback, which is `secpol_check_permission()` on QNX. A caller with no type, or a type containing `/`, is refused. Every denial is reported as `EV_VAULT_ACCESS_DENIED`.
 - A record or check file that does not decrypt is an error, never data.
