@@ -20,7 +20,7 @@ gbverify (-f FINGERPRINT | -u) [-a ANCHOR] [-s STATE] [-F] [-v] LOG
 | `-F` | Follow: keep the file open, verify and print records as they are appended, stop on SIGINT or SIGTERM. A record still being written is waited for. |
 | `-v` | Print every record. |
 
-Exit status: 0 verified, 1 the log or an anchor failed, 2 usage or I/O error (including a damaged state file, which the operator must look at).
+Exit status: 0 verified, 1 the log or an anchor failed, 2 usage or I/O error (including a damaged state file, which the operator must look at, and a report that cannot be written; the state file then stays as it was).
 
 Output: one line per record with `-v` or `-F`, then one result line:
 

@@ -560,6 +560,25 @@ static void test_not_logs(void)
     assert_says("BAD_ANCHOR_FILE");
 }
 
+/* A report that cannot be written is an error, and the state stays put */
+static void test_unwritable_report(void)
+{
+    FILE *full = fopen("/dev/full", "w");
+    if (full == NULL)
+        return; /* no /dev/full on this system: nothing to check here */
+    size_t n = 0;
+    uint8_t *log = slurp(log_path, &n);
+    spit(copy_path, log, n, "wb");
+    gbv_opts_t o;
+    const char *args[] = {"gbverify", "-f", fp_arg(), "-s", state_path, copy_path};
+    TEST_ASSERT_EQUAL_INT(0, gbv_parse(6, (char *const *)(uintptr_t)args, &o, stderr));
+    TEST_ASSERT_EQUAL_INT(GBV_USAGE, gbv_run(&o, full, stderr, NULL));
+    (void)fclose(full);
+    struct stat sb;
+    TEST_ASSERT_EQUAL_INT(-1, stat(state_path, &sb)); /* not written */
+    free(log);
+}
+
 /* Command line: one log, exactly one of -f and -u, a 64-digit fingerprint */
 static void test_arguments(void)
 {
@@ -629,5 +648,6 @@ int main(void)
     RUN_TEST(test_not_logs);
     RUN_TEST(test_arguments);
     RUN_TEST(test_print_escapes);
+    RUN_TEST(test_unwritable_report);
     return UNITY_END();
 }

@@ -18,7 +18,7 @@ make -f host.mk CC=clang SANITIZE=address,undefined test
 sh tests/trace.sh build/test-results              # every required test ID passed
 make -f host.mk coverage                          # line coverage of lib/, svc/ and host/, gate 80%
 make -f host.mk CC=clang fuzz                     # libFuzzer targets + seeds
-make -f host.mk tools                             # host tools: build/host-gcc-none/host/gbverify/gbverify
+make -f host.mk tools                             # host tools: build/host-gcc-none/host/{gbverify,gbcarve}/...
 ```
 
 There is no QNX build file yet; `host.mk` is the only build.
@@ -36,6 +36,7 @@ There is no QNX build file yet; `host.mk` is the only build.
 | `svc/vaultd/` | vaultd command logic and its encrypted record store |
 | `svc/auditd/` | auditd command logic: the signed, hash-chained security log |
 | `host/gbverify/` | gbverify: checks a copy of the car's audit log, or follows it as it grows |
+| `host/gbcarve/` | gbcarve: searches a raw disk image for markers, secret bytes and nonzero blocks |
 | `tests/unit/` | Unity tests; the comment above each test names its tab 7 ID |
 | `tests/fuzz/` | libFuzzer targets and the seed generator |
 | `tests/test-ids.txt` | Tab 7 test IDs that must be covered; checked by `tests/trace.sh` |

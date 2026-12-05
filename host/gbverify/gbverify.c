@@ -598,6 +598,10 @@ int gbv_run(const gbv_opts_t *o, FILE *out, FILE *err, const volatile sig_atomic
     }
     gbv_end(&g);
     const int rc = report(&g, o, out);
+    if (fflush(out) != 0 || ferror(out)) {
+        (void)fprintf(err, "gbverify: cannot write the report\n");
+        return GBV_USAGE; /* a result nobody saw is no result */
+    }
     if (rc == GBV_OK && o->state != NULL && save_state(&g, o->state) != GB_OK) {
         (void)fprintf(err, "gbverify: verified, but could not update %s\n", o->state);
         return GBV_USAGE;
