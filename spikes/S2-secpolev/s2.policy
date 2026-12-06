@@ -1,0 +1,29 @@
+# s2.policy - types and rules for spike S2 (tab 0). Stage 1 compiles it into
+# the open-mode image; stage 2 compiles it together with the rules
+# secpolgenerate wrote in stage 1 (see README.md).
+#
+# s2reader_t  the test reader; holds the trace ability.
+# s2trace_t   runs tracelogger for S2-4; holds the trace ability.
+# s2server_t  owns /dev/gbs2 and checks gbs2:tick on every tick devctl.
+# s2client_t  may connect to /dev/gbs2 and holds gbs2:tick (allowed check).
+# s2noperm_t  may connect to /dev/gbs2 but lacks gbs2:tick (denied check).
+# s2other_t   may not connect to /dev/gbs2 and lacks trace and clockset.
+# s2drop_t    may change its own abilities (unlock), so it can drop
+#             prot_exec and show a denied prot_exec test (S2-7).
+
+type s2reader_t;
+type s2trace_t;
+type s2server_t;
+type s2client_t;
+type s2noperm_t;
+type s2other_t;
+type s2drop_t;
+
+class gbs2 { tick };
+
+allow s2reader_t self:ability { trace };
+allow s2trace_t self:ability { trace };
+allow s2drop_t self:ability { unlock prot_exec };
+allow_attach s2server_t /dev/gbs2;
+allow { s2client_t s2noperm_t } s2server_t:channel connect;
+allow s2client_t s2server_t:gbs2 tick;
