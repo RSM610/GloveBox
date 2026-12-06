@@ -35,6 +35,8 @@ There is no QNX build file yet; `host.mk` is the only build.
 | `svc/keyd/` | keyd command logic and its raw-partition keystore |
 | `svc/vaultd/` | vaultd command logic and its encrypted record store |
 | `svc/auditd/` | auditd command logic: the signed, hash-chained security log |
+| `svc/canaryd/` | canaryd tick schedule: the monitor's heartbeat source |
+| `svc/sentryd/` | sentryd: rule engine (R01-R14 without R08), response ladder, monitor health, gap reconstruction, heartbeat |
 | `host/gbverify/` | gbverify: checks a copy of the car's audit log, or follows it as it grows |
 | `host/gbcarve/` | gbcarve: searches a raw disk image for markers, secret bytes and nonzero blocks |
 | `tests/unit/` | Unity tests; the comment above each test names its tab 7 ID |

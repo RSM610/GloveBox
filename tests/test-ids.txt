@@ -24,3 +24,7 @@ UT-M6-02 unit auditd
 UT-H2-01 unit gbverify
 UT-H3-01 unit gbverify
 UT-H1-01 unit gbcarve
+UT-M8-01 unit sentryd
+UT-M9-01 unit sentryd
+UT-M9-02 unit sentryd
+UT-M7-01 unit canaryd

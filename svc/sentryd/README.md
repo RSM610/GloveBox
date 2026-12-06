@@ -1,0 +1,91 @@
+# sentryd (M8 core, M9 health)
+
+The rule engine, response ladder and self-monitoring of the intrusion sentry. Paths `/dev/sentry/status`, `/dev/sentry/report`, `/dev/sentry/canary`. Rules and ladder: tab 6. Threads and inputs: tab 4. Interface: tab 3 v1.
+
+| File | What |
+| --- | --- |
+| `sentryd.h`, `sentryd_core.c` | M8: rules R01-R07 and R09-R12, the response ladder, the record cap, the queue for auditd outages, the baseline file parser |
+| `sentryd_health.c` | M9: health states, R13, R14, recovery, gap reconstruction, VAULT_HEARTBEAT, SENTRY_STATUS / SENTRY_REPORT / SENTRY_CANARY_TICK (step 6) |
+| `sentryd_int.h` | Helpers the two files share; not an interface |
+
+The core sees only normalized inputs (`sentry_in_t`), introspection snapshots and the sentryd devctls. The QNX side, still to come, turns libsecpolev events, procmgr create and death pulses, the libsecpolev drop counter and snapshots into these, and starts libsecpolev when the core asks. What libsecpolev reports for each kind, and the ability names it uses, are pending spike S2.
+
+| Rule | Input | Severity | Response |
+| --- | --- | --- | --- |
+| R01 ability denied | ability, denied | MEDIUM | L1 |
+| R02 trace grab | ability `trace` by any type but `sentryd_t`, denied or not | CRITICAL | L4 + L3 on the culprit |
+| R03 path attach denied | path, denied | HIGH | L3 |
+| R04 vault class denied | vaultd report `EV_VAULT_ACCESS_DENIED` not on the admin path | HIGH | L1 for an app in the baseline, L3 otherwise |
+| R05 vault admin by non-keyd | the same report with an admin subtype (`VAULT_CREATE` to `VAULT_HEARTBEAT`) in `aux[0]` and `GB_PATH_VAULT_ADMIN` in `aux[1]`, from any type but `keyd_t` or `sentryd_t` | CRITICAL | L4 + L3 on the culprit |
+| R06 unexpected process | create of a type not in the baseline (`start`, `app` or `service`) | MEDIUM | L1 |
+| R07 exec from untrusted path | ability `untrusted_exec` or `prot_exec`, denied | HIGH | L3 |
+| R09 component died | death of a `service` type | HIGH | L1 (SLM restarts it) |
+| R10 probing burst | 5 denials from one process within 10 s (abilities, attaches, R04 and R05 reports) | HIGH | L3 |
+| R11 event flood | one type above F events/s for 2 s in a row | HIGH | L2 on that type's top emitter |
+| R12 drop gap | the drop counter changed | HIGH | L4, then (M9) every process started or ended in the gap, and L2 on the suspected flooder |
+| R13 canary missed | no canary event for a period | MEDIUM at 1 (SUSPECT), CRITICAL at 2 (BLIND) | L1 and a libsecpolev flush, then L4 |
+| R14 monitoring stopped | libsecpolev not running: `secpolev_init` failed (EBUSY: the trace is taken) or monitoring ended | CRITICAL | L4; `secpolev_init` retried every period |
+
+Rules the code keeps:
+
+- Each input fires at most one of R01-R07; R10 and R11 are counted on top. Inputs that fire nothing are logged at L0.
+- L2 and L3 act only on app processes (`untrusted_app_t` or an `app` type in the baseline), never on a service, a platform process, an unknown type or sentryd itself. A response that is not taken is logged as `EV_RESPONSE` saying so.
+- L4 sends `VAULT_LOCKDOWN` before the alert is logged (so with event_seq 0), then logs the alert, an `EV_RESPONSE` naming the alert's seq, and L3 on the culprit. A lockdown vaultd does not take is retried on every tick, with the first reason.
+- An L3 kill that fails locks the vaults: the attacking app is still running.
+- vaultd refusals on the admin path from `keyd_t` or `sentryd_t` (a stale heartbeat, LOCKDOWN, a bad field) are logged as vaultd reported them and fire no rule.
+- Every response is an `EV_RESPONSE` record with the ladder level in `aux[0]`.
+- Records of MEDIUM or lower are capped at 10 per process per second; the rest are counted and logged as one `EV_REPORT_DROPPED`. HIGH and CRITICAL are never capped.
+- When auditd cannot be reached, a record waits in a queue of 4,096 and later records queue behind it, so order is kept. A record auditd refuses (`GB_EINVAL`, `GB_EPERM`) is dropped, never retried, so it cannot block the queue. Records lost to a full queue, and refused ones, are each logged as one HIGH `EV_REPORT_DROPPED` on the next tick that finds the queue empty.
+- The process table (64 entries) never quietly drops history that matters: an entry with denials inside the R10 window, or with suppressed records, is kept. Only when every entry has such history does the oldest go, and a HIGH `EV_REPORT_DROPPED` names it. A dead process's entry is freed.
+- An input stamped more than 5 s after the last tick counts as stamped at last tick + 5 s, so one bad timestamp cannot stop the clock.
+- Reports from keyd and vaultd are forwarded under their own source (F-10); sentryd only sets the rule and, when a rule fires, the severity. A report must be a type auditd accepts for that source.
+- A drop counter that goes back fires R12 too: within one monitoring session it can only grow.
+- Every record passes the wire field checks before it is sent; tests also put each one through `gbrm_validate` as `AUDIT_APPEND`.
+- `sentry_t` is large (the queue) and not thread-safe: the rules thread (T4) owns one static instance.
+
+Baseline file (`policy/sentry_baseline.conf`, written with P1): one entry per line, `start <type>`, `app <type>` or `service <type>`, one space, `#` comment lines. Anything else, a duplicate, a type in two lists, `sentryd_t` or `untrusted_app_t` as a start or app type, or a file without a service is refused with its line number.
+
+Depends on vaultd's resource manager (not written yet): R04 and R05 need vaultd's reports to carry the caller's pid and security type, the refused subtype in `aux[0]` and the path in `aux[1]`. vaultd's core report callback does not carry them today. This layout is proposed for tab 3.
+
+## Monitor health (M9, tab 4)
+
+| State | Trigger | Next | Response |
+| --- | --- | --- | --- |
+| HEALTHY | 1 period without the canary event | SUSPECT | libsecpolev flushed, MEDIUM |
+| SUSPECT | the canary event | HEALTHY | none |
+| HEALTHY, SUSPECT | 2 periods without it (or a stall of 2 at once) | BLIND | CRITICAL, L4 |
+| HEALTHY, SUSPECT | a third SUSPECT within 10 periods | BLIND | CRITICAL, L4 |
+| GAP, BLIND | 2 periods without the canary event | BLIND | CRITICAL, L4, once per silence |
+| any | the drop counter changed | GAP | R12 (once per gap) |
+| any | libsecpolev not running | BLIND | CRITICAL, L4, restart every period |
+| GAP, BLIND | 10 consecutive good periods, a fresh drop reading with no change, libsecpolev running | HEALTHY | logged; the vaults stay locked until a login |
+
+The canary:
+
+- What proves the trace alive is the canary's event coming back through libsecpolev (`SENTRY_IN_CANARY`, type `canaryd_t`), not the `SENTRY_CANARY_TICK` devctl: ticks can keep arriving while someone else holds the trace. Whether that event is sentryd's own check of each tick or a deliberately denied ability of canaryd's is spike S2's answer; the core takes either. The devctl's seq only feeds `SENTRY_STATUS` and the BLIND record ("canaryd is ticking, the trace is silent" or "canaryd is silent").
+- A canary event is judged by its own time. One older than the last, older than P + P/4 before the last tick (buffered from before), or more than 2 P + P/4 after the last tick (a clock fault) proves nothing. Misses are measured on the tick's own clock, which no input's stamp can move.
+- A period is missed once the last canary event is more than P + P/4 old (canaryd's 10% jitter plus libsecpolev's delivery). BLIND comes at 2 P + P/4 after the last canary event when the QNX side sleeps to `sentry_next_wake()`; sleeping a whole period instead adds up to one more P. SR-08's "2 canary periods" is met as two consecutive missed periods; the extra P/4 is the jitter allowance.
+- Recovery counts canary events at least 3/4 P apart, so 10 of them take at least 6.75 P, and needs a drop reading within the last period that found no change.
+- sentryd starts as BLIND with no alert and must see 10 good periods before vaultd will take a login (vaultd leaves LOCKDOWN only on a HEALTHY heartbeat). If no canary event comes within 2 P + P/4 of a start or a libsecpolev restart, or the canary stops in GAP or BLIND, R13 is raised once for that silence.
+- `SENTRY_CANARY_TICK`'s seq must rise (canaryd derives it from CLOCK_MONOTONIC, so it keeps rising across restarts); a repeated or older seq is refused and counted.
+
+Gap reconstruction (R12, SR-09):
+
+- The gap runs from the last drop-counter reading that found no change to the reading that found the change. While it is open (state GAP), further changes extend it: no new lockdown, at most one more EV_DROP_GAP a second, a new flooder check at most every 5 s. A reading while libsecpolev is down is a fault and is ignored.
+- Process creates and deaths come from procmgr pulses, which do not go through the trace, so they survive the drops. The last 256 are kept with their own time. Each one inside the gap is listed as a HIGH R12 record, types the baseline does not expect first, at most 64 per gap; the rest are counted in one HIGH record. If the log had to overwrite an event from inside the gap, one HIGH record says the list is incomplete. A pulse that reaches the rules thread after the gap was listed is listed then.
+- The first introspection snapshot after the gap is compared with the one before it; processes that appeared or went away and were not already listed are listed the same way, with their own budget of 64.
+- A process is the same one only if pid and type both match.
+- The flooder: every type with more than F events per second over the 2 whole seconds before the second the gap began in. Each is named (HIGH). For an app type, up to 8 of its busiest processes in that window get L2; a non-app type is named only. Below the limit nobody is throttled: a busy app is not a flooder.
+- No process gets L2 twice within 5 s (one L2 stop), whether R11 or R12 asks.
+
+Other:
+
+- `VAULT_HEARTBEAT` goes out on every tick with the state, a rising seq and the drop total. If vaultd stops taking it, one HIGH record says so (vaultd locks itself after 3 periods), and one more when it is taken again.
+- A new libsecpolev session starts its drop counter at 0, so the core starts counting from 0 too.
+- `SENTRY_STATUS` reports `alerts_open` as the HIGH and CRITICAL alerts raised since sentryd started, and `lockdown = 1` once sentryd has asked for LOCKDOWN since it started; it cannot see when an owner login clears either.
+- A forged canary event needs the `canaryd_t` type, which only canaryd runs under (tab 2b TS8: staying undetected also needs a sentryd compromise).
+- Records are built in place; `rec_valid` still puts a `gb_msg_t` (about 4 KB) on the stack per record, so T4's stack must allow for it.
+
+## Not built
+
+R15 (login brute force) is in tab 6 but not in the tab 0 baseline, so it is not built; keyd's own back-off covers it. There is no QNX resource manager (`sentryd_main.c`) yet.

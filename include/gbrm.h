@@ -85,4 +85,8 @@ gb_status_t gbrm_validate(enum gb_path path, uint32_t path_cls, uint8_t sub, enu
  * so malformed floods cannot fill the log. */
 bool gbrm_should_report(enum gbrm_step step);
 
+/* Event types keyd and vaultd may send in SENTRY_REPORT, and sentryd may
+ * forward to auditd under their source (tab 3). */
+bool gbrm_report_type_ok(uint32_t type);
+
 #endif /* GBRM_H */

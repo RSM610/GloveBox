@@ -133,7 +133,7 @@ static bool self_event_type(uint32_t type)
 
 /* Event types keyd and vaultd may report to sentryd (tab 3: "login failures,
  * denials, enrolment", plus the other keyd and vaultd lifecycle events). */
-static bool report_event_type(uint32_t type)
+bool gbrm_report_type_ok(uint32_t type)
 {
     switch (type) {
     case EV_VAULT_ACCESS_DENIED:
@@ -172,7 +172,7 @@ static bool append_ok(const gb_event_t *e)
         return !auditd_only_type(e->type);
     case GB_SRC_KEYD:
     case GB_SRC_VAULTD:
-        return report_event_type(e->type);
+        return gbrm_report_type_ok(e->type);
     default:
         return false;
     }
@@ -206,7 +206,7 @@ static gb_status_t check_command(const struct gbrm_cmd *c, uint32_t path_cls, en
             return GB_EINVAL;
         return m->u.event.source == source_of(role) ? GB_OK : GB_EINVAL;
     case GB_SUB_SENTRY_REPORT:
-        if (!event_unsealed(&m->u.event) || !report_event_type(m->u.event.type))
+        if (!event_unsealed(&m->u.event) || !gbrm_report_type_ok(m->u.event.type))
             return GB_EINVAL;
         return m->u.event.source == source_of(role) ? GB_OK : GB_EINVAL;
     case GB_SUB_AUDIT_SIGN_CERT:

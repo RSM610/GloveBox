@@ -24,7 +24,7 @@ ifeq ($(WERROR),1)
 WARN += -Werror
 endif
 
-CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g $(WARN) -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Ihost/gbverify -Ihost/gbcarve -fno-common \
+CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g $(WARN) -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Isvc/sentryd -Isvc/canaryd -Ihost/gbverify -Ihost/gbcarve -fno-common \
            -fstack-protector-strong -D_FORTIFY_SOURCE=2
 LDFLAGS :=
 ifneq ($(SANITIZE),none)
@@ -45,7 +45,8 @@ endif
 LIB_SRC := lib/gbproto/gbproto.c lib/gbproto/gbproto_check.c lib/gbrm/gbrm_acl.c \
            lib/gbcrypto/gbcrypto.c svc/keyd/keystore.c svc/keyd/keyd_core.c \
            svc/vaultd/vault_store.c svc/vaultd/vaultd_core.c \
-           lib/gbaudit/gbaudit.c svc/auditd/auditd_core.c host/gbverify/gbverify.c \
+           lib/gbaudit/gbaudit.c svc/auditd/auditd_core.c svc/sentryd/sentryd_core.c svc/sentryd/sentryd_health.c svc/canaryd/canaryd_core.c \
+           host/gbverify/gbverify.c \
            host/gbcarve/gbcarve.c
 # libm: Unity uses isinf, which QNX keeps in libm, not libc
 LDLIBS  := -lcrypto -lm
@@ -112,7 +113,7 @@ coverage:
 
 FUZZ_SRC := $(wildcard tests/fuzz/fuzz_*.c)
 FUZZ_BIN := $(FUZZ_SRC:tests/fuzz/%.c=build/fuzz/%)
-FUZZ_CFLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -g -O1 -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Ihost/gbverify -Ihost/gbcarve -fsanitize=fuzzer,address,undefined \
+FUZZ_CFLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -g -O1 -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Isvc/sentryd -Isvc/canaryd -Ihost/gbverify -Ihost/gbcarve -fsanitize=fuzzer,address,undefined \
                -fno-sanitize-recover=all
 
 fuzz: $(FUZZ_BIN) seeds

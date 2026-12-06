@@ -33,6 +33,13 @@
 #define GB_DETAIL_LEN     96u
 #define GB_AUX_LEN        64u
 
+/* The canary and heartbeat period P (tab 3, "Monitor heartbeat"; spike S2
+ * may change it). canaryd, sentryd and vaultd must all be given this value;
+ * their cores refuse a P outside GB_PERIOD_MIN_NS..GB_PERIOD_MAX_NS. */
+#define GB_PERIOD_NS     500000000ull
+#define GB_PERIOD_MIN_NS 10000000ull    /* 10 ms */
+#define GB_PERIOD_MAX_NS 10000000000ull /* 10 s */
+
 /* ---- devctl subtypes, class _DCMD_MISC (tab 3 "devctl commands") ---- */
 enum gb_sub {
     GB_SUB_KEYD_LOGIN = 0xA0,

@@ -918,7 +918,7 @@ static void test_tampering_fails_closed(void)
 /* UT-M5-03: same key, other driver: never data */
 static void test_driver_binding_same_key(void)
 {
-    gb_driver_id_t ds[] = {1, 2};
+    const gb_driver_id_t ds[] = {1, 2};
     for (int i = 0; i < 2; i++) {
         (void)gbp_init(&req, GB_MT_VKEY_REQ);
         req.u.vkey_req.driver = ds[i];
