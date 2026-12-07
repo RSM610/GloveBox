@@ -125,10 +125,13 @@ static uint32_t source_of(enum gb_role role)
     }
 }
 
-/* Tab 3: AUDIT_SELF carries only these self-event types. */
+/* Tab 3: AUDIT_SELF is how keyd and vaultd log while sentryd is down, so it
+ * takes everything they would report to sentryd (enrolment, removal,
+ * handover and phone replacement included: nothing they do goes unlogged
+ * for want of a monitor), and ERASE_DONE. */
 static bool self_event_type(uint32_t type)
 {
-    return type == EV_SELF_LOCK || type == EV_LOGIN_FAIL || type == EV_ERASE_DONE;
+    return type == EV_ERASE_DONE || gbrm_report_type_ok(type);
 }
 
 /* Event types keyd and vaultd may report to sentryd (tab 3: "login failures,

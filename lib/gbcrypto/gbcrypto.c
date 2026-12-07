@@ -36,7 +36,7 @@ gb_status_t gbc_random(uint8_t *buf, size_t n)
 {
     if (buf == NULL || n == 0u || n > (size_t)INT32_MAX)
         return GB_EINVAL;
-    return RAND_priv_bytes(buf, (int)n) == 1 ? GB_OK : GB_ECRYPTO;
+    return RAND_priv_bytes(buf, (int)n) == 1 ? GB_OK : GB_EBUSY; /* the DRBG failed */
 }
 
 gb_status_t gbc_key_random(gb_key_t *k, size_t len)
@@ -159,8 +159,10 @@ gb_status_t gbc_scrypt(const uint8_t *pass, size_t pass_len, const uint8_t *salt
         return GB_EINVAL;
     if (EVP_PBE_scrypt((const char *)pass, pass_len, salt, salt_len, params->n, params->r,
                        params->p, scrypt_mem(params), out->b, out_len) != 1) {
+        /* the inputs were checked, so this is memory or the library: a
+         * resource failure, never a wrong credential */
         gb_key_wipe(out);
-        return GB_ECRYPTO;
+        return GB_EBUSY;
     }
     out->len = out_len;
     return GB_OK;
@@ -176,9 +178,12 @@ static gb_status_t gcm(bool enc, const gb_key_t *key, const uint8_t nonce[GBC_NO
         return GB_EINVAL;
     EVP_CIPHER_CTX *c = EVP_CIPHER_CTX_new();
     if (c == NULL)
-        return GB_ECRYPTO;
+        return GB_EBUSY; /* out of memory: not a bad key or tag */
 
-    gb_status_t st = GB_ECRYPTO;
+    /* Only a tag that does not match is GB_ECRYPTO; any other failure is
+     * the library or memory (GB_EBUSY), so a caller never takes it for a
+     * wrong key and counts it against a driver. */
+    gb_status_t st = GB_EBUSY;
     int n = 0;
     if (EVP_CipherInit_ex(c, EVP_aes_256_gcm(), NULL, NULL, NULL, enc ? 1 : 0) != 1 ||
         EVP_CIPHER_CTX_ctrl(c, EVP_CTRL_GCM_SET_IVLEN, (int)GBC_NONCE_LEN, NULL) != 1 ||
@@ -190,8 +195,11 @@ static gb_status_t gcm(bool enc, const gb_key_t *key, const uint8_t nonce[GBC_NO
         goto out;
     if (!enc && EVP_CIPHER_CTX_ctrl(c, EVP_CTRL_GCM_SET_TAG, (int)GBC_TAG_LEN, tag) != 1)
         goto out;
-    if (EVP_CipherFinal_ex(c, out + in_len, &n) != 1)
-        goto out; /* on decrypt: tag mismatch */
+    if (EVP_CipherFinal_ex(c, out + in_len, &n) != 1) {
+        if (!enc)
+            st = GB_ECRYPTO; /* tag mismatch */
+        goto out;
+    }
     if (enc && EVP_CIPHER_CTX_ctrl(c, EVP_CTRL_GCM_GET_TAG, (int)GBC_TAG_LEN, tag) != 1)
         goto out;
     st = GB_OK;
@@ -257,7 +265,7 @@ gb_status_t gbc_open(const gb_key_t *key, const uint8_t *aad, size_t aad_len, co
     gb_status_t st = gcm(false, key, in, aad, aad_len, in + GBC_NONCE_LEN, ct_len, pt, tag);
     if (st != GB_OK) {
         OPENSSL_cleanse(pt, ct_len); /* never release unauthenticated plaintext */
-        return st == GB_EINVAL ? GB_EINVAL : GB_ECRYPTO;
+        return st == GB_EINVAL || st == GB_EBUSY ? st : GB_ECRYPTO;
     }
     *pt_len = ct_len;
     return GB_OK;
@@ -314,7 +322,7 @@ gb_status_t gbc_unwrap(const gb_key_t *kek, const gbc_wrap_ctx_t *ctx, const uin
     gb_status_t st = gbc_open(kek, aad, aad_len, in, in_len, vkey->b, sizeof vkey->b, &got);
     if (st != GB_OK || got != klen) {
         gb_key_wipe(vkey);
-        return st == GB_EINVAL ? GB_EINVAL : GB_ECRYPTO;
+        return st == GB_EINVAL || st == GB_EBUSY ? st : GB_ECRYPTO;
     }
     vkey->len = got;
     return GB_OK;
@@ -335,10 +343,10 @@ gb_status_t gbc_ed25519_public(const gb_key_t *priv, uint8_t pub[GBC_ED25519_PUB
         return GB_EINVAL;
     EVP_PKEY *k = ed_priv(priv);
     if (k == NULL)
-        return priv == NULL || priv->len != GBC_ED25519_PRIV ? GB_EINVAL : GB_ECRYPTO;
+        return priv == NULL || priv->len != GBC_ED25519_PRIV ? GB_EINVAL : GB_EBUSY;
     size_t n = GBC_ED25519_PUB;
     gb_status_t st =
-        (EVP_PKEY_get_raw_public_key(k, pub, &n) == 1 && n == GBC_ED25519_PUB) ? GB_OK : GB_ECRYPTO;
+        (EVP_PKEY_get_raw_public_key(k, pub, &n) == 1 && n == GBC_ED25519_PUB) ? GB_OK : GB_EBUSY;
     EVP_PKEY_free(k);
     return st;
 }
@@ -362,9 +370,9 @@ gb_status_t gbc_ed25519_sign(const gb_key_t *priv, const uint8_t *msg, size_t le
         return GB_EINVAL;
     EVP_PKEY *k = ed_priv(priv);
     if (k == NULL)
-        return GB_EINVAL;
+        return priv == NULL || priv->len != GBC_ED25519_PRIV ? GB_EINVAL : GB_EBUSY;
     EVP_MD_CTX *c = EVP_MD_CTX_new();
-    gb_status_t st = GB_ECRYPTO;
+    gb_status_t st = GB_EBUSY;
     size_t n = GBC_ED25519_SIG;
     static const uint8_t empty = 0;
     if (c != NULL && EVP_DigestSignInit(c, NULL, NULL, NULL, k) == 1 &&
@@ -402,7 +410,7 @@ gb_status_t gbc_sha256(const uint8_t *data, size_t len, uint8_t out[GBC_SHA256_L
     static const uint8_t empty = 0;
     if (EVP_Digest(len ? data : &empty, len, out, &n, EVP_sha256(), NULL) != 1 ||
         n != GBC_SHA256_LEN)
-        return GB_ECRYPTO;
+        return GB_EBUSY; /* memory or library: never "this data is bad" */
     return GB_OK;
 }
 

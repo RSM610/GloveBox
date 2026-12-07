@@ -1,7 +1,12 @@
 /*
  * test_auditd.c - auditd core and the log format, on real files under /tmp.
  * Tab 7: UT-M6-01 (chain and sign 1,000 records, all verify), UT-M6-02 (edit,
- * delete, reorder, truncate one record: the verifier names the first bad one).
+ * delete, reorder, truncate one record: the verifier names the first bad one),
+ * UT-M6-03 (start-up integrity: a key never re-signs a log whose anchor was
+ * removed, the directory must be private, unverified bytes after the anchor
+ * are dropped and logged even across a crash, drop counts of reused rate
+ * slots and of a stop are kept, an anchor that cannot move holds back
+ * records that must be durable, refusals say why auditd stopped).
  *
  * Every start writes GENESIS (first start only) and EV_AUDIT_START, so a new
  * log holds 2 records before any client writes.
@@ -445,6 +450,11 @@ static void test_anchor_tampering(void)
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, auditd_init(&ad, &env)); /* records, no anchor */
     auditd_shutdown(&ad);
     TEST_ASSERT_EQUAL_INT(0, unlink(log_path)); /* a fresh log with the same key */
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, auditd_init(&ad, &env)); /* audit #2 */
+    auditd_shutdown(&ad);
+    /* only a new key (a new fingerprint, which a pinned verifier rejects)
+     * starts a new log */
+    TEST_ASSERT_EQUAL_INT(0, unlink(key_path));
     TEST_ASSERT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));
     auditd_shutdown(&ad);
     /* one changed byte of the anchor's seq: its signature fails */
@@ -456,6 +466,144 @@ static void test_anchor_tampering(void)
     TEST_ASSERT_EQUAL_INT(1, (int)pwrite(fd, &b, 1, 4));
     (void)close(fd);
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, auditd_init(&ad, &env));
+}
+
+/* audit #2: whoever can delete files in auditd's directory removes the
+ * anchor and the log, or cuts the log back to GENESIS. With the key still
+ * there, auditd must not start a fresh log signed by the same key (which a
+ * verifier pinned to that key would call OK): every such start is refused
+ * and the files are left as found. */
+/* UT-M6-03 */
+static void test_key_without_anchor_refused(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, append_one("evidence"));
+    auditd_shutdown(&ad);
+    size_t n = 0;
+    uint8_t *good = read_log(&n);
+    /* anchor and log both gone */
+    TEST_ASSERT_EQUAL_INT(0, unlink(anchor_path));
+    TEST_ASSERT_EQUAL_INT(0, unlink(log_path));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, auditd_init(&ad, &env));
+    auditd_shutdown(&ad);
+    TEST_ASSERT_EQUAL_INT(-1, access(log_path, F_OK)); /* nothing made */
+    /* the log cut back to GENESIS, the anchor gone */
+    write_log(good, GBA_HDR_LEN + gba_rec_len());
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, auditd_init(&ad, &env));
+    auditd_shutdown(&ad);
+    size_t m = 0;
+    uint8_t *after = read_log(&m);
+    TEST_ASSERT_EQUAL_size_t(GBA_HDR_LEN + gba_rec_len(), m);
+    free(after);
+    free(good);
+}
+
+/* A first start cut short before the key file was written leaves a log of
+ * GENESIS (and maybe its anchor) and no key: made again, cleanly. A log with
+ * more than GENESIS and no key is evidence: refused, untouched. */
+/* UT-M6-03 */
+static void test_first_start_cut_before_key(void)
+{
+    auditd_shutdown(&ad);
+    size_t n = 0;
+    uint8_t *full = read_log(&n); /* GENESIS and one START */
+    TEST_ASSERT_EQUAL_INT(0, unlink(key_path));
+    write_log(full, GBA_HDR_LEN + gba_rec_len());
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));
+    uint8_t pub[32];
+    key_info(pub);
+    gba_verifier_t v;
+    TEST_ASSERT_EQUAL_INT(GBA_OK, verify_file(pub, &v));
+    TEST_ASSERT_EQUAL_UINT64(2, v.records);
+    auditd_shutdown(&ad);
+    TEST_ASSERT_EQUAL_INT(0, unlink(key_path));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, auditd_init(&ad, &env)); /* 2 records, no key */
+    free(full);
+}
+
+/* audit #9: the directory must be auditd's own with no group or other
+ * access, as vaultd's root must be */
+/* UT-M6-03 */
+static void test_directory_must_be_private(void)
+{
+    auditd_shutdown(&ad);
+    TEST_ASSERT_EQUAL_INT(0, chmod(dir, 0750));
+    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, auditd_init(&ad, &env));
+    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, append_one("refused")); /* the reason, every time */
+    auditd_shutdown(&ad);
+    TEST_ASSERT_EQUAL_INT(0, chmod(dir, 0702));
+    TEST_ASSERT_EQUAL_UINT32(GB_EPERM, auditd_init(&ad, &env));
+    auditd_shutdown(&ad);
+    TEST_ASSERT_EQUAL_INT(0, chmod(dir, 0700));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));
+}
+
+/* audit #11: a whole record of garbage after the anchor (a write left
+ * half-done where writes are not ordered) is dropped like a short tail, and
+ * logged as HIGH, instead of closing the log for good */
+/* UT-M6-03 */
+static void test_garbage_after_anchor_dropped(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, append_one("kept"));
+    auditd_shutdown(&ad); /* anchor at seq 3 */
+    size_t n = 0;
+    uint8_t *buf = read_log(&n);
+    const size_t len = gba_rec_len();
+    uint8_t *longer = malloc(n + 2u * len);
+    TEST_ASSERT_NOT_NULL(longer);
+    memcpy(longer, buf, n);
+    memset(longer + n, 0x5A, 2u * len);
+    write_log(longer, n + 2u * len);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, append_one("next"));
+    TEST_ASSERT_EQUAL_UINT64(5, rep.u.seq_rep.seq);
+    uint8_t pub[32];
+    key_info(pub);
+    gb_event_t start;
+    TEST_ASSERT_EQUAL_size_t(2, count_type(pub, EV_AUDIT_START, &start));
+    TEST_ASSERT_EQUAL_UINT64(2u * len, start.dropped_total);
+    TEST_ASSERT_EQUAL_UINT32(SEV_HIGH, start.sev);
+    /* the same garbage before the anchor is tampering */
+    auditd_shutdown(&ad);
+    size_t m = 0;
+    uint8_t *now = read_log(&m);
+    memset(now + GBA_HDR_LEN + len + 10u, 0x5A, 20);
+    write_log(now, m);
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, auditd_init(&ad, &env));
+    free(now);
+    free(buf);
+    free(longer);
+}
+
+/* nit N4: a rate slot reused while the log cannot take its drop count
+ * keeps the count, and a later tick logs it */
+/* UT-M6-03 */
+static void test_reused_slot_drops_kept(void)
+{
+    for (int i = 0; i < 11; i++)
+        (void)self_one(100, GB_SRC_KEYD); /* one dropped */
+    for (uint32_t c = 0; c + 1u < AUDITD_CLIENTS; c++)
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, self_one(200u + c, GB_SRC_VAULTD));
+    /* the next new client reuses client 100's slot while writes fail */
+    struct stat sb;
+    TEST_ASSERT_EQUAL_INT(0, stat(log_path, &sb));
+    struct rlimit old, lim;
+    TEST_ASSERT_EQUAL_INT(0, getrlimit(RLIMIT_FSIZE, &old));
+    void (*prev)(int) = signal(SIGXFSZ, SIG_IGN);
+    lim = old;
+    lim.rlim_cur = (rlim_t)sb.st_size;
+    TEST_ASSERT_EQUAL_INT(0, setrlimit(RLIMIT_FSIZE, &lim));
+    (void)self_one(999, GB_SRC_VAULTD);
+    TEST_ASSERT_EQUAL_INT(0, setrlimit(RLIMIT_FSIZE, &old));
+    (void)signal(SIGXFSZ, prev);
+    TEST_ASSERT_EQUAL_UINT64(1, ad.orphan_drops[GB_SRC_KEYD]);
+    auditd_tick(&ad);
+    TEST_ASSERT_EQUAL_UINT64(0, ad.orphan_drops[GB_SRC_KEYD]);
+    uint8_t pub[32];
+    key_info(pub);
+    gb_event_t drop;
+    TEST_ASSERT_EQUAL_size_t(1, count_type(pub, EV_REPORT_DROPPED, &drop));
+    TEST_ASSERT_EQUAL_UINT64(1, drop.dropped_total);
+    TEST_ASSERT_EQUAL_UINT32(GB_SRC_KEYD, drop.source); /* under the source that made it */
 }
 
 /* A tampered log is never written over: auditd refuses appends and does
@@ -779,6 +927,117 @@ static void test_sign_cert(void)
     TEST_ASSERT_FALSE(gba_anchor_verify(pub, cert.seq, e.prev_hash, cert.sig));
 }
 
+static gb_status_t sign_cert_req(uint32_t driver)
+{
+    (void)gbp_init(&req, GB_MT_ERASE_CERT);
+    memset(req.u.erase_cert.body.device_id, 0x3C, 16);
+    req.u.erase_cert.body.epoch = 7;
+    req.u.erase_cert.body.driver = driver;
+    req.u.erase_cert.body.domain = driver;
+    req.u.erase_cert.body.boot = 3;
+    req.u.erase_cert.body.time_ns = 77;
+    memset(req.u.erase_cert.body.nonce, 0x42, 16);
+    return auditd_handle(&ad, GB_SUB_AUDIT_SIGN_CERT, 0, &req, &rep);
+}
+
+static gb_status_t append_high(const char *detail)
+{
+    event_req(EV_SECPOL_DENY, GB_SRC_SENTRYD, detail);
+    req.u.event.sev = SEV_HIGH;
+    return auditd_handle(&ad, GB_SUB_AUDIT_APPEND, 0, &req, &rep);
+}
+
+static int64_t log_size(void)
+{
+    struct stat sb;
+    TEST_ASSERT_EQUAL_INT(0, stat(log_path, &sb));
+    return (int64_t)sb.st_size;
+}
+
+/* review R3: an fsync worked but the anchor could not move. Records past
+ * the anchor could be cut off unseen, so nothing that must be durable (a
+ * certificate, HIGH) is taken until it has moved: refused before anything is
+ * written. Ordinary records still are. The tick moves the anchor. */
+/* UT-M6-03 */
+static void test_anchor_owed(void)
+{
+    char tmp[sizeof anchor_path + 8];
+    (void)snprintf(tmp, sizeof tmp, "%s.tmp", anchor_path);
+    TEST_ASSERT_EQUAL_INT(0, mkdir(tmp, 0700)); /* the anchor cannot be written */
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, append_high("on disk, anchor behind"));
+    const int64_t size = log_size();
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, sign_cert_req(9));
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, append_high("refused before writing"));
+    TEST_ASSERT_EQUAL_INT64(size, log_size());
+    TEST_ASSERT_EQUAL_INT(0, rmdir(tmp));
+    auditd_tick(&ad); /* moves the anchor */
+    TEST_ASSERT_FALSE(ad.anchor_owed);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, sign_cert_req(9));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, append_high("taken"));
+    /* ordinary records do not wait for the anchor */
+    TEST_ASSERT_EQUAL_INT(0, mkdir(tmp, 0700));
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, append_high("anchor behind again"));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, append_one("ordinary"));
+    TEST_ASSERT_EQUAL_INT(0, rmdir(tmp));
+    clock_ns += 2000000000ull;
+    auditd_tick(&ad); /* fsyncs the ordinary one and moves the anchor */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, append_high("taken again"));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart()); /* the anchor covers it all */
+    uint8_t pub[32];
+    key_info(pub);
+    gba_verifier_t v;
+    TEST_ASSERT_EQUAL_INT(GBA_OK, verify_file(pub, &v));
+}
+
+/* review R4: bytes dropped after the anchor are reported even when the
+ * start that dropped them is cut short before its START record is durable:
+ * the count waits on disk for the next start. */
+/* UT-M6-03 */
+static void test_torn_count_survives_crash(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, append_one("kept"));
+    auditd_shutdown(&ad);
+    size_t n = 0;
+    uint8_t *buf = read_log(&n);
+    uint8_t *longer = malloc(n + 40u);
+    TEST_ASSERT_NOT_NULL(longer);
+    memcpy(longer, buf, n);
+    memset(longer + n, 0x77, 40);
+    write_log(longer, n + 40u);
+    char tmp[sizeof anchor_path + 8], torn[sizeof log_path + 8];
+    (void)snprintf(tmp, sizeof tmp, "%s.tmp", anchor_path);
+    (void)snprintf(torn, sizeof torn, "%s.torn", log_path);
+    TEST_ASSERT_EQUAL_INT(0, mkdir(tmp, 0700)); /* this start cannot finish */
+    TEST_ASSERT_NOT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));
+    TEST_ASSERT_EQUAL_INT(0, access(torn, F_OK)); /* the count waits on disk */
+    auditd_shutdown(&ad);
+    TEST_ASSERT_EQUAL_INT(0, rmdir(tmp));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));
+    TEST_ASSERT_NOT_EQUAL_INT(0, access(torn, F_OK)); /* reported: gone */
+    uint8_t pub[32];
+    key_info(pub);
+    gb_event_t start = {0};
+    TEST_ASSERT_EQUAL_size_t(3, count_type(pub, EV_AUDIT_START, &start));
+    TEST_ASSERT_EQUAL_UINT64(40, start.dropped_total); /* the last start says so too */
+    free(buf);
+    free(longer);
+}
+
+/* AUDIT_SELF drops still counting at a stop are logged before it */
+/* UT-M6-03 */
+static void test_drops_logged_at_stop(void)
+{
+    for (int i = 0; i < 13; i++)
+        (void)self_one(7, GB_SRC_KEYD);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+    uint8_t pub[32];
+    key_info(pub);
+    gb_event_t e = {0};
+    TEST_ASSERT_EQUAL_size_t(1, count_type(pub, EV_REPORT_DROPPED, &e));
+    TEST_ASSERT_EQUAL_UINT64(3, e.dropped_total);
+    TEST_ASSERT_EQUAL_UINT32(GB_SRC_KEYD, e.source);
+}
+
 /* Only auditd writes GENESIS, ERASE_CERT and AUDIT_START records, whatever
  * a client sends */
 static void test_reserved_types_refused(void)
@@ -970,6 +1229,11 @@ int main(void)
     RUN_TEST(test_torn_tail_dropped);
     RUN_TEST(test_cuts_before_anchor_refused);
     RUN_TEST(test_anchor_tampering);
+    RUN_TEST(test_key_without_anchor_refused);
+    RUN_TEST(test_first_start_cut_before_key);
+    RUN_TEST(test_directory_must_be_private);
+    RUN_TEST(test_garbage_after_anchor_dropped);
+    RUN_TEST(test_reused_slot_drops_kept);
     RUN_TEST(test_tampered_log_left_alone);
     RUN_TEST(test_key_rules);
     RUN_TEST(test_stale_tmp_key);
@@ -988,5 +1252,8 @@ int main(void)
     RUN_TEST(test_second_genesis_refused);
     RUN_TEST(test_handle_rechecks_shape);
     RUN_TEST(test_init_checks);
+    RUN_TEST(test_anchor_owed);
+    RUN_TEST(test_torn_count_survives_crash);
+    RUN_TEST(test_drops_logged_at_stop);
     return UNITY_END();
 }

@@ -249,7 +249,9 @@ static void test_handover_and_removal_targets(void)
                                                       GB_ROLE_UI, wire, n, &out, &step));
 }
 
-/* UT-M3-01: AUDIT_SELF takes only self-event types, from the caller's own source */
+/* AUDIT_SELF takes keyd's and vaultd's own event types, from the caller's
+ * own source */
+/* UT-M3-01 */
 static void test_audit_self_rules(void)
 {
     enum gbrm_step step;
@@ -259,7 +261,21 @@ static void test_audit_self_rules(void)
     /* keyd may not speak as vaultd */
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
                                                       GB_ROLE_KEYD, wire, n, &out, &step));
+    /* audit #6: with sentryd down, enrolment, removal, handover and phone
+     * replacement are still logged */
+    static const uint32_t keyd_types[] = {
+        EV_ENROL,      EV_DRIVER_REMOVED, EV_HANDOVER,      EV_WRAPPER_REPLACED, EV_LOGIN_OK,
+        EV_LOGIN_FAIL, EV_IGNITION_OFF,   EV_DRIVER_SWITCH, EV_ERASE_DONE};
+    for (size_t i = 0; i < sizeof keyd_types / sizeof keyd_types[0]; i++) {
+        n = make_event(keyd_types[i], GB_SRC_KEYD);
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
+                                                      GB_ROLE_KEYD, wire, n, &out, &step));
+    }
     n = make_event(EV_LOCKDOWN, GB_SRC_VAULTD);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
+                                                  GB_ROLE_VAULTD, wire, n, &out, &step));
+    /* but never a monitor's record */
+    n = make_event(EV_CANARY_MISS, GB_SRC_VAULTD);
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
                                                       GB_ROLE_VAULTD, wire, n, &out, &step));
     TEST_ASSERT_EQUAL_INT(GBRM_STEP_FIELDS, step);

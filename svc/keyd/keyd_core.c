@@ -29,6 +29,63 @@ static void session_end(keyd_t *k)
     k->session.via_recovery = false;
 }
 
+/* The open vault is closed: forget it, its key and the session. */
+static void vault_closed(keyd_t *k)
+{
+    k->active = 0;
+    gb_key_wipe(&k->active_key);
+    session_end(k);
+}
+
+/* Store a new header. A store that fails may have put the new version in
+ * one copy, and what a read-back shows after a failed sync cannot be
+ * trusted (it may come from a cache), so keyd never decides from it.
+ * Instead the old header is stored again: once that store has finished,
+ * the disk holds the old version, newer than any half-written new one,
+ * and memory (still the old header) agrees.
+ * If the rollback fails too, the disk may hold either version. The caller
+ * says which one memory takes then: the one whose outcome is safe either
+ * way. take_new: a handover that may have begun on disk is treated as
+ * begun (a restart would finish it). Otherwise memory keeps the old one;
+ * the callers that do so leave nothing a restart cannot sort out. */
+static gb_status_t commit_header(keyd_t *k, const ks_header_t *next, bool take_new)
+{
+    const gb_status_t st = ks_store_header(&k->env.ks, next);
+    if (st == GB_OK) {
+        k->hdr = *next;
+        return GB_OK;
+    }
+    if (ks_store_header(&k->env.ks, &k->hdr) != GB_OK && take_new)
+        k->hdr = *next;
+    return st;
+}
+
+/* The same for a driver slot: on a failed store the old version is stored
+ * again. A failed rollback leaves that one slot unknown (the caller's
+ * error says so); keyd itself goes on. */
+static gb_status_t commit_driver(keyd_t *k, gb_driver_id_t d, const ks_driver_t *old,
+                                 const ks_driver_t *next)
+{
+    const gb_status_t st = ks_store_driver(&k->env.ks, d, next);
+    if (st != GB_OK)
+        (void)ks_store_driver(&k->env.ks, d, old);
+    return st;
+}
+
+/* Lock every vault: after a start keyd cannot know which one vaultd has
+ * open, since it may have restarted in the middle of a session. vaultd
+ * answers GB_ENOENT for a driver with no vault. */
+static gb_status_t lock_all(keyd_t *k)
+{
+    for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++) {
+        const gb_status_t st = k->env.vault.lock(k->env.vault.ctx, d);
+        if (st != GB_OK && st != GB_ENOENT)
+            return st;
+    }
+    k->lock_owed = false;
+    return GB_OK;
+}
+
 /* Lockout after every KEYD_FAILS_PER_STEP failures: 30 s, 60 s, 120 s ... */
 static uint64_t lockout_for(uint32_t fail_count)
 {
@@ -58,7 +115,13 @@ static gb_status_t finish_handover(keyd_t *k, gb_erase_rep_t *rep)
     }
     rep->count = 0; /* fields only: the header belongs to keyd_handle */
     rep->first_seq = 0;
-    gb_status_t st = k->env.vault.destroy_all(k->env.vault.ctx, rep);
+    /* Every vault locked first: an erase that stops part way (auditd down
+     * for a certificate) must not leave a driver's vault open meanwhile. */
+    gb_status_t st = lock_all(k);
+    if (st != GB_OK)
+        return st;
+    vault_closed(k);
+    st = k->env.vault.destroy_all(k->env.vault.ctx, rep);
     if (st != GB_OK)
         return st; /* marker stays HANDOVER_STARTED: retried at restart */
     for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++) {
@@ -73,9 +136,8 @@ static gb_status_t finish_handover(keyd_t *k, gb_erase_rep_t *rep)
     next.state = KS_ERASE_PENDING;
     next.owner = 0;
     OPENSSL_cleanse(next.device_secret, sizeof next.device_secret);
-    st = ks_store_header(&k->env.ks, &next);
-    if (st == GB_OK)
-        k->hdr = next;
+    /* old = HANDOVER_STARTED: a retry or a restart finishes either way */
+    st = commit_header(k, &next, false);
     ks_header_wipe(&next);
     if (st != GB_OK)
         return st;
@@ -102,8 +164,10 @@ gb_status_t keyd_init(keyd_t *k, const keyd_env_t *env)
          * slot is damage or tampering, not a first boot. */
         for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS && st == GB_ENOENT; d++) {
             ks_driver_t r;
-            if (ks_load_driver(&k->env.ks, d, &r) != GB_ENOENT)
-                st = GB_ECRYPTO;
+            const gb_status_t ls = ks_load_driver(&k->env.ks, d, &r);
+            /* an empty version is an erase cut short before its zeroing */
+            if (ls != GB_ENOENT && !(ls == GB_OK && !r.enrolled))
+                st = ls == GB_OK || ls == GB_ECRYPTO ? GB_ECRYPTO : ls;
             ks_driver_wipe(&r);
         }
     }
@@ -120,6 +184,11 @@ gb_status_t keyd_init(keyd_t *k, const keyd_env_t *env)
         ks_header_wipe(&k->hdr);
         return st;
     }
+
+    /* vaultd may still have a vault open from before this start. If it
+     * cannot be reached now, keyd_handle retries before every command. */
+    k->lock_owed = true;
+    (void)lock_all(k);
 
     if (k->hdr.state == KS_HANDOVER_STARTED) {
         st = finish_handover(k, NULL);
@@ -148,8 +217,28 @@ gb_status_t keyd_init(keyd_t *k, const keyd_env_t *env)
         ks_driver_wipe(&r);
     }
     if (k->hdr.owner != 0u && !owner_ok) {
-        k->broken = true; /* owner record points at no driver */
-        return GB_ECRYPTO;
+        /* A first enrolment undone after its header store failed (and its
+         * rollback too) leaves an owner whose slot was erased and no other
+         * driver: no enrolment stands, so the owner record is cleared. Any
+         * other owner with no driver is damage: fail closed. */
+        ks_driver_t r;
+        const gb_status_t os = ks_load_driver(&k->env.ks, k->hdr.owner, &r);
+        ks_driver_wipe(&r);
+        if (enrolled > 0u || os != GB_ENOENT) {
+            k->broken = true;
+            return GB_ECRYPTO;
+        }
+        ks_header_t next = k->hdr;
+        next.owner = 0;
+        st = ks_store_header(&k->env.ks, &next);
+        ks_header_wipe(&next);
+        if (st != GB_OK) {
+            ks_header_wipe(&k->hdr);
+            return st; /* the next start tries again */
+        }
+        report(k, EV_ENROL, SEV_MEDIUM, k->hdr.owner,
+               "owner record of an undone enrolment cleared");
+        k->hdr.owner = 0;
     }
     if (k->hdr.owner == 0u && enrolled > 0u) {
         /* Only a first enrolment cut off between its two writes leaves one
@@ -170,8 +259,25 @@ void keyd_shutdown(keyd_t *k)
 {
     if (k == NULL)
         return;
-    session_end(k);
+    vault_closed(k);
     ks_header_wipe(&k->hdr);
+}
+
+static gb_status_t wrap_with(const keyd_t *k, gb_driver_id_t d, uint32_t kind, const char *pin,
+                             const char *fob, const uint8_t secret[GB_SHARE_LEN],
+                             const gb_key_t *vkey, uint8_t *out, uint32_t *out_len)
+{
+    gb_key_t kek;
+    size_t n = 0;
+    gb_status_t st =
+        gbc_derive_kek(pin, fob, secret, k->hdr.device_secret, d, kind, &k->env.scrypt, &kek);
+    if (st == GB_OK) {
+        const gbc_wrap_ctx_t ctx = {d, kind, k->hdr.epoch};
+        st = gbc_wrap(&kek, &ctx, vkey, out, GBC_WRAPPED_MAX, &n);
+    }
+    gb_key_wipe(&kek);
+    *out_len = st == GB_OK ? (uint32_t)n : 0u;
+    return st;
 }
 
 /* Check one credential set against one wrapper. Counts failures, persists
@@ -193,10 +299,14 @@ static gb_status_t authenticate(keyd_t *k, gb_driver_id_t d, uint32_t kind, cons
     gb_status_t st = ks_load_driver(&k->env.ks, d, &r);
     if (st != GB_OK || !r.enrolled) {
         ks_driver_wipe(&r);
-        return st == GB_ECRYPTO ? GB_ECRYPTO : GB_ENOENT;
+        /* no such driver only when the slot is empty; a damaged slot or a
+         * failing disk is said as it is */
+        return st == GB_OK || st == GB_ENOENT ? GB_ENOENT : st;
     }
-    const uint8_t *blob = kind == GB_WRAP_PHONE ? r.phone : r.recovery;
-    const uint32_t blob_len = kind == GB_WRAP_PHONE ? r.phone_len : r.recovery_len;
+    const bool phone = kind == GB_WRAP_PHONE;
+    const uint8_t *blob = phone ? r.phone : r.recovery;
+    const uint32_t blob_len = phone ? r.phone_len : r.recovery_len;
+    const gbc_scrypt_params_t made_with = phone ? r.phone_kdf : r.recovery_kdf;
     if (blob_len == 0u) {
         ks_driver_wipe(&r);
         return GB_ECRYPTO;
@@ -212,22 +322,42 @@ static gb_status_t authenticate(keyd_t *k, gb_driver_id_t d, uint32_t kind, cons
         return st;
     }
 
+    /* The cost the wrapper was made with, not today's: a raised cost must
+     * not turn a right PIN into a counted failure. */
     gb_key_t kek;
-    st = gbc_derive_kek(pin, fob, secret, k->hdr.device_secret, d, kind, &k->env.scrypt, &kek);
+    st = gbc_derive_kek(pin, fob, secret, k->hdr.device_secret, d, kind, &made_with, &kek);
     if (st == GB_OK) {
         const gbc_wrap_ctx_t ctx = {d, kind, k->hdr.epoch};
         st = gbc_unwrap(&kek, &ctx, blob, blob_len, vkey);
     }
     gb_key_wipe(&kek);
 
-    if (st == GB_OK || st == GB_EINVAL) {
-        /* Right credentials, or malformed ones that were never a guess:
-         * put the counter back (to 0 on success). */
+    if (st == GB_OK && memcmp(&made_with, &k->env.scrypt, sizeof made_with) != 0) {
+        /* Made with another cost: wrap again at today's, stored with the
+         * counter below. If that fails the old wrapper stays and still works. */
+        uint8_t again[GBC_WRAPPED_MAX];
+        uint32_t again_len = 0;
+        if (wrap_with(k, d, kind, pin, fob, secret, vkey, again, &again_len) == GB_OK) {
+            memcpy(phone ? r.phone : r.recovery, again, sizeof again);
+            if (phone) {
+                r.phone_len = again_len;
+                r.phone_kdf = k->env.scrypt;
+            } else {
+                r.recovery_len = again_len;
+                r.recovery_kdf = k->env.scrypt;
+            }
+        }
+        OPENSSL_cleanse(again, sizeof again);
+    }
+    if (st == GB_OK || st == GB_EINVAL || st == GB_EBUSY) {
+        /* Right credentials, malformed ones that were never a guess, or a
+         * test that could not run (memory, library): put the counter back
+         * (to 0 on success). */
         r.fail_count = st == GB_OK ? 0u : before;
         const gb_status_t ws = ks_store_driver(&k->env.ks, d, &r);
         ks_driver_wipe(&r);
-        if (st == GB_EINVAL)
-            return GB_EINVAL; /* the stored count stays higher if ws failed: safe side */
+        if (st != GB_OK)
+            return st; /* the stored count stays higher if ws failed: safe side */
         if (ws != GB_OK) {
             gb_key_wipe(vkey); /* cannot reset the counter: fail closed */
             return ws;
@@ -257,9 +387,23 @@ static gb_status_t lock_active(keyd_t *k)
     if (k->active == 0u)
         return GB_OK;
     const gb_status_t st = k->env.vault.lock(k->env.vault.ctx, k->active);
-    if (st == GB_OK) {
-        k->active = 0;
-        session_end(k);
+    if (st == GB_OK)
+        vault_closed(k);
+    return st;
+}
+
+/* Present the open vault's key to vaultd again, without GB_F_REAUTH. A
+ * vaultd that went into LOCKDOWN since the login answers GB_ELOCKED (and a
+ * vault that is gone, GB_ENOENT): the session is over, whatever keyd
+ * thought. Used before anything that relies on the login still standing. */
+static gb_status_t confirm_session(keyd_t *k)
+{
+    if (k->active == 0u || k->active_key.len == 0u)
+        return GB_EPERM;
+    const gb_status_t st = k->env.vault.unlock(k->env.vault.ctx, k->active, &k->active_key, 0u);
+    if (st == GB_ELOCKED || st == GB_ENOENT || st == GB_ECRYPTO) {
+        report(k, EV_LOCKDOWN, SEV_MEDIUM, k->active, "session ended: vault no longer open");
+        vault_closed(k);
     }
     return st;
 }
@@ -288,14 +432,17 @@ static gb_status_t do_login(keyd_t *k, const gb_login_req_t *q, gb_login_rep_t *
     st = k->env.vault.unlock(k->env.vault.ctx, q->driver, &vkey, GB_F_REAUTH);
     if (st != GB_OK) {
         gb_key_wipe(&vkey);
+        if (k->active == q->driver && st != GB_EBUSY)
+            vault_closed(k); /* vaultd closed it (LOCKDOWN or a wrong key) */
         return st;
     }
     k->active = q->driver;
+    gb_key_wipe(&k->active_key);
+    k->active_key = vkey;
     if (q->wrapper == GB_WRAP_RECOVERY) { /* allows KEYD_REPLACE_PHONE */
         k->session.via_recovery = true;
         memcpy(k->session.pin, q->pin, sizeof k->session.pin);
         memcpy(k->session.fob, q->fob_id, sizeof k->session.fob);
-        k->session.vkey = vkey;
     }
     gb_key_wipe(&vkey);
     if (old != 0u && old != q->driver)
@@ -307,28 +454,16 @@ static gb_status_t do_login(keyd_t *k, const gb_login_req_t *q, gb_login_rep_t *
     return GB_OK;
 }
 
-static gb_status_t wrap_with(const keyd_t *k, gb_driver_id_t d, uint32_t kind, const char *pin,
-                             const char *fob, const uint8_t secret[GB_SHARE_LEN],
-                             const gb_key_t *vkey, uint8_t *out, uint32_t *out_len)
-{
-    gb_key_t kek;
-    size_t n = 0;
-    gb_status_t st =
-        gbc_derive_kek(pin, fob, secret, k->hdr.device_secret, d, kind, &k->env.scrypt, &kek);
-    if (st == GB_OK) {
-        const gbc_wrap_ctx_t ctx = {d, kind, k->hdr.epoch};
-        st = gbc_wrap(&kek, &ctx, vkey, out, GBC_WRAPPED_MAX, &n);
-    }
-    gb_key_wipe(&kek);
-    *out_len = st == GB_OK ? (uint32_t)n : 0u;
-    return st;
-}
-
 static gb_status_t do_enrol(keyd_t *k, const gb_enrol_req_t *q, gb_enrol_rep_t *r)
 {
     const bool first = k->hdr.owner == 0u;
-    if (!first && k->active != k->hdr.owner)
-        return GB_EPERM; /* later drivers need the owner logged in */
+    if (!first) {
+        if (k->active != k->hdr.owner)
+            return GB_EPERM;                       /* later drivers need the owner logged in */
+        const gb_status_t cs = confirm_session(k); /* and still logged in */
+        if (cs != GB_OK)
+            return cs;
+    }
 
     gb_driver_id_t d = 0;
     for (gb_driver_id_t i = 1; i <= GB_MAX_DRIVERS && d == 0u; i++) {
@@ -354,6 +489,8 @@ static gb_status_t do_enrol(keyd_t *k, const gb_enrol_req_t *q, gb_enrol_rep_t *
     if (st == GB_OK)
         st = wrap_with(k, d, GB_WRAP_RECOVERY, q->pin, q->fob_id, rec, &vkey, s.recovery,
                        &s.recovery_len);
+    s.phone_kdf = k->env.scrypt;
+    s.recovery_kdf = k->env.scrypt;
     if (st == GB_OK)
         st = gbc_recovery_encode(rec, r->recovery_code);
     if (st == GB_OK)
@@ -377,14 +514,18 @@ static gb_status_t do_enrol(keyd_t *k, const gb_enrol_req_t *q, gb_enrol_rep_t *
         st = ks_store_driver(&k->env.ks, d, &s);
     }
     if (st == GB_OK && first) {
-        k->hdr.owner = d;
-        st = store_header(k);
+        /* If this store fails, commit_header has stored the old header
+         * (no owner) again, and the enrolment is undone below. If even
+         * that failed, the disk may name an owner whose slot is erased
+         * below: keyd_init clears such an owner. */
+        ks_header_t next = k->hdr;
+        next.owner = d;
+        st = commit_header(k, &next, false);
+        ks_header_wipe(&next);
     }
     if (st != GB_OK && created) {
         /* Undo all of it: the caller never gets the recovery code, so a
          * half-made driver could only ever be a locked-out orphan. */
-        if (first)
-            k->hdr.owner = 0;
         gb_erase_rep_t er;
         const gb_status_t es = ks_erase_slot(&k->env.ks, d);
         (void)k->env.vault.destroy(k->env.vault.ctx, d, &er);
@@ -407,16 +548,22 @@ static gb_status_t do_enrol(keyd_t *k, const gb_enrol_req_t *q, gb_enrol_rep_t *
 static gb_status_t do_replace_phone(keyd_t *k, const gb_share_req_t *q)
 {
     if (!k->session.via_recovery || k->active == 0u)
-        return GB_EPERM; /* only right after a recovery-code login */
+        return GB_EPERM;                 /* only right after a recovery-code login */
+    gb_status_t st = confirm_session(k); /* and that login still stands */
+    if (st != GB_OK)
+        return st;
     const gb_driver_id_t d = k->active;
-    ks_driver_t s;
-    gb_status_t st = ks_load_driver(&k->env.ks, d, &s);
+    ks_driver_t s, old;
+    st = ks_load_driver(&k->env.ks, d, &s);
+    old = s;
     if (st == GB_OK)
         st = wrap_with(k, d, GB_WRAP_PHONE, k->session.pin, k->session.fob, q->new_phone_share,
-                       &k->session.vkey, s.phone, &s.phone_len);
+                       &k->active_key, s.phone, &s.phone_len);
+    s.phone_kdf = k->env.scrypt;
     if (st == GB_OK)
-        st = ks_store_driver(&k->env.ks, d, &s); /* overwrites the old phone wrapper */
+        st = commit_driver(k, d, &old, &s); /* overwrites the old phone wrapper */
     ks_driver_wipe(&s);
+    ks_driver_wipe(&old);
     session_end(k); /* one replacement per recovery login */
     if (st == GB_OK)
         report(k, EV_WRAPPER_REPLACED, SEV_MEDIUM, d, "phone wrapper replaced");
@@ -447,6 +594,8 @@ static gb_status_t do_remove(keyd_t *k, const gb_owner_req_t *q, gb_erase_rep_t 
     const gb_status_t ls = ks_load_driver(&k->env.ks, q->target, &s);
     const bool enrolled = ls == GB_OK && s.enrolled;
     ks_driver_wipe(&s);
+    if (ls != GB_OK && ls != GB_ENOENT && ls != GB_ECRYPTO)
+        return ls; /* the slot could not be read: say so, never "removed" */
     if (k->active == q->target) {
         st = lock_active(k);
         if (st != GB_OK)
@@ -454,17 +603,29 @@ static gb_status_t do_remove(keyd_t *k, const gb_owner_req_t *q, gb_erase_rep_t 
     }
     /* Erase the wrappers first: once they are gone the vault key is gone,
      * so a vault left behind by a failed destroy is unreadable. A corrupt
-     * slot is erased the same way. */
-    if (enrolled || ls == GB_ECRYPTO) {
+     * slot is erased the same way, and so is the empty version an erase cut
+     * short leaves (its other copy may still hold the wrappers); erasing is
+     * safe to repeat. Only a slot that is all zero is skipped. */
+    if (ls != GB_ENOENT) {
         st = ks_erase_slot(&k->env.ks, q->target);
         if (st != GB_OK)
             return st;
         k->lockout_until[q->target] = 0;
-        report(k, EV_DRIVER_REMOVED, SEV_MEDIUM, q->target, "wrappers erased by owner");
+        if (enrolled || ls == GB_ECRYPTO)
+            report(k, EV_DRIVER_REMOVED, SEV_MEDIUM, q->target, "wrappers erased by owner");
     }
     /* Also the retry path after a failed destroy: the slot is empty by then
-     * and vaultd answers GB_ENOENT if there is nothing left to destroy. */
-    return k->env.vault.destroy(k->env.vault.ctx, q->target, r);
+     * and vaultd answers GB_ENOENT if there is nothing left to destroy. The
+     * wrappers are gone and so is the vault, so the removal stands: GB_OK
+     * with no new certificate (the first try's is in the audit log). A
+     * driver that never existed is just as removed. */
+    st = k->env.vault.destroy(k->env.vault.ctx, q->target, r);
+    if (st == GB_ENOENT) {
+        r->count = 0;
+        r->first_seq = 0;
+        st = GB_OK;
+    }
+    return st;
 }
 
 static gb_status_t do_handover(keyd_t *k, const gb_owner_req_t *q, gb_erase_rep_t *r)
@@ -472,12 +633,16 @@ static gb_status_t do_handover(keyd_t *k, const gb_owner_req_t *q, gb_erase_rep_
     gb_status_t st = check_owner(k, q); /* step 1 */
     if (st != GB_OK)
         return st;
-    k->hdr.state = KS_HANDOVER_STARTED; /* step 2: from here a restart resumes */
-    st = store_header(k);
-    if (st != GB_OK) {
-        k->hdr.state = KS_NORMAL;
+    /* step 2: from here a restart resumes. A failed store is rolled back;
+     * if the rollback fails too, the handover may have begun on disk, so
+     * memory takes it as begun: never NORMAL while the disk may say
+     * otherwise. Everything is then refused until a retry finishes it. */
+    ks_header_t next = k->hdr;
+    next.state = KS_HANDOVER_STARTED;
+    st = commit_header(k, &next, true);
+    ks_header_wipe(&next);
+    if (st != GB_OK)
         return st;
-    }
     return finish_handover(k, r); /* steps 3 and 4 */
 }
 
@@ -517,13 +682,22 @@ gb_status_t keyd_handle(keyd_t *k, uint8_t sub, gb_msg_t *req, gb_msg_t *rep)
     const gb_hdr_t hdr = rep->u.h;
 
     gb_status_t st;
-    if (k->broken)
+    const bool lock_only = sub == GB_SUB_KEYD_LOGOUT || sub == GB_SUB_KEYD_IGNITION_OFF;
+    if (lock_only && (k->broken || k->erase_pending || k->hdr.state != KS_NORMAL)) {
+        /* Locking is always allowed: whatever else keyd refuses, it never
+         * refuses to close a vault. */
+        st = lock_all(k);
+        if (st == GB_OK)
+            vault_closed(k);
+    } else if (k->broken)
         st = GB_ECRYPTO;
     else if (k->hdr.state == KS_HANDOVER_STARTED && sub == GB_SUB_KEYD_HANDOVER)
         /* The owner already authorised it and the owner slot may be gone:
          * a retry only finishes the erase. */
         st = finish_handover(k, &rep->u.erase_rep);
-    else if (k->erase_pending || k->hdr.state != KS_NORMAL)
+    else if (k->erase_pending || k->hdr.state != KS_NORMAL ||
+             /* a vault may still be open from before this start */
+             (k->lock_owed && lock_all(k) != GB_OK && sub != GB_SUB_KEYD_LIST))
         st = GB_EBUSY; /* mid-handover or erase pending: refuse everything */
     else {
         switch (sub) {

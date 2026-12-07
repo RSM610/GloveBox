@@ -59,7 +59,16 @@ typedef struct {
     ks_header_t hdr;
     bool broken;        /* keystore header corrupt: refuse everything */
     bool erase_pending; /* handover done, waiting for the boot-time erase */
+    /* A start does not know which vault vaultd has open (keyd may have
+     * restarted mid-session), so every vault is locked first. Until that
+     * has worked, every command but KEYD_LIST is refused with GB_EBUSY. */
+    bool lock_owed;
     gb_driver_id_t active;
+    /* The open vault's key, kept while it is open: ENROL and REPLACE_PHONE
+     * present it to vaultd again first, so a LOCKDOWN keyd did not see
+     * (vaultd answers GB_ELOCKED) ends the session instead of being
+     * ignored. Wiped whenever the vault is locked. */
+    gb_key_t active_key;
     uint64_t lockout_until[GB_MAX_DRIVERS + 1u];
     /* Kept only after a recovery-code login, for KEYD_REPLACE_PHONE; wiped at
      * logout, ignition-off, replacement or any other login. */
@@ -67,12 +76,12 @@ typedef struct {
         bool via_recovery;
         char pin[GB_PIN_MAX];
         char fob[GB_FOB_MAX];
-        gb_key_t vkey;
     } session;
 } keyd_t;
 
-/* Load or create the keystore header, resume an interrupted handover, and
- * restore lockouts (a restart never shortens one). */
+/* Load or create the keystore header, resume an interrupted handover,
+ * restore lockouts (a restart never shortens one) and lock every enrolled
+ * vault (lock_owed until vaultd has confirmed it). */
 gb_status_t keyd_init(keyd_t *k, const keyd_env_t *env);
 
 /* Step 6 for every keyd command. req is a validated request for `sub`; rep

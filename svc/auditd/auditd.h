@@ -58,7 +58,13 @@ typedef struct {
  * instance (one mutex around init, handle, tick and shutdown). */
 typedef struct {
     auditd_env_t env;
-    bool broken; /* log unusable: refuse appends */
+    bool broken;           /* log unusable: refuse appends */
+    gb_status_t broken_st; /* why: every refusal says it (GB_EBUSY or GB_EFULL for I/O) */
+    /* The last fsync worked but the anchor did not move with it. Records
+     * past the anchor could be cut off unseen, so nothing that must be
+     * durable (a certificate, HIGH or CRITICAL) is taken until it moves;
+     * the tick retries it. */
+    bool anchor_owed;
     bool key_ok; /* the key signs this log: KEY_INFO may give it out */
     int fd;
     gb_key_t key;
@@ -69,14 +75,25 @@ typedef struct {
     bool dirty; /* written since the last fsync */
     uint64_t synced_ns;
     auditd_rate_t rate[AUDITD_CLIENTS];
+    /* AUDIT_SELF drops of rate slots that had to be reused while the log
+     * could not take their count, by source: logged at the next tick. */
+    uint64_t orphan_drops[GB_SRC_LAST + 1u];
 } auditd_t;
 
-/* Start: load or create the key; create the log with its GENESIS record, or
- * verify the whole existing log against the key and the anchor and continue
- * its chain. A record cut short by a crash after the anchor is removed; a log
- * that ends at or before the anchor, or any other fault, leaves auditd
- * refusing appends (GB_ECRYPTO) and the log untouched. Every successful start
- * writes an EV_AUDIT_START record. */
+/* Start. The directory of each of the three paths must be auditd's own,
+ * with no group or other access (GB_EPERM otherwise).
+ *  - No key: a first start. Only a log with nothing past GENESIS may be
+ *    there (a first start cut short); a new key is made and the log, its
+ *    GENESIS and its anchor are written before the key file, so a key file
+ *    on disk always has an anchor beside it.
+ *  - A key: the anchor must be there (a key without one means the anchor was
+ *    removed: GB_ECRYPTO), and the whole log is verified against the key and
+ *    the anchor and its chain continued. Anything after the anchor that does
+ *    not verify (a record cut short, or garbage) is removed, and its size
+ *    goes in the EV_AUDIT_START record; a log that ends at or before the
+ *    anchor, or any fault at or before it, leaves auditd refusing appends
+ *    (GB_ECRYPTO) and the log untouched.
+ * Every successful start writes an EV_AUDIT_START record. */
 gb_status_t auditd_init(auditd_t *a, const auditd_env_t *env);
 
 /* client identifies the connection for the AUDIT_SELF rate limit. The

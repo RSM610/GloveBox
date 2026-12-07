@@ -30,6 +30,8 @@ static gb_status_t from_errno(int e)
     switch (e) {
     case ENOENT:
         return GB_ENOENT;
+    case ELOOP: /* O_NOFOLLOW met a symlink: not ours, and no retry makes it so */
+        return GB_ECRYPTO;
     case ENOSPC:
 #ifdef EDQUOT
     case EDQUOT:
@@ -124,7 +126,11 @@ static gb_status_t write_atomic(const char *dir, const char *leaf, const uint8_t
     if (n < 0 || (size_t)n >= sizeof dst)
         return GB_EINVAL;
 
-    const int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+    /* a fresh file every time: a leftover at the temporary name (a hard
+     * link to another file, say) is removed, never written through */
+    if (unlink(tmp) != 0 && errno != ENOENT)
+        return from_errno(errno);
+    const int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0)
         return from_errno(errno);
     gb_status_t st = write_all(fd, data, len);
@@ -191,7 +197,11 @@ static gb_status_t real_dir(const char *path)
 }
 
 /* Unlink every regular file in dir; then remove dir too when asked. A
- * subdirectory, symlink or any other entry type is not ours: refuse. */
+ * subdirectory, symlink or any other entry type is not ours: refuse.
+ * Whether readdir() still returns every entry while entries are being
+ * unlinked is unspecified (POSIX), so the directory is read again from the
+ * start until a pass finds nothing left (nit N3); each pass removes at least
+ * one file or stops, so the passes end. */
 static gb_status_t remove_files(const char *dir, bool and_dir)
 {
     gb_status_t st = real_dir(dir);
@@ -200,27 +210,36 @@ static gb_status_t remove_files(const char *dir, bool and_dir)
     DIR *dp = opendir(dir);
     if (dp == NULL)
         return from_errno(errno);
-    const struct dirent *e;
-    errno = 0;
-    while (st == GB_OK && (e = readdir(dp)) != NULL) {
-        if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
-            continue;
-        char p[VS_PATH_MAX];
-        const int n = snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
-        if (n < 0 || (size_t)n >= sizeof p) {
-            st = GB_EINVAL;
-            break;
-        }
-        struct stat sb;
-        const bool seen = lstat(p, &sb) == 0;
-        if (seen && !S_ISREG(sb.st_mode))
-            st = GB_EBUSY; /* not ours: leave it */
-        else if (!seen || unlink(p) != 0)
-            st = from_errno(errno);
+    for (bool removed = true; st == GB_OK && removed;) {
+        removed = false;
+        rewinddir(dp);
+        const struct dirent *e;
         errno = 0;
+        while (st == GB_OK && (e = readdir(dp)) != NULL) {
+            if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0)
+                continue;
+            char p[VS_PATH_MAX];
+            const int n = snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
+            if (n < 0 || (size_t)n >= sizeof p) {
+                st = GB_EINVAL;
+                break;
+            }
+            struct stat sb;
+            const bool seen = lstat(p, &sb) == 0;
+            if (!seen && errno == ENOENT) {
+                /* already gone: a stale entry from before an unlink */
+            } else if (seen && !S_ISREG(sb.st_mode)) {
+                st = GB_EBUSY; /* not ours: leave it */
+            } else if (!seen || unlink(p) != 0) {
+                st = from_errno(errno);
+            } else {
+                removed = true;
+            }
+            errno = 0;
+        }
+        if (st == GB_OK && errno != 0)
+            st = from_errno(errno);
     }
-    if (st == GB_OK && errno != 0)
-        st = from_errno(errno);
     (void)closedir(dp);
     if (st == GB_OK && and_dir && rmdir(dir) != 0)
         st = from_errno(errno);

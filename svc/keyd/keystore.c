@@ -15,9 +15,13 @@
 
 static const uint8_t MAGIC_HDR[4] = {'G', 'B', 'K', 'H'};
 static const uint8_t MAGIC_DRV[4] = {'G', 'B', 'K', 'D'};
-#define KS_VERSION 2u /* 2: two copies per slot, with a generation number */
-#define KS_SUM_AT  (KS_SLOT_SIZE - GBC_SHA256_LEN)
-#define KS_GEN_AT  (KS_SUM_AT - 8u)
+#define KS_VERSION                                                                                 \
+    3u /* 2: two copies per slot, with a generation number; 3: scrypt cost per wrapper */
+#define KS_SUM_AT (KS_SLOT_SIZE - GBC_SHA256_LEN)
+#define KS_GEN_AT (KS_SUM_AT - 8u)
+/* magic, version, slot; four counts; two wrappers and a length; two scrypt costs */
+_Static_assert(12u + 16u + 2u * GBC_WRAPPED_MAX + 4u + 24u <= KS_GEN_AT,
+               "a driver slot fits its 512 bytes");
 
 /* ---- POSIX backend ---- */
 
@@ -48,8 +52,12 @@ gb_status_t ks_file_open(ks_file_t *f, const char *path, bool create)
     do
         fd = open(path, flags, S_IRUSR | S_IWUSR); /* 0600 */
     while (fd < 0 && errno == EINTR);
-    if (fd < 0)
-        return errno == ENOENT ? GB_ENOENT : GB_EPERM;
+    if (fd < 0) {
+        if (errno == ENOENT)
+            return GB_ENOENT;
+        return errno == EACCES || errno == EPERM || errno == ELOOP || errno == EISDIR ? GB_EPERM
+                                                                                      : GB_EBUSY;
+    }
     if (!keystore_node_ok(fd)) {
         (void)close(fd);
         return GB_EPERM;
@@ -78,7 +86,7 @@ static gb_status_t file_read(void *ctx, uint32_t slot, uint8_t out[KS_SLOT_SIZE]
         if (n < 0 && errno == EINTR)
             continue;
         if (n < 0)
-            return GB_EINVAL;
+            return GB_EBUSY; /* an I/O error, not a bad request */
         if (n == 0)
             break; /* past the end of a new file: a never-written slot */
         got += (size_t)n;
@@ -98,11 +106,13 @@ static gb_status_t file_write(void *ctx, uint32_t slot, const uint8_t in[KS_SLOT
         const ssize_t n = pwrite(f->fd, in + put, KS_SLOT_SIZE - put, at + (off_t)put);
         if (n < 0 && errno == EINTR)
             continue;
-        if (n <= 0)
-            return GB_EFULL;
+        if (n < 0)
+            return errno == ENOSPC ? GB_EFULL : GB_EBUSY;
+        if (n == 0)
+            return GB_EFULL; /* past the end of the partition */
         put += (size_t)n;
     }
-    return fsync(f->fd) == 0 ? GB_OK : GB_EFULL; /* durable before we answer */
+    return fsync(f->fd) == 0 ? GB_OK : GB_EBUSY; /* durable before we answer */
 }
 
 ks_backend_t ks_file_backend(ks_file_t *f)
@@ -299,12 +309,37 @@ static bool wrapped_len_ok(uint32_t len, uint32_t vkey_len)
     return len == 0u || len == GBC_NONCE_LEN + vkey_len + GBC_TAG_LEN;
 }
 
+/* A wrapper's scrypt cost: all zero with no wrapper, else in scrypt's
+ * range (gbc_derive_kek still applies its own floor and memory cap). */
+static bool kdf_ok(const gbc_scrypt_params_t *q, uint32_t len)
+{
+    if (len == 0u)
+        return q->n == 0u && q->r == 0u && q->p == 0u;
+    return q->n >= 2u && q->n <= (1ull << 24) && (q->n & (q->n - 1u)) == 0u && q->r >= 1u &&
+           q->r <= 64u && q->p >= 1u && q->p <= 16u;
+}
+
 /* The same rules on store and on load. */
 static bool driver_fields_ok(const ks_driver_t *r)
 {
     return r->enrolled <= 1u && (r->vkey_len == 32u || r->vkey_len == GB_MAX_VKEY) &&
            wrapped_len_ok(r->phone_len, r->vkey_len) &&
-           wrapped_len_ok(r->recovery_len, r->vkey_len);
+           wrapped_len_ok(r->recovery_len, r->vkey_len) && kdf_ok(&r->phone_kdf, r->phone_len) &&
+           kdf_ok(&r->recovery_kdf, r->recovery_len);
+}
+
+static void put_kdf(uint8_t *p, const gbc_scrypt_params_t *q)
+{
+    put32(p, (uint32_t)q->n);
+    put32(p + 4, (uint32_t)q->r);
+    put32(p + 8, (uint32_t)q->p);
+}
+
+static void get_kdf(const uint8_t *p, gbc_scrypt_params_t *q)
+{
+    q->n = get32(p);
+    q->r = get32(p + 4);
+    q->p = get32(p + 8);
 }
 
 gb_status_t ks_store_driver(const ks_backend_t *b, gb_driver_id_t d, const ks_driver_t *r)
@@ -329,6 +364,9 @@ gb_status_t ks_store_driver(const ks_backend_t *b, gb_driver_id_t d, const ks_dr
     put32(buf + p, r->recovery_len);
     p += 4;
     memcpy(buf + p, r->recovery, GBC_WRAPPED_MAX);
+    p += GBC_WRAPPED_MAX;
+    put_kdf(buf + p, &r->phone_kdf);
+    put_kdf(buf + p + 12, &r->recovery_kdf);
     return seal_and_write(b, d, MAGIC_DRV, buf);
 }
 
@@ -353,6 +391,9 @@ gb_status_t ks_load_driver(const ks_backend_t *b, gb_driver_id_t d, ks_driver_t 
         r->recovery_len = get32(buf + p);
         p += 4;
         memcpy(r->recovery, buf + p, GBC_WRAPPED_MAX);
+        p += GBC_WRAPPED_MAX;
+        get_kdf(buf + p, &r->phone_kdf);
+        get_kdf(buf + p + 12, &r->recovery_kdf);
         if (!driver_fields_ok(r)) {
             ks_driver_wipe(r);
             st = GB_ECRYPTO;
@@ -364,11 +405,22 @@ gb_status_t ks_load_driver(const ks_backend_t *b, gb_driver_id_t d, ks_driver_t 
 
 gb_status_t ks_erase_slot(const ks_backend_t *b, uint32_t slot)
 {
-    if (b == NULL || b->write == NULL || slot >= KS_SLOTS)
+    if (b == NULL || b->read == NULL || b->write == NULL || slot >= KS_SLOTS)
         return GB_EINVAL;
+    gb_status_t st = GB_OK;
+    if (slot != 0u) {
+        /* An empty version, newer than whatever either copy holds, goes to
+         * both copies first: zeroing one copy and losing power would
+         * otherwise leave the other copy's wrappers as the newest valid. */
+        ks_driver_t empty;
+        memset(&empty, 0, sizeof empty);
+        empty.vkey_len = 32u;
+        st = ks_store_driver(b, slot, &empty);
+    }
     uint8_t zero[KS_SLOT_SIZE];
     memset(zero, 0, sizeof zero);
-    const gb_status_t st = b->write(b->ctx, slot, zero);
+    if (st == GB_OK)
+        st = b->write(b->ctx, slot, zero);
     return st == GB_OK ? b->write(b->ctx, KS_SLOTS + slot, zero) : st;
 }
 

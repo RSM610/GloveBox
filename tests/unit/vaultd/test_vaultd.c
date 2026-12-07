@@ -16,6 +16,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "../ossl_fail.h"
 #include "tree.h"
 #include "unity.h"
 #include "vault_store.h"
@@ -614,6 +615,56 @@ static void test_destroy_all_partial_failure(void)
     TEST_ASSERT_EQUAL_UINT32(0, rep.u.erase_rep.count);
 }
 
+/* review R1: DESTROY_ALL closes the open vault before it erases anything,
+ * so a run that stops part way leaves no vault open. */
+/* UT-M5-03 */
+static void test_destroy_all_locks_first(void)
+{
+    const gb_driver_id_t ids[] = {2, 5, 9};
+    for (size_t i = 0; i < 3; i++)
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, create(ids[i]));
+    open_vault(9);
+    TEST_ASSERT_EQUAL_UINT32(9, vd.active);
+    sign_fail_call = 1; /* stops at vault 2, before 9 is reached */
+    (void)gbp_init(&req, GB_MT_EMPTY_REQ);
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY,
+                             vaultd_handle(&vd, GB_SUB_VAULT_DESTROY_ALL, NULL, &req, &rep));
+    TEST_ASSERT_EQUAL_UINT32(0, vd.active);
+    TEST_ASSERT_EQUAL_size_t(0, vd.vkey.len);
+}
+
+/* review R8: an unlock that runs out of memory inside OpenSSL is GB_EBUSY,
+ * and the vault that is open stays open: it is not a wrong key. */
+/* UT-M5-03 */
+static void test_memory_failure_is_not_a_wrong_key(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(4));
+    open_vault(4);
+    ossl_fail_over = 0;
+    const gb_status_t st = unlock(4);
+    ossl_fail_over = SIZE_MAX;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, st);
+    TEST_ASSERT_EQUAL_UINT32(4, vd.active);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, unlock(4));
+}
+
+/* review nit: a start whose state-file write fails still starts, in
+ * LOCKDOWN, and the tick writes the file once it can */
+/* UT-M5-03 */
+static void test_start_state_write_owed(void)
+{
+    char tmp[96];
+    (void)snprintf(tmp, sizeof tmp, "%s/state.tmp", root);
+    TEST_ASSERT_EQUAL_INT(0, mkdir(tmp, 0700)); /* the state file cannot be written */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+    TEST_ASSERT_TRUE(vd.lockdown);
+    TEST_ASSERT_TRUE(vd.state_owed);
+    TEST_ASSERT_EQUAL_INT(0, rmdir(tmp));
+    vaultd_tick(&vd);
+    TEST_ASSERT_FALSE(vd.state_owed);
+    TEST_ASSERT_EQUAL_INT(1, state_flag());
+}
+
 /* DESTROY_ALL cut off by a restart: the run file keeps the totals, tick
  * leaves the owed certificates to keyd's retry, and the retry's reply
  * counts the whole run, whether the cut came before or after the first
@@ -1022,6 +1073,49 @@ static void test_lockdown_flag_fails_closed(void)
     TEST_ASSERT_EQUAL_INT(1, state_flag());
 }
 
+/* audit #10: a monitor that stays BLIND does not rewrite the state file on
+ * every heartbeat (flash wear); a LOCKDOWN write that failed is retried by
+ * the tick until it lands */
+/* UT-M5-03 */
+static void test_lockdown_written_once_and_retried(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(1));
+    open_vault(1);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, heartbeat(GB_MON_BLIND));
+    TEST_ASSERT_TRUE(vd.lockdown);
+    TEST_ASSERT_EQUAL_INT(1, state_flag());
+    char p[128];
+    (void)snprintf(p, sizeof p, "%s/state", root);
+    struct stat a, b;
+    TEST_ASSERT_EQUAL_INT(0, stat(p, &a));
+    for (int i = 0; i < 5; i++) {
+        clock_ms += 500u;
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, heartbeat(GB_MON_BLIND));
+        vaultd_tick(&vd);
+    }
+    TEST_ASSERT_EQUAL_INT(0, stat(p, &b));
+    TEST_ASSERT_EQUAL_UINT64((uint64_t)a.st_ino, (uint64_t)b.st_ino); /* never replaced */
+    /* out of LOCKDOWN again, then a LOCKDOWN whose write fails */
+    clock_ms += 500u;
+    open_vault(1);
+    TEST_ASSERT_FALSE(vd.lockdown);
+    TEST_ASSERT_EQUAL_INT(0, unlink(p));
+    char sub[160];
+    (void)snprintf(sub, sizeof sub, "%s/x", p);
+    TEST_ASSERT_EQUAL_INT(0, mkdir(p, 0700)); /* a directory where the file goes */
+    TEST_ASSERT_EQUAL_INT(0, mkdir(sub, 0700));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, heartbeat(GB_MON_GAP));
+    TEST_ASSERT_TRUE(vd.lockdown); /* memory is in LOCKDOWN at once */
+    TEST_ASSERT_TRUE(vd.state_owed);
+    vaultd_tick(&vd);
+    TEST_ASSERT_TRUE(vd.state_owed);
+    TEST_ASSERT_EQUAL_INT(0, rmdir(sub));
+    TEST_ASSERT_EQUAL_INT(0, rmdir(p));
+    vaultd_tick(&vd);
+    TEST_ASSERT_FALSE(vd.state_owed);
+    TEST_ASSERT_EQUAL_INT(1, state_flag());
+}
+
 /* Whatever the state file says, a start is LOCKDOWN and rewrites it */
 static void test_state_file_rewritten(void)
 {
@@ -1190,6 +1284,8 @@ static void test_init_checks(void)
 
 int main(void)
 {
+    if (ossl_fail_install() != 1)
+        return 1;
     UNITY_BEGIN();
     RUN_TEST(test_state_machine);
     RUN_TEST(test_lockdown_exit_rules);
@@ -1208,6 +1304,7 @@ int main(void)
     RUN_TEST(test_missing_key_fails_closed);
     RUN_TEST(test_lockdown_flag_fails_closed);
     RUN_TEST(test_state_file_rewritten);
+    RUN_TEST(test_lockdown_written_once_and_retried);
     RUN_TEST(test_destroy_and_certificate);
     RUN_TEST(test_certificate_retry);
     RUN_TEST(test_destroy_all);
@@ -1224,5 +1321,8 @@ int main(void)
     RUN_TEST(test_class_limit);
     RUN_TEST(test_request_wiped);
     RUN_TEST(test_init_checks);
+    RUN_TEST(test_destroy_all_locks_first);
+    RUN_TEST(test_memory_failure_is_not_a_wrong_key);
+    RUN_TEST(test_start_state_write_owed);
     return UNITY_END();
 }

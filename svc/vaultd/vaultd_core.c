@@ -63,13 +63,22 @@ static void lock_active(vaultd_t *v)
 
 /* LOCKDOWN: every vault locked, the flag written to the state file. A failed
  * write still leaves LOCKDOWN on in memory. */
+/* The state file is written on the way into LOCKDOWN only, or again while
+ * an earlier write is still owed (audit #10: not on every BLIND or GAP
+ * heartbeat, which would rewrite it twice a second for as long as the
+ * monitor stays blind). A failed write is retried from vaultd_tick. Memory
+ * is in LOCKDOWN either way, and every start is LOCKDOWN anyway. */
 static gb_status_t enter_lockdown(vaultd_t *v, uint32_t ev, const char *why)
 {
     lock_active(v);
     const bool was = v->lockdown;
     v->lockdown = true;
     v->hb_since_lockdown = false; /* heartbeats from before do not count */
-    const gb_status_t st = vs_state_write(v->env.root, true);
+    gb_status_t st = GB_OK;
+    if (!was || v->state_owed) {
+        st = vs_state_write(v->env.root, true);
+        v->state_owed = st != GB_OK;
+    }
     if (!was)
         report(v, ev, SEV_HIGH, 0, why);
     return st;
@@ -94,6 +103,8 @@ void vaultd_tick(vaultd_t *v)
         return;
     if (!v->lockdown && !heartbeat_fresh(v))
         (void)enter_lockdown(v, EV_SELF_LOCK, "sentryd heartbeat missing");
+    if (v->lockdown && v->state_owed)
+        v->state_owed = vs_state_write(v->env.root, true) != GB_OK;
     /* Certificates owed by a destroy that no caller will retry (cut off by
      * a restart). A DESTROY_ALL run in progress, even one begun before a
      * restart, is left to keyd's retry, whose reply must count them. */
@@ -137,7 +148,9 @@ static gb_status_t key_opens_vault(const vaultd_t *v, gb_driver_id_t d, const gb
     if (st == GB_OK && (m != CHECK_PT || get32(pt) != d))
         st = GB_ECRYPTO;
     OPENSSL_cleanse(pt, sizeof pt);
-    return st == GB_OK ? GB_OK : GB_ECRYPTO;
+    /* a resource failure (GB_EBUSY) is not a wrong key: it must not close
+     * the open vault */
+    return st == GB_OK || st == GB_EBUSY ? st : GB_ECRYPTO;
 }
 
 /* ---- admin commands (keyd, sentryd) ---- */
@@ -191,6 +204,7 @@ static gb_status_t do_unlock(vaultd_t *v, const gb_vkey_req_t *q)
         st = vs_state_write(v->env.root, false);
         if (st == GB_OK) {
             v->lockdown = false;
+            v->state_owed = false;
             report(v, EV_LOCKDOWN, SEV_INFO, q->driver, "cleared by a fresh login");
         }
     }
@@ -298,6 +312,7 @@ static gb_status_t save_run(const vaultd_t *v)
  * finally succeeds reports every vault erased. */
 static gb_status_t do_destroy_all(vaultd_t *v, gb_erase_rep_t *r)
 {
+    lock_active(v); /* nothing stays open while the run goes on, or after it stops part way */
     gb_status_t st;
     if (!v->run_active) {
         st = save_run(v); /* before the first erase: tick keeps its hands off */
@@ -693,7 +708,10 @@ gb_status_t vaultd_init(vaultd_t *v, const vaultd_env_t *env)
         return st;
     }
     report(v, EV_SELF_LOCK, SEV_INFO, 0, "start: every vault locked until the next login");
-    return vs_state_write(env->root, true);
+    /* Every start is LOCKDOWN in memory whatever the file says, so a failed
+     * write does not stop the start: it is owed, and the tick retries it. */
+    v->state_owed = vs_state_write(env->root, true) != GB_OK;
+    return GB_OK;
 }
 
 void vaultd_shutdown(vaultd_t *v)

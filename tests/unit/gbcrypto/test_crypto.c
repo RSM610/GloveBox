@@ -1,7 +1,7 @@
 /*
  * test_crypto.c - libgbcrypto tests.
  * Tab 7: UT-M2-01 (known-answer vectors), UT-M2-02 (one flipped bit fails),
- * UT-M2-03 (keys are wiped).
+ * UT-M2-03 (keys are wiped), UT-M2-04 (a memory failure is never a bad key).
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -11,6 +11,7 @@
 
 #include <openssl/evp.h>
 
+#include "../ossl_fail.h"
 #include "gbcrypto.h"
 #include "unity.h"
 
@@ -524,8 +525,63 @@ static void test_guards(void)
     gb_key_wipe(&vk);
 }
 
+/* Inside OpenSSL, out of memory is GB_EBUSY: a caller must never take it for
+ * a wrong key or a forged tag (keyd would count a guess, vaultd would close
+ * the open vault, the keystore would call a good slot corrupt). Afterwards
+ * the same calls work again. */
+/* UT-M2-04 */
+static void test_resource_failure_is_busy(void)
+{
+    gb_key_t k, kek, vk, back, sk;
+    uint8_t sealed[64], blob[GBC_NONCE_LEN + 32u + GBC_TAG_LEN], pt[64], sum[GBC_SHA256_LEN];
+    uint8_t pub[GBC_ED25519_PUB], sig[GBC_ED25519_SIG];
+    static const uint8_t msg[16] = "sixteen byte msg";
+    const gbc_wrap_ctx_t ctx = {3u, GB_WRAP_PHONE, 1u};
+    size_t n = 0, bn = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbc_key_random(&k, 32));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbc_key_random(&kek, 32));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbc_key_random(&vk, 32));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbc_ed25519_keygen(&sk, pub));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK,
+                             gbc_seal(&k, NULL, 0, msg, sizeof msg, sealed, sizeof sealed, &n));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbc_wrap(&kek, &ctx, &vk, blob, sizeof blob, &bn));
+
+    ossl_fail_over = 0; /* every OpenSSL allocation fails */
+    size_t m = 1;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, gbc_seal(&k, NULL, 0, msg, sizeof msg, pt, sizeof pt, &m));
+    TEST_ASSERT_EQUAL_size_t(0, m);
+    memset(pt, 0xAA, sizeof pt);
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, gbc_open(&k, NULL, 0, sealed, n, pt, sizeof pt, &m));
+    TEST_ASSERT_EACH_EQUAL_UINT8(0, pt, sizeof msg);
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, gbc_unwrap(&kek, &ctx, blob, bn, &back));
+    TEST_ASSERT_EQUAL_size_t(0, back.len);
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, gbc_sha256(msg, sizeof msg, sum));
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, gbc_ed25519_sign(&sk, msg, sizeof msg, sig));
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, gbc_ed25519_public(&sk, pub));
+    /* only scrypt's large working memory fails */
+    ossl_fail_over = (size_t)64u * 1024u;
+    const gbc_scrypt_params_t p = {1u << 14, 8u, 1u}; /* 16 MiB */
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, gbc_scrypt(msg, sizeof msg, msg, sizeof msg, &p, &back, 32));
+    TEST_ASSERT_EQUAL_size_t(0, back.len);
+
+    ossl_fail_over = SIZE_MAX;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbc_open(&k, NULL, 0, sealed, n, pt, sizeof pt, &m));
+    TEST_ASSERT_EQUAL_MEMORY(msg, pt, sizeof msg);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbc_unwrap(&kek, &ctx, blob, bn, &back));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbc_scrypt(msg, sizeof msg, msg, sizeof msg, &p, &back, 32));
+    blob[GBC_NONCE_LEN] ^= 1u; /* and a real forgery is still GB_ECRYPTO */
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, gbc_unwrap(&kek, &ctx, blob, bn, &back));
+    gb_key_wipe(&k);
+    gb_key_wipe(&kek);
+    gb_key_wipe(&vk);
+    gb_key_wipe(&sk);
+    gb_key_wipe(&back);
+}
+
 int main(void)
 {
+    if (ossl_fail_install() != 1)
+        return 1;
     UNITY_BEGIN();
     RUN_TEST(test_kat_sha256);
     RUN_TEST(test_kat_scrypt_rfc7914);
@@ -546,5 +602,6 @@ int main(void)
     RUN_TEST(test_argument_checks);
     RUN_TEST(test_kat_wrap_format);
     RUN_TEST(test_guards);
+    RUN_TEST(test_resource_failure_is_busy);
     return UNITY_END();
 }

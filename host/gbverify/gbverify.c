@@ -359,8 +359,10 @@ gb_status_t gbv_begin(gbv_t *g, const gbv_opts_t *o)
     size_t n = 0;
     if (o->anchor != NULL) {
         gb_status_t st = read_small(o->anchor, buf, sizeof buf, &n);
-        if (st == GB_EINVAL) {
-            g->problem = GBV_BAD_ANCHOR; /* not a file auditd writes */
+        if (st == GB_EINVAL || st == GB_ENOENT) {
+            /* not a file auditd writes, or gone: an anchor that was removed
+             * is what a log cut back would need, so it is a fault */
+            g->problem = GBV_BAD_ANCHOR;
             return GB_OK;
         }
         if (st != GB_OK)
@@ -544,10 +546,12 @@ static gb_status_t save_state(const gbv_t *g, const char *path)
     return store_state(path, buf);
 }
 
+/* lstat: a symlink put in the log's place is a replacement, even one that
+ * points at the same file for now */
 static bool same_file(const char *path, dev_t dev, ino_t ino)
 {
     struct stat sb;
-    return stat(path, &sb) == 0 && sb.st_dev == dev && sb.st_ino == ino;
+    return lstat(path, &sb) == 0 && sb.st_dev == dev && sb.st_ino == ino;
 }
 
 int gbv_run(const gbv_opts_t *o, FILE *out, FILE *err, const volatile sig_atomic_t *stop)
@@ -581,8 +585,13 @@ int gbv_run(const gbv_opts_t *o, FILE *out, FILE *err, const volatile sig_atomic
                 st = gbv_step(&g, fd, true, each, out);
                 if (st != GB_OK || g.problem != GBV_NONE || (g.header_done && g.v.fault != GBA_OK))
                     break;
-                if (stop != NULL && *stop != 0)
+                if (stop != NULL && *stop != 0) {
+                    /* Stopped: the result is about the file as it stands
+                     * now, so a partial record at its end is TRUNCATED, not
+                     * left out of an OK (nit N5). */
+                    st = gbv_step(&g, fd, false, each, out);
                     break;
+                }
                 if (!same_file(o->log, g.dev, g.ino)) {
                     g.problem = GBV_REPLACED;
                     break;

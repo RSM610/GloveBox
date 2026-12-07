@@ -78,8 +78,9 @@ typedef struct {
  * instance (one mutex around init, handle, tick and shutdown). */
 typedef struct {
     vaultd_env_t env;
-    bool broken;   /* store unreadable: refuse everything */
-    bool lockdown; /* also in the state file */
+    bool broken;     /* store unreadable: refuse everything */
+    bool lockdown;   /* also in the state file */
+    bool state_owed; /* LOCKDOWN not yet written to the state file: tick retries */
     bool exists[GB_MAX_DRIVERS + 1u];
     bool cert_owed[GB_MAX_DRIVERS + 1u]; /* destroyed, certificate not yet signed;
                                             on disk as <ddd>.dead */

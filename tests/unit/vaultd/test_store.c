@@ -281,6 +281,15 @@ static void test_symlinks_refused(void)
     TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, vs_destroy(root, 10));
     TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, vs_create(root, 10, CHECK, sizeof CHECK));
     TEST_ASSERT_EQUAL_INT(0, access(victim, F_OK));
+    /* nit N2: a record file that is a symlink is not vaultd's: an error,
+     * never data, and not "busy, retry" */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, vs_create(root, 11, CHECK, sizeof CHECK));
+    char rec[200];
+    sub(rec, sizeof rec, "011/3/");
+    (void)strncat(rec, NAME, sizeof rec - strlen(rec) - 1u);
+    TEST_ASSERT_EQUAL_INT(0, symlink(victim, rec));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, vs_get(root, 11, 3, NAME, buf, sizeof buf, &n));
+    TEST_ASSERT_EQUAL_INT(0, unlink(rec));
 }
 
 /* vs_init makes <root>/sync, vaultd's own empty file, and refuses anything
@@ -346,6 +355,26 @@ static void test_fsync_anchor(void)
     TEST_ASSERT_EQUAL_INT(ENOENT, gb_fsync_dir(q, p));
 }
 
+/* review nit: a file left at a temporary name (here a hard link to a file
+ * outside the vault) is replaced, never written through */
+/* UT-M5-03 */
+static void test_tmp_never_written_through(void)
+{
+    char outside[96], tmp[96];
+    (void)snprintf(outside, sizeof outside, "%s.outside", root);
+    write_bytes(outside, 5);
+    sub(tmp, sizeof tmp, "state.tmp");
+    TEST_ASSERT_EQUAL_INT(0, link(outside, tmp));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, vs_state_write(root, true));
+    FILE *f = fopen(outside, "rb");
+    TEST_ASSERT_NOT_NULL(f);
+    char got[6] = {0};
+    TEST_ASSERT_EQUAL_size_t(5, fread(got, 1, 5, f));
+    (void)fclose(f);
+    TEST_ASSERT_EQUAL_STRING("xxxxx", got);
+    TEST_ASSERT_EQUAL_INT(0, unlink(outside));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -359,5 +388,6 @@ int main(void)
     RUN_TEST(test_symlinks_refused);
     RUN_TEST(test_sync_file);
     RUN_TEST(test_fsync_anchor);
+    RUN_TEST(test_tmp_never_written_through);
     return UNITY_END();
 }

@@ -98,7 +98,7 @@ $(UNITY_OBJ): third_party/unity/unity.c
 
 tests: $(TEST_BIN)
 
-$(BUILD)/tests/%: tests/unit/%.c $(LIB) $(UNITY_OBJ) $(wildcard tests/unit/*/*.h)
+$(BUILD)/tests/%: tests/unit/%.c $(LIB) $(UNITY_OBJ) $(wildcard tests/unit/*.h tests/unit/*/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Ithird_party/unity -Wno-missing-prototypes $< $(UNITY_OBJ) $(LIB) \
 	    $(LDFLAGS) $(LDLIBS) -o $@

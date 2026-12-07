@@ -61,6 +61,11 @@ typedef struct {
     uint8_t phone[GBC_WRAPPED_MAX];
     uint32_t recovery_len;
     uint8_t recovery[GBC_WRAPPED_MAX];
+    /* The scrypt cost each wrapper was made with, so a later rise in the
+     * cost never turns a right PIN into a failed guess. All zero when the
+     * wrapper is absent. */
+    gbc_scrypt_params_t phone_kdf;
+    gbc_scrypt_params_t recovery_kdf;
 } ks_driver_t;
 
 /* Backend: whole-slot reads and durable writes, by physical slot
@@ -88,14 +93,18 @@ ks_backend_t ks_file_backend(ks_file_t *f);
  * Load takes the newest valid copy: GB_ENOENT when no copy holds a valid
  * version and at least one is all zero (never written, erased, or a first
  * write cut off), GB_ECRYPTO when both copies are damaged. A failed store
- * may still have written the new version to one copy. */
+ * may still have written the new version to one copy, so a caller that must
+ * know reads the slot back. Read errors are GB_EBUSY, a full medium
+ * GB_EFULL, any other write or sync error GB_EBUSY. */
 gb_status_t ks_load_header(const ks_backend_t *b, ks_header_t *h);
 gb_status_t ks_store_header(const ks_backend_t *b, const ks_header_t *h);
 gb_status_t ks_load_driver(const ks_backend_t *b, gb_driver_id_t d, ks_driver_t *r);
 gb_status_t ks_store_driver(const ks_backend_t *b, gb_driver_id_t d, const ks_driver_t *r);
 
 /* Overwrite both copies of a slot with zeros (driver removal, handover
- * step 4). */
+ * step 4). A driver slot first gets an empty version newer than any wrapper
+ * it held, written to both copies, so power lost part way can never bring
+ * the removed driver back; then both copies are zeroed. */
 gb_status_t ks_erase_slot(const ks_backend_t *b, uint32_t slot);
 
 /* Wipe in-memory copies. */

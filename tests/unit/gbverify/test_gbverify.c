@@ -342,6 +342,7 @@ static void test_follow_file_shrinks(void)
 /* Follow mode through the tool: records are printed as they are verified;
  * a file put in place of the one being followed is a fault */
 static volatile sig_atomic_t stop_flag, run_over;
+static bool swap_symlink; /* false: a new file; true: a symlink to the same file */
 static void *replace_later(void *arg)
 {
     (void)arg;
@@ -350,10 +351,15 @@ static void *replace_later(void *arg)
         (void)nanosleep(&t, NULL);
     char other[128];
     (void)snprintf(other, sizeof other, "%s.new", copy_path);
-    FILE *f = fopen(other, "wb");
-    if (f != NULL) {
-        (void)fclose(f);
-        (void)rename(other, copy_path);
+    if (swap_symlink) {
+        if (rename(copy_path, other) == 0 && symlink(other, copy_path) != 0)
+            stop_flag = 1; /* could not swap: the run ends without the fault */
+    } else {
+        FILE *f = fopen(other, "wb");
+        if (f != NULL) {
+            (void)fclose(f);
+            (void)rename(other, copy_path);
+        }
     }
     /* if gbverify misses the swap, stop it after 2 s so the test fails
      * instead of hanging */
@@ -384,6 +390,18 @@ static void test_follow_run(void)
     assert_says("detail=\"denial 7\"");
     assert_says("OK 10 records");
 
+    /* nit N5: stopped while the last record is still partial: TRUNCATED,
+     * not OK */
+    spit(copy_path, log, n - 7u, "wb");
+    out = tmpfile();
+    TEST_ASSERT_NOT_NULL(out);
+    stop_flag = 1;
+    TEST_ASSERT_EQUAL_INT(GBV_FAULT, gbv_run(&o, out, stderr, &stop_flag));
+    memset(out_text, 0, sizeof out_text);
+    collect(out);
+    assert_says("TRUNCATED");
+    spit(copy_path, log, n, "wb");
+
     stop_flag = 0;
     run_over = 0;
     pthread_t th;
@@ -394,6 +412,27 @@ static void test_follow_run(void)
     run_over = 1;
     TEST_ASSERT_EQUAL_INT(0, pthread_join(th, NULL));
     TEST_ASSERT_EQUAL_INT(GBV_FAULT, rc);
+    memset(out_text, 0, sizeof out_text);
+    collect(out);
+    assert_says("FAULT FILE_REPLACED after record 10");
+
+    /* a symlink to the very same file is a replacement too */
+    spit(copy_path, log, n, "wb");
+    swap_symlink = true;
+    stop_flag = 0;
+    run_over = 0;
+    TEST_ASSERT_EQUAL_INT(0, pthread_create(&th, NULL, replace_later, NULL));
+    out = tmpfile();
+    TEST_ASSERT_NOT_NULL(out);
+    const int rc2 = gbv_run(&o, out, stderr, &stop_flag);
+    run_over = 1;
+    TEST_ASSERT_EQUAL_INT(0, pthread_join(th, NULL));
+    swap_symlink = false;
+    char other[128];
+    (void)snprintf(other, sizeof other, "%s.new", copy_path);
+    (void)unlink(copy_path);
+    (void)unlink(other);
+    TEST_ASSERT_EQUAL_INT(GBV_FAULT, rc2);
     memset(out_text, 0, sizeof out_text);
     collect(out);
     assert_says("FAULT FILE_REPLACED after record 10");
@@ -456,9 +495,11 @@ static void test_anchor_file(void)
     spit(anchor_path, anchor, an - 1u, "wb");
     TEST_ASSERT_EQUAL_INT(GBV_FAULT, run(args, 5));
     assert_says("FAULT BAD_ANCHOR_FILE");
-    /* missing: the operator asked for a check that cannot be made */
+    /* missing: removing it is what cutting the log back would need, so it
+     * is a fault, never a usage error */
     TEST_ASSERT_EQUAL_INT(0, unlink(anchor_path));
-    TEST_ASSERT_EQUAL_INT(GBV_USAGE, run(args, 5));
+    TEST_ASSERT_EQUAL_INT(GBV_FAULT, run(args, 5));
+    assert_says("FAULT BAD_ANCHOR_FILE");
     free(anchor);
     free(log);
 }

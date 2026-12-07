@@ -64,7 +64,7 @@ typedef struct {
 /* Clear a key (OPENSSL_cleanse) and mark it empty. Safe on NULL. */
 void gb_key_wipe(gb_key_t *k);
 
-/* Fill buf with n bytes from the private DRBG. GB_ECRYPTO on failure. */
+/* Fill buf with n bytes from the private DRBG. GB_EBUSY on failure. */
 gb_status_t gbc_random(uint8_t *buf, size_t n);
 
 /* A fresh random key of len bytes (len <= GBC_KEY_MAX). */
@@ -93,7 +93,9 @@ gb_status_t gbc_wrap(const gb_key_t *kek, const gbc_wrap_ctx_t *ctx, const gb_ke
                      uint8_t *out, size_t cap, size_t *out_len);
 
 /* Unwrap. Any wrong input (KEK, context, nonce, ciphertext, tag) gives
- * GB_ECRYPTO with *vkey wiped: a wrong PIN looks like any other failure. */
+ * GB_ECRYPTO with *vkey wiped: a wrong PIN looks like any other failure.
+ * Memory or library failures here, in gbc_open and in the scrypt behind
+ * gbc_derive_kek are GB_EBUSY: never taken for a wrong credential. */
 gb_status_t gbc_unwrap(const gb_key_t *kek, const gbc_wrap_ctx_t *ctx, const uint8_t *in,
                        size_t in_len, gb_key_t *vkey);
 
