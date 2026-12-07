@@ -5,9 +5,9 @@
  * The core sees only normalized inputs (sentry_in_t) and the devctls of
  * tab 3 (sentry_handle). The QNX side turns libsecpolev events, procmgr
  * create and death pulses, the libsecpolev drop counter and introspection
- * snapshots into these inputs; how libsecpolev reports each kind is pending
- * spike S2. The core decides which rule fires, writes the audit records and
- * asks the QNX side to act.
+ * snapshots into these inputs (spike S2 showed libsecpolev reports custom
+ * checks, channel-connect and POSIX denials). The core decides which rule fires, writes the audit
+ * records and asks the QNX side to act.
  *
  * M8: rules R01-R07 and R09-R12 (R08 dropped with the dumper).
  * M9: the health states HEALTHY, SUSPECT, BLIND and GAP; R13 (canary
@@ -46,6 +46,16 @@
  * sentry_next_wake(). */
 #define SENTRY_GRACE_DIV 4u /* grace = P / 4 */
 
+/* What the QNX side passes to secpolev_init() (tab 6, decided Dec 7 from
+ * spike S2). An event must reach sentryd within the grace, 125 ms at
+ * P = 500 ms. Round 2 measured 224 ms with a 100 ms flush, and lost events
+ * with 4 buffers and a 20 ms flush; S2 round 3 checks these values. If they
+ * fail, tab 6 falls back to libsecpolev's default flush and a longer P. */
+#define SENTRY_SECPOLEV_BUFFERS  16u
+#define SENTRY_SECPOLEV_FLUSH_MS 50u
+_Static_assert((uint64_t)SENTRY_SECPOLEV_FLUSH_MS * 1000000u < GB_PERIOD_NS / SENTRY_GRACE_DIV,
+               "libsecpolev must flush well inside the canary grace");
+
 /* Records of severity MEDIUM or lower are capped per process per second, so
  * a flood of denials cannot flood the audit log. The rest are counted and
  * logged as one EV_REPORT_DROPPED. HIGH and CRITICAL are never capped. */
@@ -75,8 +85,9 @@
 /* Baseline (tab 6 "Expected behaviour"): policy/sentry_baseline.conf. */
 #define SENTRY_BASE_MAX 32u
 
-/* Security types the rules name (tab 5). Ability names are as tab 6 writes
- * them; the names libsecpolev reports are pending spike S2. */
+/* Security types the rules name (tab 5). Ability names as libsecpolev
+ * reports them: spike S2 saw "trace" and "prot_exec"; "untrusted_exec" is
+ * as tab 6 writes it and is not yet seen (no pathtrust in the S2 image). */
 #define SENTRY_TYPE_SELF      "sentryd_t"
 #define SENTRY_TYPE_KEYD      "keyd_t"
 #define SENTRY_TYPE_CANARY    "canaryd_t"
@@ -103,9 +114,9 @@ enum sentry_in_kind {
     SENTRY_IN_REPORT,      /* SENTRY_REPORT from keyd or vaultd, already through gbrm_validate */
     SENTRY_IN_DROPS,       /* secpolev_get_dropped_count() after a batch */
     /* The canary's event as libsecpolev delivered it (sec_type canaryd_t):
-     * the check sentryd runs on each SENTRY_CANARY_TICK, or, if spike S2
-     * finds those checks are not reported, the ability canaryd is denied on
-     * purpose. Only this proves the trace is alive. */
+     * the check sentryd runs on each SENTRY_CANARY_TICK, which spike S2
+     * showed is reported (an ability canaryd is denied on purpose would do
+     * too). Only this proves the trace is alive. */
     SENTRY_IN_CANARY,
     SENTRY_IN_MONITOR_DOWN, /* SECPOLEV_EVENT_END while running: what = reason */
     SENTRY_IN_KIND_LAST = SENTRY_IN_MONITOR_DOWN
