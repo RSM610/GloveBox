@@ -26,4 +26,15 @@ Rules the code keeps:
 
 What the anchor cannot catch: someone who can write auditd's own directory could put back an older log together with the older anchor that matched it. The directory is private to auditd's user, and the host catches it from outside: a host state file (`gbverify -s`) remembers the last record it saw, so a log that ends before it is a fault.
 
-There is no QNX resource manager (`auditd_main.c`) yet. `EV_ERASE_DONE` after the boot-time erase is logged once gbmaint exists.
+## QNX side (`auditd_main.c`)
+
+`auditd -l <log file> -k <key file> -a <anchor file> -s <state dir>`, built by `auditd.mk`.
+
+- One channel, `audit_ch_t` at `/dev/audit`, one server thread and one tick thread (every period P: fsync and anchor, drop counts), one mutex around the core. auditd calls no other server.
+- The AUDIT_SELF rate limit's client is the caller's pid.
+- Every record written is mirrored as one slog2 line (buffer set `auditd`) after it is in the log. If slog2 cannot be set up, auditd runs without the mirror.
+- A start that fails (a log that does not verify, a missing anchor) leaves auditd serving with appends refused, so the refusals say why.
+- A devctl auditd refuses at step 3 or later is not a log record: the log holds only what its clients send and auditd's own GENESIS, AUDIT_START and certificate records, and gbverify refuses any other record from auditd. It goes to slog2 instead (stderr if slog2 could not be set up), at most 10 lines a second; the tick logs the count of the rest.
+- A keyd or vaultd report refused at the AUDIT_SELF limit stays in its sender's queue and comes again, so the `EV_REPORT_DROPPED` count is of refusals at the limit, not of reports lost; a sender's own losses ride in `dropped_total`. Only Glovebox's own types may connect to `audit_ch_t` (tab 5).
+
+`EV_ERASE_DONE` after the boot-time erase is logged once gbmaint exists.

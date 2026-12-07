@@ -153,10 +153,12 @@ static bool self_event_type(uint32_t type)
 }
 
 /* Event types keyd and vaultd may report to sentryd (tab 3: "login failures,
- * denials, enrolment", plus the other keyd and vaultd lifecycle events). */
+ * denials, enrolment", plus the other keyd and vaultd lifecycle events).
+ * EV_SECPOL_DENY is keyd refusing a devctl at step 3 or later. */
 bool gbrm_report_type_ok(uint32_t type)
 {
     switch (type) {
+    case EV_SECPOL_DENY:
     case EV_VAULT_ACCESS_DENIED:
     case EV_LOCKDOWN:
     case EV_DRIVER_SWITCH:

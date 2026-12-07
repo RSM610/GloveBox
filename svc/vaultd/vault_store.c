@@ -347,6 +347,12 @@ gb_status_t vs_scan(const char *root, bool exists[GB_MAX_DRIVERS + 1u],
 
 gb_status_t vs_create(const char *root, gb_driver_id_t d, const uint8_t *check, size_t len)
 {
+    return vs_create_in(root, d, check, len, NULL, NULL);
+}
+
+gb_status_t vs_create_in(const char *root, gb_driver_id_t d, const uint8_t *check, size_t len,
+                         gb_status_t (*assign)(void *ctx, const char *dir), void *ctx)
+{
     if (!driver_ok(d) || check == NULL)
         return GB_EINVAL;
     char dir[VS_PATH_MAX], chk[VS_PATH_MAX];
@@ -370,6 +376,9 @@ gb_status_t vs_create(const char *root, gb_driver_id_t d, const uint8_t *check, 
     }
     if (st == GB_OK)
         st = make_dir(dir);
+    /* the domain before any content: everything made below inherits it */
+    if (st == GB_OK && assign != NULL)
+        st = assign(ctx, dir);
     for (uint32_t c = GB_CLASS_CONTACTS; st == GB_OK && c <= GB_CLASS_COUNT; c++) {
         char cdir[VS_PATH_MAX];
         st = path_of(cdir, root, d, c, NULL);

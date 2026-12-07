@@ -48,7 +48,7 @@ UNITY_CFLAGS += -fsanitize=$(SANITIZE)
 endif
 
 LIB_SRC := lib/gbproto/gbproto.c lib/gbproto/gbproto_check.c lib/gbrm/gbrm_acl.c \
-           lib/gbcrypto/gbcrypto.c svc/keyd/keystore.c svc/keyd/keyd_core.c \
+           lib/gbcrypto/gbcrypto.c lib/gbsvc/gbsvc.c svc/keyd/keystore.c svc/keyd/keyd_core.c \
            svc/vaultd/vault_store.c svc/vaultd/vaultd_core.c \
            lib/gbaudit/gbaudit.c svc/auditd/auditd_core.c svc/sentryd/sentryd_core.c svc/sentryd/sentryd_health.c svc/sentryd/sentryd_glue.c svc/canaryd/canaryd_core.c \
            host/gbverify/gbverify.c \

@@ -7,8 +7,11 @@
 
 #include <string.h>
 
+#include <openssl/core_names.h>
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
+#include <openssl/kdf.h>
+#include <openssl/params.h>
 #include <openssl/rand.h>
 
 const gbc_scrypt_params_t GBC_SCRYPT_DEFAULT = {1u << 17, 8u, 1u};
@@ -145,6 +148,45 @@ gb_status_t gbc_derive_kek(const char *pin, const char *fob_id, const uint8_t se
     OPENSSL_cleanse(pass, sizeof pass);
     OPENSSL_cleanse(salt, sizeof salt);
     return st;
+}
+
+gb_status_t gbc_hkdf_sha256(const gb_key_t *ikm, const uint8_t *salt, size_t salt_len,
+                            const uint8_t *info, size_t info_len, gb_key_t *out, size_t out_len)
+{
+    if (out == NULL)
+        return GB_EINVAL;
+    gb_key_wipe(out);
+    if (ikm == NULL || ikm->len == 0u || ikm->len > GBC_KEY_MAX || out_len == 0u ||
+        out_len > GBC_KEY_MAX || (salt == NULL && salt_len != 0u) ||
+        (info == NULL && info_len != 0u))
+        return GB_EINVAL;
+    EVP_KDF *kdf = EVP_KDF_fetch(NULL, "HKDF", NULL);
+    EVP_KDF_CTX *kctx = kdf != NULL ? EVP_KDF_CTX_new(kdf) : NULL;
+    EVP_KDF_free(kdf);
+    if (kctx == NULL)
+        return GB_EBUSY;
+    /* OSSL_PARAM takes non-const pointers; nothing here is written */
+    static char digest[] = "SHA256";
+    static uint8_t empty;
+    OSSL_PARAM params[5];
+    size_t n = 0;
+    params[n++] = OSSL_PARAM_construct_utf8_string(OSSL_KDF_PARAM_DIGEST, digest, 0);
+    params[n++] =
+        OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_KEY, (void *)(uintptr_t)ikm->b, ikm->len);
+    if (salt_len > 0u)
+        params[n++] = OSSL_PARAM_construct_octet_string(OSSL_KDF_PARAM_SALT,
+                                                        (void *)(uintptr_t)salt, salt_len);
+    params[n++] = OSSL_PARAM_construct_octet_string(
+        OSSL_KDF_PARAM_INFO, info_len > 0u ? (void *)(uintptr_t)info : &empty, info_len);
+    params[n] = OSSL_PARAM_construct_end();
+    const int ok = EVP_KDF_derive(kctx, out->b, out_len, params);
+    EVP_KDF_CTX_free(kctx);
+    if (ok != 1) {
+        gb_key_wipe(out);
+        return GB_EBUSY; /* the inputs were checked: memory or the library */
+    }
+    out->len = out_len;
+    return GB_OK;
 }
 
 gb_status_t gbc_scrypt(const uint8_t *pass, size_t pass_len, const uint8_t *salt, size_t salt_len,

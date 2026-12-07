@@ -525,6 +525,62 @@ static void test_guards(void)
     gb_key_wipe(&vk);
 }
 
+/* RFC 5869 test cases 1 and 3 (SHA-256): the split vaultd makes of a
+ * vault key is plain HKDF; different info gives an unrelated key; bad
+ * arguments leave nothing behind. */
+/* UT-M2-01 */
+static void test_hkdf_vectors(void)
+{
+    gb_key_t ikm, out;
+    memset(&ikm, 0, sizeof ikm);
+    memset(ikm.b, 0x0b, 22);
+    ikm.len = 22;
+    uint8_t salt[13], info[10];
+    for (uint8_t i = 0; i < 13u; i++)
+        salt[i] = i;
+    for (uint8_t i = 0; i < 10u; i++)
+        info[i] = (uint8_t)(0xf0u + i);
+    static const uint8_t okm1[42] = {
+        0x3c, 0xb2, 0x5f, 0x25, 0xfa, 0xac, 0xd5, 0x7a, 0x90, 0x43, 0x4f, 0x64, 0xd0, 0x36,
+        0x2f, 0x2a, 0x2d, 0x2d, 0x0a, 0x90, 0xcf, 0x1a, 0x5a, 0x4c, 0x5d, 0xb0, 0x2d, 0x56,
+        0xec, 0xc4, 0xc5, 0xbf, 0x34, 0x00, 0x72, 0x08, 0xd5, 0xb8, 0x87, 0x18, 0x58, 0x65};
+    TEST_ASSERT_EQUAL_UINT32(GB_OK,
+                             gbc_hkdf_sha256(&ikm, salt, sizeof salt, info, sizeof info, &out, 42));
+    TEST_ASSERT_EQUAL_size_t(42, out.len);
+    TEST_ASSERT_EQUAL_MEMORY(okm1, out.b, 42);
+    static const uint8_t okm3[42] = {
+        0x8d, 0xa4, 0xe7, 0x75, 0xa5, 0x63, 0xc1, 0x8f, 0x71, 0x5f, 0x80, 0x2a, 0x06, 0x3c,
+        0x5a, 0x31, 0xb8, 0xa1, 0x1f, 0x5c, 0x5e, 0xe1, 0x87, 0x9e, 0xc3, 0x45, 0x4e, 0x5f,
+        0x3c, 0x73, 0x8d, 0x2d, 0x9d, 0x20, 0x13, 0x95, 0xfa, 0xa4, 0xb6, 0x1a, 0x96, 0xc8};
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbc_hkdf_sha256(&ikm, NULL, 0, NULL, 0, &out, 42));
+    TEST_ASSERT_EQUAL_MEMORY(okm3, out.b, 42);
+    gb_key_t other;
+    info[0] ^= 1u;
+    TEST_ASSERT_EQUAL_UINT32(
+        GB_OK, gbc_hkdf_sha256(&ikm, salt, sizeof salt, info, sizeof info, &other, 42));
+    TEST_ASSERT_TRUE(memcmp(okm1, other.b, 42) != 0);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbc_hkdf_sha256(&ikm, NULL, 0, NULL, 0, &out, 0));
+    TEST_ASSERT_EQUAL_size_t(0, out.len);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL,
+                             gbc_hkdf_sha256(&ikm, NULL, 0, NULL, 0, &out, GBC_KEY_MAX + 1u));
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbc_hkdf_sha256(&ikm, NULL, 3, NULL, 0, &out, 32));
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbc_hkdf_sha256(&ikm, NULL, 0, NULL, 3, &out, 32));
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbc_hkdf_sha256(NULL, NULL, 0, NULL, 0, &out, 32));
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbc_hkdf_sha256(&ikm, NULL, 0, NULL, 0, NULL, 32));
+    gb_key_t empty_ikm;
+    memset(&empty_ikm, 0, sizeof empty_ikm);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbc_hkdf_sha256(&empty_ikm, NULL, 0, NULL, 0, &out, 32));
+    /* out of memory inside OpenSSL is GB_EBUSY, never a key */
+    ossl_fail_over = 0;
+    const gb_status_t st = gbc_hkdf_sha256(&ikm, NULL, 0, NULL, 0, &out, 32);
+    ossl_fail_over = SIZE_MAX;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, st);
+    TEST_ASSERT_EQUAL_size_t(0, out.len);
+    gb_key_wipe(&ikm);
+    gb_key_wipe(&out);
+    gb_key_wipe(&other);
+}
+
 /* Inside OpenSSL, out of memory is GB_EBUSY: a caller must never take it for
  * a wrong key or a forged tag (keyd would count a guess, vaultd would close
  * the open vault, the keystore would call a good slot corrupt). Afterwards
@@ -603,5 +659,6 @@ int main(void)
     RUN_TEST(test_kat_wrap_format);
     RUN_TEST(test_guards);
     RUN_TEST(test_resource_failure_is_busy);
+    RUN_TEST(test_hkdf_vectors);
     return UNITY_END();
 }

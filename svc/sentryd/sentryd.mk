@@ -26,7 +26,7 @@ WARN := -Wall -Wextra -Wpedantic -Wformat=2 -Wconversion -Wshadow -Wstrict-proto
 # -std=c11 turns off qcc's implicit _QNX_SOURCE, which the resource manager,
 # procmgr and libsecpol headers need, so it is set here.
 CFLAGS := -Vgcc_nto$(ARCH) -std=c11 -D_QNX_SOURCE -O2 -g $(WARN) -D_FORTIFY_SOURCE=2 \
-          -Iinclude -Isvc/sentryd -Iapps/common
+          -Iinclude -Isvc/sentryd -Isvc/common -Iapps/common
 ifeq ($(ARCH),aarch64le)
 CFLAGS += -mbranch-protection=pac-ret+leaf
 endif
@@ -36,10 +36,10 @@ LDFLAGS := -Vgcc_nto$(ARCH) -Wl,-z,defs
 # and vaultd (gbapp_call, host-tested in UT-M11-01), the core and the glue.
 SRC := svc/sentryd/sentryd_main.c svc/sentryd/sentryd_glue.c svc/sentryd/sentryd_core.c \
        svc/sentryd/sentryd_health.c lib/gbproto/gbproto.c lib/gbproto/gbproto_check.c \
-       lib/gbrm/gbrm_acl.c apps/common/gbapp.c
+       lib/gbrm/gbrm_acl.c lib/gbsvc/gbsvc.c svc/common/gbsvc_qnx.c apps/common/gbapp.c
 OBJ  := $(SRC:%.c=$(BUILD)/%.o)
-LIBS := -lsecpolev -lsecpol
-HDR  := $(wildcard include/*.h svc/sentryd/*.h apps/common/*.h)
+LIBS := -lsecpolev -lsecpol -lcrypto
+HDR  := $(wildcard include/*.h svc/sentryd/*.h svc/common/*.h apps/common/*.h)
 
 .PHONY: all clean
 all: $(BUILD)/bin/sentryd

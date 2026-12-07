@@ -9,10 +9,16 @@
  * unit tests and in the QNX resource manager.
  *
  * Encryption path (S1, decided Dec 7, tab 4): each driver's vault is a
- * Power-Safe encryption domain (AES-256-XTS), and inside it each record stays
- * AES-256-GCM sealed. This core does the record sealing, today under the
- * driver's 32-byte vault key; lock = the key is wiped from memory. The
- * domain calls and the HKDF key split of tab 4 come with the QNX side.
+ * Power-Safe encryption domain (AES-256-XTS, domain number = driver id), and
+ * inside it each record stays AES-256-GCM sealed. The 32-byte vault key from
+ * keyd is split with HKDF-SHA256 into the domain's master key and the record
+ * key, so no key does two jobs. Unlock = the domain unlocked with its master
+ * key, then the record key proven on the check file. Lock = the domain
+ * hard-locked and the record key wiped. Destroy = the domain removed (its
+ * keys destroyed by the filesystem), then the files. The domain calls are
+ * passed in (vaultd_domain_ops_t): fs_crypto_* on QNX, a fake in the tests.
+ * A vault partition without encryption keeps vaultd from starting: there is
+ * no silent downgrade.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -63,8 +69,31 @@ typedef struct {
     void *ctx;
 } vaultd_report_ops_t;
 
+/* The filesystem's encryption domains (S1). Domain d is driver d's. */
+typedef struct {
+    /* GB_OK when the vault partition can encrypt; anything else stops
+     * vaultd (no silent downgrade). */
+    gb_status_t (*check)(void *ctx);
+    /* Bytes of master key a domain takes: 1..GBC_KEY_MAX. */
+    size_t (*key_size)(void *ctx);
+    /* Create domain d, unlocked, under this master key. GB_EBUSY: it exists. */
+    gb_status_t (*add)(void *ctx, gb_driver_id_t d, const gb_key_t *master);
+    /* Put the empty directory dir in domain d. */
+    gb_status_t (*assign)(void *ctx, gb_driver_id_t d, const char *dir);
+    /* GB_OK (also when already unlocked), GB_ECRYPTO for a wrong key,
+     * GB_ENOENT when there is no such domain. */
+    gb_status_t (*unlock)(void *ctx, gb_driver_id_t d, const gb_key_t *master);
+    /* Hard lock, enforced for every client. GB_OK also when it was locked
+     * already or does not exist. */
+    gb_status_t (*lock)(void *ctx, gb_driver_id_t d);
+    /* Destroy domain d and its keys. GB_ENOENT: there is none. */
+    gb_status_t (*remove)(void *ctx, gb_driver_id_t d);
+    void *ctx;
+} vaultd_domain_ops_t;
+
 typedef struct {
     const char *root;           /* vault directory, e.g. /var/glovebox/vault */
+    vaultd_domain_ops_t domain; /* required */
     vaultd_perm_ops_t perm;     /* required */
     vaultd_audit_ops_t audit;   /* required */
     vaultd_report_ops_t events; /* optional */
@@ -87,7 +116,9 @@ typedef struct {
     bool cert_owed[GB_MAX_DRIVERS + 1u]; /* destroyed, certificate not yet signed;
                                             on disk as <ddd>.dead */
     gb_driver_id_t active;               /* 0 = every vault locked */
-    gb_key_t vkey;                       /* the active driver's key */
+    gb_key_t rkey;                       /* the active driver's record key */
+    /* Domains whose lock failed: retried by the tick until they lock. */
+    bool lock_owed[GB_MAX_DRIVERS + 1u];
     bool have_hb;
     bool hb_since_lockdown; /* a heartbeat arrived after LOCKDOWN began */
     uint32_t hb_state;      /* GB_MON_* */
@@ -97,8 +128,9 @@ typedef struct {
                         across retries and restarts */
 } vaultd_t;
 
-/* Start: read which vaults exist, enter LOCKDOWN and write it to the state
- * file (every vault starts locked; drivers must log in again). */
+/* Start: check the partition encrypts, lock every domain, read which
+ * vaults exist, enter LOCKDOWN and write it to the state file (every vault
+ * starts locked; drivers must log in again). */
 gb_status_t vaultd_init(vaultd_t *v, const vaultd_env_t *env);
 
 /* Step 6 for every vault command. caller is the client of a data path
@@ -108,10 +140,11 @@ gb_status_t vaultd_handle(vaultd_t *v, uint8_t sub, const vaultd_caller_t *calle
                           gb_msg_t *rep);
 
 /* Called by the main loop at least once per period: enters LOCKDOWN when the
- * heartbeat is stale. */
+ * heartbeat is stale, retries owed domain locks, state writes and erase
+ * certificates. */
 void vaultd_tick(vaultd_t *v);
 
-/* Wipe the key held in memory. */
+/* Lock the open domain and wipe the key held in memory. */
 void vaultd_shutdown(vaultd_t *v);
 
 #endif /* VAULTD_H */

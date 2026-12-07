@@ -14,7 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "gbfsync.h"
+#include "gbsvc.h"
 
 /* ---- strings ---- */
 
@@ -48,41 +48,12 @@ static uint32_t get32(const uint8_t *p)
 
 int sentry_errno_of(gb_status_t st)
 {
-    switch (st) {
-    case GB_OK:
-        return 0;
-    case GB_EPERM:
-        return EPERM;
-    case GB_ELOCKED:
-        return EACCES;
-    case GB_ENOENT:
-        return ENOENT;
-    case GB_EFULL:
-        return ENOSPC;
-    case GB_ECRYPTO:
-        return EIO;
-    case GB_EBUSY:
-        return EBUSY;
-    case GB_EVERSION:
-        return EPROTO;
-    case GB_ELOCKOUT:
-        return EAGAIN;
-    default:
-        return EINVAL;
-    }
+    return gbsvc_errno_of(st);
 }
 
 gb_status_t sentry_client_status(gb_status_t st, int err, bool opened, bool bad_reply)
 {
-    if (!opened || bad_reply)
-        return GB_EBUSY;
-    /* 0, or an errno tab 3 lists, is the server's answer */
-    static const int listed[] = {0,      EINVAL, EPERM, EACCES, ENOENT,
-                                 ENOSPC, EIO,    EBUSY, EPROTO, EAGAIN};
-    for (size_t i = 0; i < sizeof listed / sizeof listed[0]; i++)
-        if (err == listed[i])
-            return st;
-    return GB_EBUSY;
+    return gbsvc_client_status(st, err, opened, bad_reply);
 }
 
 static void refused(sentry_t *s, const sentry_call_t *c, const char *why, uint64_t now_ns)
@@ -453,106 +424,9 @@ static int read_small(const char *path, char *buf, size_t cap, size_t *len)
     return read_small_at(AT_FDCWD, path, buf, cap, len);
 }
 
-/* "<digits>\n", no sign, no leading zero (except "0"), below UINT32_MAX */
-static bool parse_boot(const char *b, size_t n, uint32_t *v)
-{
-    if (n < 2u || n > 11u || b[n - 1u] != '\n' || (b[0] == '0' && n != 2u))
-        return false;
-    uint64_t x = 0;
-    for (size_t i = 0; i + 1u < n; i++) {
-        if (b[i] < '0' || b[i] > '9')
-            return false;
-        x = x * 10u + (uint64_t)(b[i] - '0');
-    }
-    if (x >= UINT32_MAX)
-        return false;
-    *v = (uint32_t)x;
-    return true;
-}
-
-static gb_status_t write_all(int fd, const char *b, size_t n)
-{
-    while (n > 0u) {
-        const ssize_t w = write(fd, b, n);
-        if (w < 0) {
-            if (errno == EINTR)
-                continue;
-            return GB_EBUSY;
-        }
-        b += w;
-        n -= (size_t)w;
-    }
-    return GB_OK;
-}
-
 gb_status_t sentry_boot_next(const char *dir, uint32_t *boot)
 {
-    if (dir == NULL || boot == NULL)
-        return GB_EINVAL;
-    char path[PATH_MAX];
-    const int a = snprintf(path, sizeof path, "%s/boot", dir);
-    if (a < 0 || (size_t)a >= sizeof path)
-        return GB_EINVAL;
-    /* the directory is opened once, never through a link, and checked on
-     * the handle that is then used for every file in it */
-    const int dfd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (dfd == -1)
-        return errno == ENOTDIR || errno == ELOOP ? GB_EPERM : GB_EBUSY;
-    struct stat sb;
-    if (fstat(dfd, &sb) != 0) {
-        (void)close(dfd);
-        return GB_EBUSY;
-    }
-    if (!S_ISDIR(sb.st_mode) || sb.st_uid != geteuid() || (sb.st_mode & 077) != 0) {
-        (void)close(dfd);
-        return GB_EPERM;
-    }
-
-    char buf[16];
-    size_t n = 0;
-    uint32_t cur = 0;
-    gb_status_t st = GB_OK;
-    const int e = read_small_at(dfd, "boot", buf, sizeof buf, &n);
-    if (e == 0) {
-        if (!parse_boot(buf, n, &cur))
-            st = GB_EINVAL;
-    } else if (e != ENOENT) {
-        st = e == EFBIG || e == EINVAL || e == ELOOP ? GB_EINVAL : GB_EBUSY;
-    }
-    if (st == GB_OK && cur == UINT32_MAX - 1u)
-        st = GB_EFULL;
-    const uint32_t next = cur + 1u;
-    char out[16];
-    const int len = snprintf(out, sizeof out, "%lu\n", (unsigned long)next);
-    if (st == GB_OK && (len < 0 || (size_t)len >= sizeof out))
-        st = GB_EINVAL;
-    /* A boot.new left by a crash is ours to replace; a link there is
-     * removed, never followed. */
-    if (st == GB_OK && unlinkat(dfd, "boot.new", 0) != 0 && errno != ENOENT)
-        st = GB_EBUSY;
-    int fd = -1;
-    if (st == GB_OK) {
-        fd = openat(dfd, "boot.new", O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-        if (fd == -1)
-            st = GB_EBUSY;
-    }
-    if (fd != -1) {
-        st = write_all(fd, out, (size_t)len);
-        if (st == GB_OK && fsync(fd) != 0)
-            st = GB_EBUSY;
-        if (close(fd) != 0 && st == GB_OK)
-            st = GB_EBUSY;
-        if (st == GB_OK && renameat(dfd, "boot.new", dfd, "boot") != 0)
-            st = GB_EBUSY;
-        if (st == GB_OK && gb_fsync_dir(dir, path) != 0)
-            st = GB_EBUSY;
-        if (st != GB_OK)
-            (void)unlinkat(dfd, "boot.new", 0);
-    }
-    (void)close(dfd);
-    if (st == GB_OK)
-        *boot = next;
-    return st;
+    return gbsvc_count_next(dir, "boot", boot);
 }
 
 gb_status_t sentry_baseline_load(const char *path, sentry_baseline_t *b, uint32_t *bad_line)
@@ -574,22 +448,6 @@ gb_status_t sentry_baseline_load(const char *path, sentry_baseline_t *b, uint32_
 
 /* ---- command line ---- */
 
-static bool parse_u32(const char *s, uint32_t lo, uint32_t hi, uint32_t *v)
-{
-    if (s == NULL || s[0] == '\0' || strlen(s) > 10u)
-        return false;
-    uint64_t x = 0;
-    for (const char *p = s; *p != '\0'; p++) {
-        if (*p < '0' || *p > '9')
-            return false;
-        x = x * 10u + (uint64_t)(*p - '0');
-    }
-    if (s[0] == '0' || x < lo || x > hi)
-        return false;
-    *v = (uint32_t)x;
-    return true;
-}
-
 int sentry_args_parse(int argc, char *const *argv, sentry_args_t *a)
 {
     if (argv == NULL || a == NULL || argc < 1)
@@ -605,7 +463,7 @@ int sentry_args_parse(int argc, char *const *argv, sentry_args_t *a)
         } else if (strcmp(opt, "-s") == 0 && a->state_dir == NULL) {
             a->state_dir = val;
         } else if (strcmp(opt, "-f") == 0 && a->flood_per_sec == 0u) {
-            if (!parse_u32(val, 1u, 1000000u, &a->flood_per_sec))
+            if (!gbsvc_parse_u32(val, 1u, 1000000u, &a->flood_per_sec))
                 return -1;
         } else {
             return -1;

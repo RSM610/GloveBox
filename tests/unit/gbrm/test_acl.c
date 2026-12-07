@@ -433,6 +433,12 @@ static void test_sentry_report_types(void)
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL,
                              gbrm_validate(GB_PATH_SENTRY_REPORT, 0, GB_SUB_SENTRY_REPORT,
                                            GB_ROLE_VAULTD, wire, n, &out, &step));
+    /* keyd reports a devctl it refused at step 3 or later */
+    n = make_event(EV_SECPOL_DENY, GB_SRC_KEYD);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbrm_validate(GB_PATH_SENTRY_REPORT, 0, GB_SUB_SENTRY_REPORT,
+                                                  GB_ROLE_KEYD, wire, n, &out, &step));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF, GB_ROLE_KEYD,
+                                                  wire, n, &out, &step));
     n = make_event(EV_GENESIS, GB_SRC_KEYD);
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL,
                              gbrm_validate(GB_PATH_SENTRY_REPORT, 0, GB_SUB_SENTRY_REPORT,

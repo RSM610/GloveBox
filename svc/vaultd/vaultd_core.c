@@ -1,7 +1,8 @@
 /*
  * vaultd_core.c - vaultd logic (M5; tab 3 B0-BB, tab 4 state machine, tab 5
- * vault permissions). Fallback encryption path: records are sealed with
- * AES-256-GCM under the active driver's vault key, held only in memory.
+ * vault permissions). Each vault is an encryption domain; inside it records
+ * are sealed with AES-256-GCM under the driver's record key, held only in
+ * memory while the vault is open (vaultd.h).
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -19,8 +20,11 @@
 static const char LABEL_CHECK[] = "GBX-VCHK-v1";
 static const char LABEL_RNAME[] = "GBX-RNAME-v1";
 static const char LABEL_REC[] = "GBX-REC-v1";
+/* HKDF info strings: the two jobs of a vault key */
+static const char INFO_DOMAIN[] = "GBX-DOMAIN-MASTER-v1";
+static const char INFO_RECORD[] = "GBX-RECORD-KEY-v1";
 
-#define VKEY_LEN   GBC_KEY_LEN /* the fallback seals with AES-256 */
+#define VKEY_LEN   GBC_KEY_LEN /* keyd's vault keys are 32 bytes (S1) */
 #define CHECK_PT   4u          /* the driver id */
 #define CHECK_MAX  (CHECK_PT + GBC_NONCE_LEN + GBC_TAG_LEN)
 #define STORED_MAX (GB_MAX_NAME + GB_MAX_NAME) /* "<type>/<key>" for tokens */
@@ -55,11 +59,67 @@ static void report(const vaultd_t *v, uint32_t type, uint32_t sev, gb_driver_id_
         v->env.events.report(v->env.events.ctx, type, sev, d, detail);
 }
 
+/* Hard-lock domain d. A lock that fails is owed and retried by the tick,
+ * and said once: the record key is gone either way, but the files stay
+ * readable by vaultd's user until the domain locks. */
+static void domain_lock(vaultd_t *v, gb_driver_id_t d)
+{
+    const gb_status_t st = v->env.domain.lock(v->env.domain.ctx, d);
+    if (st == GB_OK) {
+        v->lock_owed[d] = false;
+        return;
+    }
+    if (!v->lock_owed[d])
+        report(v, EV_SELF_LOCK, SEV_HIGH, d, "encryption domain did not lock: retrying");
+    v->lock_owed[d] = true;
+}
+
+/* Try every owed lock but `except`'s again; true when one still fails. */
+static bool others_owed(vaultd_t *v, gb_driver_id_t except)
+{
+    bool owed = false;
+    for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++) {
+        if (d == except || !v->lock_owed[d])
+            continue;
+        domain_lock(v, d);
+        owed = owed || v->lock_owed[d];
+    }
+    return owed;
+}
+
 static void lock_active(vaultd_t *v)
 {
-    gb_key_wipe(&v->vkey);
+    gb_key_wipe(&v->rkey);
+    if (v->active != 0u)
+        domain_lock(v, v->active);
     v->active = 0;
 }
+
+/* The vault key's two jobs (tab 4, S1): the domain's master key, as long as
+ * the filesystem wants it, and the record key. Salted with the device id
+ * and bound to the driver, so no two vaults share a key. */
+static gb_status_t split_key(const vaultd_t *v, gb_driver_id_t d, const gb_key_t *vkey,
+                             gb_key_t *master, gb_key_t *rkey)
+{
+    uint8_t info[sizeof INFO_DOMAIN + sizeof INFO_RECORD + 4u];
+    const size_t ms = v->env.domain.key_size(v->env.domain.ctx);
+    memcpy(info, INFO_DOMAIN, sizeof INFO_DOMAIN - 1u);
+    put32(info + sizeof INFO_DOMAIN - 1u, d);
+    gb_status_t st = gbc_hkdf_sha256(vkey, v->env.device_id, sizeof v->env.device_id, info,
+                                     sizeof INFO_DOMAIN - 1u + 4u, master, ms);
+    memcpy(info, INFO_RECORD, sizeof INFO_RECORD - 1u);
+    put32(info + sizeof INFO_RECORD - 1u, d);
+    if (st == GB_OK)
+        st = gbc_hkdf_sha256(vkey, v->env.device_id, sizeof v->env.device_id, info,
+                             sizeof INFO_RECORD - 1u + 4u, rkey, GBC_KEY_LEN);
+    if (st != GB_OK) {
+        gb_key_wipe(master);
+        gb_key_wipe(rkey);
+    }
+    return st;
+}
+
+static gb_status_t assign_dir(void *ctx, const char *dir);
 
 /* LOCKDOWN: every vault locked, the flag written to the state file. A failed
  * write still leaves LOCKDOWN on in memory. */
@@ -105,6 +165,9 @@ void vaultd_tick(vaultd_t *v)
         (void)enter_lockdown(v, EV_SELF_LOCK, "sentryd heartbeat missing");
     if (v->lockdown && v->state_owed)
         v->state_owed = vs_state_write(v->env.root, true) != GB_OK;
+    for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++)
+        if (v->lock_owed[d] && d != v->active)
+            domain_lock(v, d);
     /* Certificates owed by a destroy that no caller will retry (cut off by
      * a restart). A DESTROY_ALL run in progress, even one begun before a
      * restart, is left to keyd's retry, whose reply must count them. */
@@ -155,24 +218,66 @@ static gb_status_t key_opens_vault(const vaultd_t *v, gb_driver_id_t d, const gb
 
 /* ---- admin commands (keyd, sentryd) ---- */
 
+typedef struct {
+    vaultd_t *v;
+    gb_driver_id_t d;
+} assign_ctx_t;
+
+static gb_status_t assign_dir(void *ctx, const char *dir)
+{
+    const assign_ctx_t *a = ctx;
+    return a->v->env.domain.assign(a->v->env.domain.ctx, a->d, dir);
+}
+
 static gb_status_t do_create(vaultd_t *v, const gb_vkey_req_t *q)
 {
-    if (v->exists[q->driver])
+    const gb_driver_id_t d = q->driver;
+    if (v->exists[d])
         return GB_EBUSY;
-    gb_key_t k;
+    gb_key_t k, master, rkey;
+    memset(&master, 0, sizeof master);
+    memset(&rkey, 0, sizeof rkey);
     gb_status_t st = key_from_req(q, &k);
+    if (st == GB_OK)
+        st = split_key(v, d, &k, &master, &rkey);
+    gb_key_wipe(&k);
     uint8_t pt[CHECK_PT], aad[sizeof LABEL_CHECK + 3u], blob[CHECK_MAX];
     size_t n = 0;
-    put32(pt, q->driver);
-    check_aad(aad, q->driver);
+    put32(pt, d);
+    check_aad(aad, d);
     if (st == GB_OK)
-        st = gbc_seal(&k, aad, sizeof aad, pt, sizeof pt, blob, sizeof blob, &n);
-    gb_key_wipe(&k);
+        st = gbc_seal(&rkey, aad, sizeof aad, pt, sizeof pt, blob, sizeof blob, &n);
+    gb_key_wipe(&rkey);
+    /* A domain with this number and no vault is what a create cut off
+     * part way leaves: it never held anything usable. The disk is asked
+     * first, so a vault the table missed is never crypto-erased here. */
+    if (st == GB_OK) {
+        bool ex[GB_MAX_DRIVERS + 1u], dead[GB_MAX_DRIVERS + 1u];
+        st = vs_scan(v->env.root, ex, dead);
+        if (st == GB_OK && ex[d])
+            st = GB_EBUSY; /* a <ddd>.dead marker is an erase done, its domain gone */
+    }
+    if (st == GB_OK) {
+        st = v->env.domain.remove(v->env.domain.ctx, d);
+        if (st == GB_ENOENT)
+            st = GB_OK;
+    }
     if (st == GB_OK)
-        st = vs_create(v->env.root, q->driver, blob, n);
-    if (st == GB_OK)
-        v->exists[q->driver] = true;
-    return st; /* created locked: the key is not kept */
+        st = v->env.domain.add(v->env.domain.ctx, d, &master);
+    gb_key_wipe(&master);
+    if (st != GB_OK)
+        return st;
+    assign_ctx_t a = {v, d};
+    st = vs_create_in(v->env.root, d, blob, n, assign_dir, &a);
+    if (st != GB_OK) {
+        /* nothing in it; a domain that will not go is at least locked */
+        if (v->env.domain.remove(v->env.domain.ctx, d) != GB_OK)
+            domain_lock(v, d);
+        return st;
+    }
+    v->exists[d] = true;
+    domain_lock(v, d); /* created locked: the keys are not kept */
+    return GB_OK;
 }
 
 static gb_status_t do_unlock(vaultd_t *v, const gb_vkey_req_t *q)
@@ -195,11 +300,28 @@ static gb_status_t do_unlock(vaultd_t *v, const gb_vkey_req_t *q)
      * out (TS13, SR-18). BLIND, GAP and a stale heartbeat are LOCKDOWN. */
     if (v->active != 0u && v->active != q->driver)
         return GB_EBUSY; /* keyd locks the old driver first */
+    /* At most one domain open: a lock still owed for another driver is
+     * tried again, and while it fails no other domain is opened. */
+    if (others_owed(v, q->driver))
+        return GB_EBUSY;
 
-    gb_key_t k;
+    gb_key_t k, master, rkey;
+    memset(&master, 0, sizeof master);
+    memset(&rkey, 0, sizeof rkey);
     gb_status_t st = key_from_req(q, &k);
     if (st == GB_OK)
-        st = key_opens_vault(v, q->driver, &k);
+        st = split_key(v, q->driver, &k, &master, &rkey);
+    gb_key_wipe(&k);
+    bool opened = false; /* this call unlocked the domain */
+    if (st == GB_OK) {
+        st = v->env.domain.unlock(v->env.domain.ctx, q->driver, &master);
+        if (st == GB_ENOENT)
+            st = GB_ECRYPTO; /* a vault without its domain: nothing to open */
+        opened = st == GB_OK && v->active != q->driver;
+    }
+    gb_key_wipe(&master);
+    if (st == GB_OK)
+        st = key_opens_vault(v, q->driver, &rkey);
     if (st == GB_OK && v->lockdown) {
         st = vs_state_write(v->env.root, false);
         if (st == GB_OK) {
@@ -209,25 +331,32 @@ static gb_status_t do_unlock(vaultd_t *v, const gb_vkey_req_t *q)
         }
     }
     if (st != GB_OK) {
-        gb_key_wipe(&k);
+        gb_key_wipe(&rkey);
         if (st == GB_ECRYPTO && v->active == q->driver)
             lock_active(v); /* a wrong key for the open vault closes it */
+        else if (opened)
+            domain_lock(v, q->driver); /* never left open by a failed unlock */
         return st;
     }
-    gb_key_wipe(&v->vkey);
-    v->vkey = k;
-    gb_key_wipe(&k);
+    gb_key_wipe(&v->rkey);
+    v->rkey = rkey;
+    gb_key_wipe(&rkey);
     v->active = q->driver;
+    v->lock_owed[q->driver] = false;
     return GB_OK;
 }
 
+/* A lock that did not take is no lock: keyd must not go on to open
+ * another vault (the tick keeps trying; GB_EBUSY until it works). */
 static gb_status_t do_lock(vaultd_t *v, gb_driver_id_t d)
 {
     if (!v->exists[d])
         return GB_ENOENT;
     if (v->active == d)
         lock_active(v);
-    return GB_OK;
+    else
+        domain_lock(v, d); /* whatever state it is in, locked from here */
+    return v->lock_owed[d] ? GB_EBUSY : GB_OK;
 }
 
 /* Ask auditd to sign the erase certificate for d. Once signed, the
@@ -277,6 +406,12 @@ static gb_status_t destroy_one(vaultd_t *v, gb_driver_id_t d, uint64_t *seq, boo
     }
     if (v->active == d)
         lock_active(v);
+    /* The domain first: once its keys are gone, nothing left on the medium
+     * can be read, whatever happens to the files (crypto-erase). */
+    gb_status_t rs = v->env.domain.remove(v->env.domain.ctx, d);
+    if (rs != GB_OK && rs != GB_ENOENT)
+        return rs;
+    v->lock_owed[d] = false;
     const gb_status_t st = vs_destroy(v->env.root, d);
     if (st != GB_OK && st != GB_ENOENT) {
         bool ex[GB_MAX_DRIVERS + 1u], dead[GB_MAX_DRIVERS + 1u];
@@ -391,7 +526,7 @@ static gb_status_t stored_name(const vaultd_caller_t *c, uint32_t cls, const cha
     return (n < 0 || (size_t)n >= STORED_MAX) ? GB_EINVAL : GB_OK;
 }
 
-/* File name = hex SHA-256(label || vault key || driver || class || name): it
+/* File name = hex SHA-256(label || record key || driver || class || name): it
  * says nothing about the name without the key. */
 static gb_status_t file_name(const vaultd_t *v, uint32_t cls, const char *name,
                              char out[VS_NAME_LEN + 1u])
@@ -401,8 +536,8 @@ static gb_status_t file_name(const vaultd_t *v, uint32_t cls, const char *name,
     size_t p = 0;
     memcpy(buf, LABEL_RNAME, sizeof LABEL_RNAME - 1u);
     p += sizeof LABEL_RNAME - 1u;
-    memcpy(buf + p, v->vkey.b, v->vkey.len);
-    p += v->vkey.len;
+    memcpy(buf + p, v->rkey.b, v->rkey.len);
+    p += v->rkey.len;
     put32(buf + p, v->active);
     put32(buf + p + 4u, cls);
     p += 8u;
@@ -444,7 +579,7 @@ static gb_status_t open_record(const vaultd_t *v, uint32_t cls, const char *fnam
     if (st != GB_OK)
         return st;
     rec_aad(aad, v->active, cls, fname);
-    st = gbc_open(&v->vkey, aad, sizeof aad, blob, n, pt, REC_PT_MAX, pt_len);
+    st = gbc_open(&v->rkey, aad, sizeof aad, blob, n, pt, REC_PT_MAX, pt_len);
     if (st != GB_OK)
         return GB_ECRYPTO;
     if (*pt_len < 4u || get32(pt) == 0u || get32(pt) >= STORED_MAX || 4u + get32(pt) > *pt_len) {
@@ -579,7 +714,7 @@ static gb_status_t do_put(vaultd_t *v, const vaultd_caller_t *c, const gb_rec_re
         memcpy(pt + 4u, name, nl); // NOLINT(bugprone-not-null-terminated-result)
         memcpy(pt + 4u + nl, q->val, q->val_len);
         rec_aad(aad, v->active, q->cls, fname);
-        st = gbc_seal(&v->vkey, aad, sizeof aad, pt, 4u + nl + q->val_len, blob, sizeof blob, &n);
+        st = gbc_seal(&v->rkey, aad, sizeof aad, pt, 4u + nl + q->val_len, blob, sizeof blob, &n);
     }
     if (st == GB_OK)
         st = vs_put(v->env.root, v->active, q->cls, fname, blob, n);
@@ -680,13 +815,35 @@ static gb_status_t do_list(vaultd_t *v, const vaultd_caller_t *c, const gb_list_
 gb_status_t vaultd_init(vaultd_t *v, const vaultd_env_t *env)
 {
     if (v == NULL || env == NULL || env->root == NULL || env->perm.perm == NULL ||
-        env->audit.sign_cert == NULL || env->now_ms == NULL || env->hb_period_ms == 0u)
+        env->audit.sign_cert == NULL || env->now_ms == NULL || env->hb_period_ms == 0u ||
+        env->domain.check == NULL || env->domain.key_size == NULL || env->domain.add == NULL ||
+        env->domain.assign == NULL || env->domain.unlock == NULL || env->domain.lock == NULL ||
+        env->domain.remove == NULL)
         return GB_EINVAL;
     memset(v, 0, sizeof *v);
     v->env = *env;
     v->lockdown = true; /* every start: all locked, drivers log in again */
 
-    gb_status_t st = vs_init(env->root);
+    /* No silent downgrade: a vault partition that cannot encrypt, or a
+     * master key size this code cannot give, stops vaultd. */
+    const size_t ks = env->domain.key_size(env->domain.ctx);
+    gb_status_t st = env->domain.check(env->domain.ctx);
+    if (st == GB_OK && (ks == 0u || ks > GBC_KEY_MAX))
+        st = GB_EINVAL;
+    if (st != GB_OK) {
+        v->broken = true;
+        report(v, EV_SELF_LOCK, SEV_CRITICAL, 0, "vault partition without encryption: refused");
+        return st;
+    }
+    /* vaultd may have been restarted with a domain left unlocked: lock
+     * them all. A failure counts only for a vault's domain (below): one
+     * with no vault holds nothing, and what a lock of a missing domain
+     * answers is verify in spike. */
+    bool lock_failed[GB_MAX_DRIVERS + 1u];
+    for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++)
+        lock_failed[d] = env->domain.lock(env->domain.ctx, d) != GB_OK;
+
+    st = vs_init(env->root);
     if (st == GB_OK)
         st = vs_scan(env->root, v->exists, v->cert_owed); /* <ddd>.dead: owed */
     if (st == GB_OK)
@@ -703,6 +860,11 @@ gb_status_t vaultd_init(vaultd_t *v, const vaultd_env_t *env)
             v->cert_owed[d] = false;
         }
     }
+    /* A vault whose domain did not lock is owed and said (and retried by
+     * the tick); with no readable store, every one that failed is. */
+    for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++)
+        if (lock_failed[d] && (st != GB_OK || v->exists[d]))
+            domain_lock(v, d);
     if (st != GB_OK) {
         v->broken = true;
         return st;
@@ -716,8 +878,10 @@ gb_status_t vaultd_init(vaultd_t *v, const vaultd_env_t *env)
 
 void vaultd_shutdown(vaultd_t *v)
 {
-    if (v != NULL)
-        lock_active(v);
+    if (v == NULL)
+        return;
+    lock_active(v);
+    (void)others_owed(v, 0); /* one more try at every owed lock */
 }
 
 gb_status_t vaultd_handle(vaultd_t *v, uint8_t sub, const vaultd_caller_t *caller, gb_msg_t *req,

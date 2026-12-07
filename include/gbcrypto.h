@@ -76,6 +76,15 @@ gb_status_t gbc_key_random(gb_key_t *k, size_t len);
 gb_status_t gbc_scrypt(const uint8_t *pass, size_t pass_len, const uint8_t *salt, size_t salt_len,
                        const gbc_scrypt_params_t *params, gb_key_t *out, size_t out_len);
 
+/* HKDF-SHA256 (RFC 5869) through OpenSSL 3's EVP_KDF: one key of out_len
+ * bytes (1..GBC_KEY_MAX) from ikm, with an optional salt and an info string
+ * that names what the key is for, so no key does two jobs. vaultd splits a
+ * driver's vault key into its domain master key and its record key with
+ * it. On any failure *out is empty: GB_EINVAL for bad arguments, GB_EBUSY
+ * for a library or memory failure. */
+gb_status_t gbc_hkdf_sha256(const gb_key_t *ikm, const uint8_t *salt, size_t salt_len,
+                            const uint8_t *info, size_t info_len, gb_key_t *out, size_t out_len);
+
 /* Driver key-encryption key (SR-16): needs the PIN, the 256-bit secret
  * (phone share or decoded recovery code) and the device secret. The fob ID
  * is mixed in when there is one; it may be empty (the demo has no fob).

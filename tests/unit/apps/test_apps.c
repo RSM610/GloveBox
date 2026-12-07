@@ -24,6 +24,8 @@
 #include "unity.h"
 #include "vaultd.h"
 
+#include "../vaultd/fake_domain.h"
+
 /* ---- output capture: tmpfile() is plain C, so this runs on QNX too ---- */
 
 static FILE *out, *err;
@@ -292,6 +294,7 @@ static void vault_up(void)
     TEST_ASSERT_NOT_NULL(mkdtemp(root));
     memset(&env, 0, sizeof env);
     env.root = root;
+    env.domain = fdom_reset();
     env.perm = (vaultd_perm_ops_t){perm, NULL};
     env.audit = (vaultd_audit_ops_t){sign, NULL};
     env.events = (vaultd_report_ops_t){on_report, NULL};

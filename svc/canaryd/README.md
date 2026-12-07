@@ -17,8 +17,10 @@ Rules the code keeps:
 - A late wake gives one tick, never a burst: grid slots that already passed are skipped and counted, and so is the next slot if it is less than P/2 away, so no two ticks are closer than P/2. sentryd sees the missing ticks.
 - The seq is the wake time in nanoseconds. It rises strictly within one run, and across canaryd restarts in one boot because CLOCK_MONOTONIC does; sentryd refuses a seq that does not rise.
 - A wake more than 7,200 periods (an hour) late means the clock or the system is broken: the canary stops rather than send a seq far ahead of the clock, which sentryd would hold against the next canaryd. The same happens when the clock nears its end.
-- A failed send is only counted: sentryd notices the missing tick. `ticks`, `skipped` and `send_failed` are for the QNX side's slog2 line.
+- A failed send is only counted: sentryd notices the missing tick. `ticks`, `skipped` and `send_failed` go in the QNX side's stop message.
 
 Tested alone and together with sentryd's core: over 2,000 periods with canaryd up to 10% late and 5 ms delivery, sentryd stays HEALTHY with no SUSPECT; a canaryd that starts 1.4 P after sentryd raises no R13; a restarted canaryd's first tick is accepted.
 
-There is no QNX side (`canaryd_main.c`) yet: the timer loop, the devctl, the deny test and the scheduling priority come with it.
+## QNX side (`canaryd_main.c`)
+
+`canaryd`, built by `canaryd.mk`. One thread sleeps to `canary_deadline()`, asks `canary_due()`, sends `SENTRY_CANARY_TICK` over a kept connection to `/dev/sentry/canary`, and gives the result to `canary_sent()`. The deny test is off: spike S2 showed that sentryd's permission check on each tick is reported by libsecpolev. canaryd runs at the priority its launcher gives it and raises nothing. On `CANARY_STOP` it exits with status 1, and the supervisor restarts it.

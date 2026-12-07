@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "../ossl_fail.h"
+#include "fake_domain.h"
 #include "tree.h"
 #include "unity.h"
 #include "vault_store.h"
@@ -141,6 +142,7 @@ void setUp(void)
     TEST_ASSERT_NOT_NULL(mkdtemp(root));
     memset(&env, 0, sizeof env);
     env.root = root;
+    env.domain = fdom_reset();
     env.perm = (vaultd_perm_ops_t){perm, NULL};
     env.audit = (vaultd_audit_ops_t){sign, NULL};
     env.events = (vaultd_report_ops_t){rec_event, NULL};
@@ -630,7 +632,7 @@ static void test_destroy_all_locks_first(void)
     TEST_ASSERT_EQUAL_UINT32(GB_EBUSY,
                              vaultd_handle(&vd, GB_SUB_VAULT_DESTROY_ALL, NULL, &req, &rep));
     TEST_ASSERT_EQUAL_UINT32(0, vd.active);
-    TEST_ASSERT_EQUAL_size_t(0, vd.vkey.len);
+    TEST_ASSERT_EQUAL_size_t(0, vd.rkey.len);
 }
 
 /* review R8: an unlock that runs out of memory inside OpenSSL is GB_EBUSY,
@@ -663,6 +665,219 @@ static void test_start_state_write_owed(void)
     vaultd_tick(&vd);
     TEST_ASSERT_FALSE(vd.state_owed);
     TEST_ASSERT_EQUAL_INT(1, state_flag());
+}
+
+/* S1: a vault is an encryption domain. Create makes domain d under a key
+ * derived from the vault key (never the vault key itself, never the record
+ * key, never another driver's), gives it the vault directory and leaves it
+ * locked; unlock opens it only with the right key; lock locks it. */
+/* UT-M5-04 */
+static void test_domain_lifecycle(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(4));
+    TEST_ASSERT_TRUE(fdom.exists[4]);
+    TEST_ASSERT_FALSE(fdom.unlocked[4]); /* created locked */
+    char dir[128];
+    path_in_vault(dir, sizeof dir, 4, "");
+    TEST_ASSERT_EQUAL_STRING(dir, fdom.dir[4]);
+    TEST_ASSERT_EQUAL_size_t(64, fdom.key[4].len);
+    uint8_t vkey[32];
+    key_for(4, 0, vkey);
+    TEST_ASSERT_TRUE(memcmp(fdom.key[4].b, vkey, 32) != 0);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(5));
+    TEST_ASSERT_TRUE(memcmp(fdom.key[4].b, fdom.key[5].b, 64) != 0);
+
+    open_vault(4);
+    TEST_ASSERT_TRUE(fdom.unlocked[4]);
+    TEST_ASSERT_EQUAL_size_t(32, vd.rkey.len);
+    TEST_ASSERT_TRUE(memcmp(vd.rkey.b, vkey, 32) != 0);
+    TEST_ASSERT_TRUE(memcmp(vd.rkey.b, fdom.key[4].b, 32) != 0);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, driver_cmd(GB_SUB_VAULT_LOCK, 4));
+    TEST_ASSERT_FALSE(fdom.unlocked[4]);
+    TEST_ASSERT_EQUAL_size_t(0, vd.rkey.len);
+
+    /* a wrong key leaves it locked */
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, vkey_cmd(GB_SUB_VAULT_UNLOCK, 4, 9, GB_F_REAUTH));
+    TEST_ASSERT_FALSE(fdom.unlocked[4]);
+    TEST_ASSERT_EQUAL_UINT32(0, vd.active);
+    /* the domain opens but the check file does not: locked again */
+    char chk[128];
+    path_in_vault(chk, sizeof chk, 4, "/check");
+    FILE *f = fopen(chk, "r+b");
+    TEST_ASSERT_NOT_NULL(f);
+    TEST_ASSERT_EQUAL_INT(0, fseek(f, 20, SEEK_SET));
+    const int c = fgetc(f);
+    TEST_ASSERT_EQUAL_INT(0, fseek(f, 20, SEEK_SET));
+    TEST_ASSERT_EQUAL_INT(c ^ 1, fputc(c ^ 1, f));
+    TEST_ASSERT_EQUAL_INT(0, fclose(f));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, unlock(4));
+    TEST_ASSERT_FALSE(fdom.unlocked[4]);
+    /* a vault whose domain is gone opens nothing */
+    fdom.exists[5] = false;
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, unlock(5));
+    /* lock of a vault that is not open still locks its domain */
+    fdom.unlocked[5] = true;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, driver_cmd(GB_SUB_VAULT_LOCK, 5));
+    TEST_ASSERT_FALSE(fdom.unlocked[5]);
+}
+
+/* S1, no silent downgrade: a vault partition that cannot encrypt, or a
+ * master key size vaultd cannot give, stops vaultd; a restart locks every
+ * domain, whatever was left open. */
+/* UT-M5-04 */
+static void test_domain_start(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(3));
+    fdom.unlocked[3] = true; /* left open by a vaultd that died */
+    fdom.nops = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+    TEST_ASSERT_EQUAL_size_t(0, fdom_unlocked_count());
+    size_t locks = 0;
+    for (size_t i = 0; i < fdom.nops; i++)
+        locks += fdom.ops[i] == FD_LOCK;
+    TEST_ASSERT_EQUAL_size_t(GB_MAX_DRIVERS, locks);
+    /* at a start, a failed lock matters only for a vault's domain */
+    fdom.fail_lock = 50; /* no vault 50 */
+    nevents = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+    TEST_ASSERT_FALSE(vd.lock_owed[50]);
+    TEST_ASSERT_EQUAL_size_t(1, count_events(EV_SELF_LOCK)); /* the start record only */
+    fdom.fail_lock = 3;
+    fdom.unlocked[3] = true;
+    nevents = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+    TEST_ASSERT_TRUE(vd.lock_owed[3]);
+    TEST_ASSERT_EQUAL_size_t(2, count_events(EV_SELF_LOCK));
+    fdom.fail_lock = 0;
+    vaultd_tick(&vd);
+    TEST_ASSERT_FALSE(fdom.unlocked[3]);
+
+    fdom.no_crypto = true;
+    nevents = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, restart());
+    TEST_ASSERT_TRUE(vd.broken);
+    TEST_ASSERT_EQUAL_size_t(1, count_events(EV_SELF_LOCK));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, unlock(3));
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, create(8));
+    fdom.no_crypto = false;
+    fdom.key_size = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, restart());
+    fdom.key_size = GBC_KEY_MAX + 1u;
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, restart());
+    fdom.key_size = 32; /* another size the filesystem might take */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+    vaultd_env_t bad = env;
+    bad.domain.lock = NULL;
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, vaultd_init(&vd, &bad));
+    fdom.key_size = 64;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+}
+
+/* A domain that does not lock is said once (HIGH), retried by the tick, and
+ * never stops the record key being wiped. The lock answers GB_EBUSY, and no
+ * other domain opens while it is owed, so two are never open at once. */
+/* UT-M5-04 */
+static void test_domain_lock_owed(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(6));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(9));
+    open_vault(6);
+    fdom.fail_lock = 6;
+    nevents = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, driver_cmd(GB_SUB_VAULT_LOCK, 6));
+    TEST_ASSERT_EQUAL_size_t(0, vd.rkey.len);
+    TEST_ASSERT_TRUE(fdom.unlocked[6]);
+    TEST_ASSERT_TRUE(vd.lock_owed[6]);
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, driver_cmd(GB_SUB_VAULT_LOCK, 6)); /* still owed */
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, unlock(9));
+    TEST_ASSERT_FALSE(fdom.unlocked[9]);
+    vaultd_tick(&vd);
+    TEST_ASSERT_TRUE(fdom.unlocked[6]);
+    TEST_ASSERT_EQUAL_size_t(1, count_events(EV_SELF_LOCK)); /* said once */
+    fdom.fail_lock = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, unlock(9)); /* the owed lock is tried first */
+    TEST_ASSERT_FALSE(fdom.unlocked[6]);
+    TEST_ASSERT_FALSE(vd.lock_owed[6]);
+    TEST_ASSERT_EQUAL_size_t(1, fdom_unlocked_count());
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, driver_cmd(GB_SUB_VAULT_LOCK, 9));
+    /* the tick also clears an owed lock; shutdown tries once more */
+    open_vault(6);
+    fdom.fail_lock = 6;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, driver_cmd(GB_SUB_VAULT_LOCK, 6));
+    fdom.fail_lock = 0;
+    vaultd_tick(&vd);
+    TEST_ASSERT_FALSE(vd.lock_owed[6]);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, unlock(6));
+    fdom.fail_lock = 6;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, driver_cmd(GB_SUB_VAULT_LOCK, 6));
+    fdom.fail_lock = 0;
+    vaultd_shutdown(&vd);
+    TEST_ASSERT_EQUAL_size_t(0, fdom_unlocked_count());
+}
+
+/* Destroy removes the domain (its keys) before the files: crypto-erase
+ * first. A remove that fails leaves the vault, so the caller's retry
+ * finishes it. A domain with no vault (a create cut short) is cleared by
+ * the next create; a create whose directory cannot take the domain leaves
+ * neither. */
+/* UT-M5-04 */
+static void test_domain_destroy_and_leftovers(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(7));
+    open_vault(7);
+    fdom.fail_remove = 7;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, driver_cmd(GB_SUB_VAULT_DESTROY, 7));
+    TEST_ASSERT_TRUE(vd.exists[7]);
+    TEST_ASSERT_FALSE(fdom.unlocked[7]); /* locked first */
+    fdom.fail_remove = 0;
+    fdom.nops = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, driver_cmd(GB_SUB_VAULT_DESTROY, 7));
+    TEST_ASSERT_FALSE(fdom.exists[7]);
+    TEST_ASSERT_EQUAL_INT(FD_REMOVE, fdom.ops[0]);
+    char p[128];
+    path_in_vault(p, sizeof p, 7, "");
+    struct stat sb;
+    TEST_ASSERT_NOT_EQUAL_INT(0, lstat(p, &sb));
+
+    /* a domain left by a create cut short */
+    gb_key_t junk;
+    memset(&junk, 0x11, sizeof junk);
+    junk.len = 64;
+    fdom.exists[9] = true;
+    fdom.key[9] = junk;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(9));
+    TEST_ASSERT_TRUE(memcmp(fdom.key[9].b, junk.b, 64) != 0);
+    open_vault(9);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, driver_cmd(GB_SUB_VAULT_LOCK, 9));
+    /* the directory cannot take the domain */
+    fdom.fail_assign = true;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, create(10));
+    TEST_ASSERT_FALSE(fdom.exists[10]);
+    TEST_ASSERT_FALSE(vd.exists[10]);
+    path_in_vault(p, sizeof p, 10, "");
+    TEST_ASSERT_NOT_EQUAL_INT(0, lstat(p, &sb));
+    fdom.fail_assign = false;
+    fdom.fail_add = true;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, create(10));
+    TEST_ASSERT_NOT_EQUAL_INT(0, lstat(p, &sb));
+    fdom.fail_add = false;
+    /* a create cut short whose domain will not go either: it is locked */
+    fdom.fail_assign = true;
+    fdom.fail_remove = 10;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, create(10));
+    TEST_ASSERT_TRUE(fdom.exists[10]);
+    TEST_ASSERT_FALSE(fdom.unlocked[10]);
+    fdom.fail_assign = false;
+    fdom.fail_remove = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(10));
+    /* a vault on disk that the table does not know is never erased by a
+     * create: the disk is asked before the domain is removed */
+    vd.exists[10] = false;
+    fdom.nops = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, create(10));
+    TEST_ASSERT_EQUAL_size_t(0, fdom.nops);
+    TEST_ASSERT_TRUE(fdom.exists[10]);
+    vd.exists[10] = true;
 }
 
 /* DESTROY_ALL cut off by a restart: the run file keeps the totals, tick
@@ -1324,5 +1539,9 @@ int main(void)
     RUN_TEST(test_destroy_all_locks_first);
     RUN_TEST(test_memory_failure_is_not_a_wrong_key);
     RUN_TEST(test_start_state_write_owed);
+    RUN_TEST(test_domain_lifecycle);
+    RUN_TEST(test_domain_start);
+    RUN_TEST(test_domain_lock_owed);
+    RUN_TEST(test_domain_destroy_and_leftovers);
     return UNITY_END();
 }

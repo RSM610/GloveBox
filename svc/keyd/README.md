@@ -6,6 +6,8 @@ Driver login, enrolment, phone and recovery wrappers (SR-30), handover (SR-33). 
 | --- | --- |
 | `keystore.h`, `keystore.c` | Raw-partition keystore: 512-byte slots, each with version, slot number, generation and SHA-256 check, kept twice (202 slots, 103,424 bytes). Slot 0 is the header (device secret, handover state, owner); slots 1 to 100 are drivers. |
 | `keyd.h`, `keyd_core.c` | Command logic (validation step 6). vaultd and the event reporter are passed in as function tables, so the logic runs and is tested on the host. |
+| `keyd_main.c` | The QNX side (QNX only): the keystore partition, the resource manager for `/dev/keyd`, vaultd's admin channel, the reports |
+| `keyd.mk` | QNX build: `make -f svc/keyd/keyd.mk [ARCH=x86_64\|aarch64le]` |
 
 Rules the code keeps:
 
@@ -31,4 +33,13 @@ Rules the code keeps:
 - `keyd_handle` checks the message shape again, so a direct call with a bad field is refused (and wiped) before keyd uses it.
 - `keyd_t` is not thread-safe: the resource manager holds one mutex around every call. A login runs scrypt with up to 256 MiB (`GBC_KDF_MAX_MEM`, the same bound OpenSSL is given), so only one runs at a time.
 
-There is no QNX resource manager or vaultd client yet, so keyd does not run on the target on its own. The core's event reports return nothing, so the QNX side must not lose one: a report sentryd cannot take goes to auditd (`AUDIT_SELF`), and one neither can take waits in a queue and is retried, with a count of any that a full queue drops.
+## QNX side (`keyd_main.c`)
+
+`keyd -k <keystore partition> -i <identity file> -s <state dir>`
+
+- One channel, `keyd_ch_t` at `/dev/keyd`, one server thread, one mutex around the core. keyd's calls to vaultd's admin channel run under it; vaultd never calls keyd, so nothing waits in a circle.
+- keyd refuses to start when its keystore's epoch is not the identity file's (the boot-time erase did not finish), so a certificate never carries the wrong epoch.
+- Refusals at step 3 or later are reported as `EV_SECPOL_DENY` with the caller, the devctl and the path. Reports go through the shared queue and sender (see vaultd's README): never sent under keyd's lock, never dropped without a count.
+- keyd has no timer: lockouts are compared on each command, and a vault lock owed from the start is retried on each command.
+- Calls to vaultd wait at most 2 P; one that times out is `GB_EBUSY` and its connection is dropped. Requests and replies are wiped from the resource manager's buffers (see vaultd's README).
+- SIGTERM, SIGINT or SIGHUP, or a refused start: every secret in memory is wiped, the report queue gets 2 P to empty and what is left is counted on stderr, then keyd exits.

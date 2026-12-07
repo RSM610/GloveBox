@@ -9,6 +9,7 @@ UT-M1-02 unit gbproto
 UT-M1-03 fuzz gbproto
 UT-M3-01 unit gbrm
 UT-M3-02 fuzz gbrm
+UT-M3-03 unit gbsvc
 UT-M2-01 unit gbcrypto
 UT-M2-02 unit gbcrypto
 UT-M2-03 unit gbcrypto
@@ -21,6 +22,7 @@ UT-SR30-01 unit keyd
 UT-M5-01 unit vaultd
 UT-M5-02 unit vaultd
 UT-M5-03 unit vaultd
+UT-M5-04 unit vaultd
 UT-M6-01 unit auditd
 UT-M6-02 unit auditd
 UT-M6-03 unit auditd

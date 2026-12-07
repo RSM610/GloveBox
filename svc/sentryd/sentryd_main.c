@@ -82,8 +82,8 @@
 #include <sys/dispatch.h>
 #include <sys/resmgr.h>
 
-#include "gbapp.h"
 #include "gbrm.h"
+#include "gbsvc_qnx.h"
 #include "sentryd.h"
 #include "sentryd_glue.h"
 
@@ -203,7 +203,10 @@ static bool proc_info(pid_t pid, char type[GB_MAX_NAME], char name[GB_MAX_NAME])
             path[n] = '\0';
             const char *base = strrchr(path, '/');
             base = base != NULL ? base + 1 : path;
-            (void)snprintf(name, GB_MAX_NAME, "%s", base);
+            /* a name that does not fit is cut (the name is a hint; the type decides) */
+            const size_t keep = strnlen(base, GB_MAX_NAME - 1u);
+            memcpy(name, base, keep);
+            name[keep] = '\0';
         }
     }
     return true;
@@ -253,52 +256,12 @@ static void queue_input_must(const sentry_in_t *in)
     }
 }
 
-/* ---- calls to auditd and vaultd (run under g_core_lock) ---- */
+/* ---- calls to auditd and vaultd (run under g_core_lock) ----
+ * Kept connections with a bounded wait (gbq_call, svc/common): a hung
+ * auditd or vaultd costs one call, never sentryd's lock for good. */
 
-typedef struct {
-    int fd; /* kept open; -1 until opened, and again after a broken connection */
-} client_t;
-
-static client_t g_audit = {-1};
-static client_t g_vault = {-1};
-
-static bool tab3_errno(int e)
-{
-    return e == EOK || e == EINVAL || e == EPERM || e == EACCES || e == ENOENT || e == ENOSPC ||
-           e == EIO || e == EBUSY || e == EPROTO || e == EAGAIN;
-}
-
-/* gbapp's transport, with the connection kept between calls. Any errno
- * tab 3 does not list (EBADF after the server restarted, ...) drops the
- * connection, so the next call opens the path again. */
-static int client_xfer(void *ctx, const char *path, uint8_t sub, uint8_t *buf, size_t cap,
-                       size_t req_len, bool *opened)
-{
-    client_t *c = ctx;
-    *opened = false;
-    if (buf == NULL || cap < GB_WIRE_MAX || req_len > cap)
-        return EINVAL;
-    if (c->fd == -1) {
-        c->fd = open(path, O_RDWR | O_CLOEXEC);
-        if (c->fd == -1)
-            return errno;
-    }
-    *opened = true;
-    const int r = devctl(c->fd, (int)GB_DCMD(sub), buf, GB_WIRE_MAX, NULL);
-    if (!tab3_errno(r)) {
-        (void)close(c->fd);
-        c->fd = -1;
-    }
-    return r;
-}
-
-static gb_status_t client_call(client_t *c, const char *path, uint8_t sub, const gb_msg_t *req,
-                               gb_msg_t *rep)
-{
-    const gbapp_link_t l = {client_xfer, c};
-    const gbapp_result_t r = gbapp_call(&l, path, sub, req, rep);
-    return sentry_client_status(r.st, r.err, r.opened, r.bad_reply);
-}
+static gbq_client_t g_audit = GBQ_CLIENT("/dev/audit");
+static gbq_client_t g_vault = GBQ_CLIENT("/dev/vault/admin");
 
 static gb_status_t cb_append(void *ctx, const gb_event_t *e, uint64_t *seq)
 {
@@ -308,7 +271,7 @@ static gb_status_t cb_append(void *ctx, const gb_event_t *e, uint64_t *seq)
     req.u.event = *e;
     req.u.event.h.version = GB_PROTO_VERSION;
     req.u.event.h.type = GB_MT_EVENT;
-    const gb_status_t st = client_call(&g_audit, "/dev/audit", GB_SUB_AUDIT_APPEND, &req, &rep);
+    const gb_status_t st = gbq_call(&g_audit, GB_SUB_AUDIT_APPEND, &req, &rep);
     if (st == GB_OK)
         *seq = rep.u.seq_rep.seq;
     return st;
@@ -321,7 +284,7 @@ static gb_status_t cb_lockdown(void *ctx, uint32_t reason, uint64_t event_seq)
     (void)gbp_init(&req, GB_MT_LOCKDOWN_REQ);
     req.u.lockdown_req.reason = reason;
     req.u.lockdown_req.event_seq = event_seq;
-    return client_call(&g_vault, "/dev/vault/admin", GB_SUB_VAULT_LOCKDOWN, &req, &rep);
+    return gbq_call(&g_vault, GB_SUB_VAULT_LOCKDOWN, &req, &rep);
 }
 
 static gb_status_t cb_heartbeat(void *ctx, const gb_heartbeat_t *hb)
@@ -332,7 +295,7 @@ static gb_status_t cb_heartbeat(void *ctx, const gb_heartbeat_t *hb)
     req.u.heartbeat.seq = hb->seq;
     req.u.heartbeat.state = hb->state;
     req.u.heartbeat.drops_total = hb->drops_total;
-    return client_call(&g_vault, "/dev/vault/admin", GB_SUB_VAULT_HEARTBEAT, &req, &rep);
+    return gbq_call(&g_vault, GB_SUB_VAULT_HEARTBEAT, &req, &rep);
 }
 
 /* L2 and L3. The core asks only for app types; this checks again that the

@@ -1,5 +1,5 @@
 /*
- * vault_store.h - vaultd's on-disk layout (fallback encryption path).
+ * vault_store.h - vaultd's on-disk layout.
  *
  *   <root>/state                       LOCKDOWN flag, survives restarts
  *   <root>/sync                        empty, made by vs_init; on QNX Power-Safe,
@@ -18,6 +18,11 @@
  * that includes the directory), so a crash leaves the old or the new content.
  * Symlinks, and files where a directory belongs, are refused (GB_EBUSY).
  * This layer only moves bytes; vaultd_core.c does all the cryptography.
+ *
+ * On QNX each <ddd> directory is given driver d's encryption domain the
+ * moment it is made, before anything is created in it, so every class
+ * directory, the check file and every record inherit the domain (S1, tab
+ * 4). <root> itself, with state, sync and run, stays in no domain.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -45,6 +50,13 @@ gb_status_t vs_scan(const char *root, bool exists[GB_MAX_DRIVERS + 1u],
 /* Make <root>/<ddd>, every class directory and the check file.
  * GB_EBUSY if the driver's directory already exists. */
 gb_status_t vs_create(const char *root, gb_driver_id_t d, const uint8_t *check, size_t len);
+
+/* As vs_create, and assign(ctx, dir) runs on the new, empty <root>/<ddd>
+ * before anything is made in it (vaultd gives it the driver's encryption
+ * domain). If assign fails, the directory is removed and its status
+ * returned. */
+gb_status_t vs_create_in(const char *root, gb_driver_id_t d, const uint8_t *check, size_t len,
+                         gb_status_t (*assign)(void *ctx, const char *dir), void *ctx);
 
 gb_status_t vs_read_check(const char *root, gb_driver_id_t d, uint8_t *buf, size_t cap,
                           size_t *len);

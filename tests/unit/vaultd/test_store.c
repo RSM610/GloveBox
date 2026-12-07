@@ -4,8 +4,10 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -375,6 +377,50 @@ static void test_tmp_never_written_through(void)
     TEST_ASSERT_EQUAL_INT(0, unlink(outside));
 }
 
+/* the assign hook sees the new directory empty, before anything is made in
+ * it (on QNX: the domain goes on first, so everything inherits it); a hook
+ * that fails leaves no directory */
+static int assign_calls;
+static bool assign_saw_empty;
+static gb_status_t assign_status;
+static gb_status_t assign_probe(void *ctx, const char *dir)
+{
+    assign_calls++;
+    TEST_ASSERT_EQUAL_PTR(&assign_calls, ctx);
+    DIR *d = opendir(dir);
+    TEST_ASSERT_NOT_NULL(d);
+    int n = 0;
+    const struct dirent *e;
+    while ((e = readdir(d)) != NULL)
+        if (strcmp(e->d_name, ".") != 0 && strcmp(e->d_name, "..") != 0)
+            n++;
+    (void)closedir(d);
+    assign_saw_empty = n == 0;
+    return assign_status;
+}
+
+/* UT-M5-03 */
+static void test_create_assigns_first(void)
+{
+    assign_calls = 0;
+    assign_status = GB_OK;
+    TEST_ASSERT_EQUAL_UINT32(
+        GB_OK, vs_create_in(root, 12, CHECK, sizeof CHECK, assign_probe, &assign_calls));
+    TEST_ASSERT_EQUAL_INT(1, assign_calls);
+    TEST_ASSERT_TRUE(assign_saw_empty);
+    uint8_t buf[64];
+    size_t n = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, vs_read_check(root, 12, buf, sizeof buf, &n));
+    assign_status = GB_EBUSY;
+    TEST_ASSERT_EQUAL_UINT32(
+        GB_EBUSY, vs_create_in(root, 13, CHECK, sizeof CHECK, assign_probe, &assign_calls));
+    char p[96];
+    sub(p, sizeof p, "013");
+    struct stat sb;
+    TEST_ASSERT_NOT_EQUAL_INT(0, lstat(p, &sb)); /* nothing left behind */
+    TEST_ASSERT_EQUAL_UINT32(GB_ENOENT, vs_read_check(root, 13, buf, sizeof buf, &n));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -389,5 +435,6 @@ int main(void)
     RUN_TEST(test_sync_file);
     RUN_TEST(test_fsync_anchor);
     RUN_TEST(test_tmp_never_written_through);
+    RUN_TEST(test_create_assigns_first);
     return UNITY_END();
 }
