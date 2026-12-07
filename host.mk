@@ -4,7 +4,7 @@
 #   make -f host.mk [CC=clang] [WERROR=1] [SANITIZE=address,undefined] all
 #   make -f host.mk test        run every unit test, results in build/test-results/
 #                               (objects go to build/host-<cc>-<sanitize>/)
-#   make -f host.mk coverage    gcc + gcov line coverage of lib/ and svc/ (gate: 80%)
+#   make -f host.mk coverage    gcc + gcov line coverage of lib/, svc/, host/ and apps/ (gate: 80%)
 #   make -f host.mk fuzz        libFuzzer targets (clang only), in build/fuzz/
 #
 # SPDX-License-Identifier: Apache-2.0
@@ -24,7 +24,12 @@ ifeq ($(WERROR),1)
 WARN += -Werror
 endif
 
-CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g $(WARN) -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Isvc/sentryd -Isvc/canaryd -Ihost/gbverify -Ihost/gbcarve -fno-common \
+# The apps' cores (M11); their main.c and *_qnx.c files are QNX-only and
+# are built by apps/apps.mk.
+APP_INC := -Iapps/common -Iapps/malapp -Iapps/flooder -Iapps/crasher -Iapps/gbctl
+
+CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g $(WARN) -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Isvc/sentryd -Isvc/canaryd -Ihost/gbverify -Ihost/gbcarve \
+           $(APP_INC) -fno-common \
            -fstack-protector-strong -D_FORTIFY_SOURCE=2
 LDFLAGS :=
 ifneq ($(SANITIZE),none)
@@ -47,7 +52,9 @@ LIB_SRC := lib/gbproto/gbproto.c lib/gbproto/gbproto_check.c lib/gbrm/gbrm_acl.c
            svc/vaultd/vault_store.c svc/vaultd/vaultd_core.c \
            lib/gbaudit/gbaudit.c svc/auditd/auditd_core.c svc/sentryd/sentryd_core.c svc/sentryd/sentryd_health.c svc/canaryd/canaryd_core.c \
            host/gbverify/gbverify.c \
-           host/gbcarve/gbcarve.c
+           host/gbcarve/gbcarve.c \
+           apps/common/gbapp.c apps/malapp/malapp.c apps/flooder/flooder.c \
+           apps/crasher/crasher.c apps/gbctl/gbctl.c
 # libm: Unity uses isinf, which QNX keeps in libm, not libc
 LDLIBS  := -lcrypto -lm
 LIB_OBJ := $(LIB_SRC:%.c=$(BUILD)/%.o)
@@ -81,7 +88,7 @@ $(LIB): $(LIB_OBJ)
 	@mkdir -p $(dir $@)
 	$(AR) rcs $@ $^
 
-$(BUILD)/%.o: %.c $(wildcard include/*.h svc/*/*.h host/*/*.h)
+$(BUILD)/%.o: %.c $(wildcard include/*.h svc/*/*.h host/*/*.h apps/*/*.h)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -113,7 +120,7 @@ coverage:
 
 FUZZ_SRC := $(wildcard tests/fuzz/fuzz_*.c)
 FUZZ_BIN := $(FUZZ_SRC:tests/fuzz/%.c=build/fuzz/%)
-FUZZ_CFLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -g -O1 -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Isvc/sentryd -Isvc/canaryd -Ihost/gbverify -Ihost/gbcarve -fsanitize=fuzzer,address,undefined \
+FUZZ_CFLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -g -O1 -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Isvc/sentryd -Isvc/canaryd -Ihost/gbverify -Ihost/gbcarve $(APP_INC) -fsanitize=fuzzer,address,undefined \
                -fno-sanitize-recover=all
 
 fuzz: $(FUZZ_BIN) seeds

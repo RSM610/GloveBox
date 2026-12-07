@@ -16,12 +16,14 @@ You need gcc or clang, make and the OpenSSL 3 headers (`libssl-dev` on Debian or
 make -f host.mk test                              # gcc, warnings are errors (objects in build/host-gcc-none/)
 make -f host.mk CC=clang SANITIZE=address,undefined test
 sh tests/trace.sh build/test-results              # every required test ID passed
-make -f host.mk coverage                          # line coverage of lib/, svc/ and host/, gate 80%
+make -f host.mk coverage                          # line coverage of lib/, svc/, host/ and apps/, gate 80%
 make -f host.mk CC=clang fuzz                     # libFuzzer targets + seeds
 make -f host.mk tools                             # host tools: build/host-gcc-none/host/{gbverify,gbcarve}/...
 ```
 
-There is no QNX build file yet; `host.mk` is the only build.
+## Build for QNX
+
+`apps/apps.mk` builds the demo and attack apps and `gbctl` with qcc (QNX SDP 8.0); see `apps/README.md`. The services have no QNX side yet, so there is no QNX build for them.
 
 ## Layout
 
@@ -39,6 +41,11 @@ There is no QNX build file yet; `host.mk` is the only build.
 | `svc/sentryd/` | sentryd: rule engine (R01-R14 without R08), response ladder, monitor health, gap reconstruction, heartbeat |
 | `host/gbverify/` | gbverify: checks a copy of the car's audit log, or follows it as it grows |
 | `host/gbcarve/` | gbcarve: searches a raw disk image for markers, secret bytes and nonzero blocks |
+| `apps/common/` | The client the apps share: one request and its reply over a Glovebox path, and the QNX devctl transport |
+| `apps/navapp/`, `apps/phonesync/` | Benign demo apps: store, list and read the active driver's records |
+| `apps/malapp/`, `apps/crasher/`, `apps/tracegrab/`, `apps/flooder/` | Attack apps for scenarios S3, S4, S5 and S6 |
+| `apps/gbctl/` | gbctl: the login and handover CLI that stands in for the driver UI |
+| `apps/apps.mk` | QNX build of the apps (qcc) |
 | `tests/unit/` | Unity tests; the comment above each test names its tab 7 ID |
 | `tests/fuzz/` | libFuzzer targets and the seed generator |
 | `tests/test-ids.txt` | Tab 7 test IDs that must be covered; checked by `tests/trace.sh` |

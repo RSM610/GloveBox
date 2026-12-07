@@ -28,3 +28,4 @@ UT-M8-01 unit sentryd
 UT-M9-01 unit sentryd
 UT-M9-02 unit sentryd
 UT-M7-01 unit canaryd
+UT-M11-01 unit apps
