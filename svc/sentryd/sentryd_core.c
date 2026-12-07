@@ -542,6 +542,25 @@ static void on_death(sentry_t *s, const sentry_in_t *in, uint64_t t)
     p->used = false; /* the pid may be reused */
 }
 
+/* A refused devctl on sentryd's own paths: a permission check said no, as
+ * in R01, and it counts toward R10. */
+static void on_refused(sentry_t *s, const sentry_in_t *in, uint64_t t)
+{
+    sentry_proc_t *p = proc_get(s, in->pid, in->sec_type, t);
+    alert(s, p, EV_SECPOL_DENY, SEV_MEDIUM, 1, SENTRY_L1_ALERT, t, in, in->what); /* R01 */
+    probe(s, p, in->proc_name, t);
+}
+
+/* The QNX side's view has a hole: logged HIGH, never silent. */
+static void on_degraded(sentry_t *s, const sentry_in_t *in, uint64_t t)
+{
+    char d[GB_DETAIL_LEN];
+    (void)snprintf(d, sizeof d, "monitoring degraded: %s", in->what);
+    gb_event_t e;
+    sentry_rec_init(s, &e, EV_RESPONSE, SEV_HIGH, 0, t, 0, "", "", d);
+    (void)sentry_emit(s, &e);
+}
+
 static bool admin_sub(uint8_t sub)
 {
     return sub >= GB_SUB_VAULT_CREATE && sub <= GB_SUB_VAULT_HEARTBEAT;
@@ -648,6 +667,8 @@ static bool input_ok(const sentry_in_t *in)
     case SENTRY_IN_CANARY:
         return strcmp(in->sec_type, SENTRY_TYPE_CANARY) == 0;
     case SENTRY_IN_MONITOR_DOWN:
+    case SENTRY_IN_REFUSED:
+    case SENTRY_IN_DEGRADED:
         return in->what[0] != '\0';
     default:
         return true;
@@ -721,6 +742,12 @@ gb_status_t sentry_input(sentry_t *s, const sentry_in_t *in)
         break;
     case SENTRY_IN_CANARY:
         sentry_health_canary(s, in->time_ns, t);
+        break;
+    case SENTRY_IN_REFUSED:
+        on_refused(s, in, t);
+        break;
+    case SENTRY_IN_DEGRADED:
+        on_degraded(s, in, t);
         break;
     default:
         sentry_health_monitor_down(s, in->what, t);

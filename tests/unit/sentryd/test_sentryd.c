@@ -306,6 +306,60 @@ static void test_r01_denied_ability(void)
     TEST_ASSERT_EQUAL_UINT32(0, f.lockdowns);
 }
 
+/* a devctl refused on sentryd's own paths is R01 (MEDIUM, L1) and
+ * counts toward R10 with the other denials. */
+/* UT-M8-01 */
+static void test_refused_devctl(void)
+{
+    sentry_in_t in = in_secpol(SENTRY_IN_REFUSED, 1 * SEC, 610, "ui_t",
+                               "devctl SENTRY_CANARY_TICK step 4 refused", false);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, sentry_input(&S, &in));
+    const gb_event_t *e = first_rule(1);
+    TEST_ASSERT_NOT_NULL(e);
+    TEST_ASSERT_EQUAL_UINT32(EV_SECPOL_DENY, e->type);
+    TEST_ASSERT_EQUAL_UINT32(SEV_MEDIUM, e->sev);
+    TEST_ASSERT_EQUAL_INT32(610, e->pid);
+    TEST_ASSERT_EQUAL_STRING("ui_t", e->sec_type);
+    TEST_ASSERT_EQUAL_STRING("devctl SENTRY_CANARY_TICK step 4 refused", e->detail);
+    TEST_ASSERT_EQUAL_UINT32(0, f.nacts);
+    /* four more refusals and denials mixed within 10 s: R10 */
+    for (uint64_t i = 0; i < 2; i++) {
+        in.time_ns = 2 * SEC + i * SEC;
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, sentry_input(&S, &in));
+    }
+    ability(5 * SEC, 610, "ui_t", "mem_phys", true);
+    TEST_ASSERT_EQUAL_UINT32(0, count_rule(10));
+    ability(6 * SEC, 610, "ui_t", "mem_phys", true);
+    TEST_ASSERT_EQUAL_UINT32(1, count_rule(10));
+    /* ui_t is not an app: the L3 is logged as not taken, nothing is killed */
+    TEST_ASSERT_EQUAL_UINT32(0, f.nacts);
+    /* a refusal must name its command */
+    in.what[0] = '\0';
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, sentry_input(&S, &in));
+    S.bad_inputs = 0;
+}
+
+/* a hole in the QNX side's view (a snapshot not read whole, a full pid
+ * table) is a HIGH record, never silent, and moves no rule */
+/* UT-M8-01 */
+static void test_degraded_is_logged(void)
+{
+    sentry_in_t in =
+        in_secpol(SENTRY_IN_DEGRADED, 1 * SEC, 0, "", "introspection snapshot incomplete", false);
+    const uint32_t before = f.nrecs;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, sentry_input(&S, &in));
+    TEST_ASSERT_EQUAL_UINT32(before + 1u, f.nrecs);
+    const gb_event_t *e = &f.recs[f.nrecs - 1u];
+    TEST_ASSERT_EQUAL_UINT32(EV_RESPONSE, e->type);
+    TEST_ASSERT_EQUAL_UINT32(SEV_HIGH, e->sev);
+    TEST_ASSERT_EQUAL_STRING("monitoring degraded: introspection snapshot incomplete", e->detail);
+    TEST_ASSERT_EQUAL_UINT32(0, rules_fired());
+    TEST_ASSERT_EQUAL_UINT32(0, f.lockdowns);
+    in.what[0] = '\0'; /* it must say what */
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, sentry_input(&S, &in));
+    S.bad_inputs = 0;
+}
+
 /* UT-M8-01: an allowed ability is logged at L0 and fires nothing. */
 static void test_allowed_ability_is_l0(void)
 {
@@ -1040,6 +1094,8 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_r01_denied_ability);
+    RUN_TEST(test_refused_devctl);
+    RUN_TEST(test_degraded_is_logged);
     RUN_TEST(test_allowed_ability_is_l0);
     RUN_TEST(test_r02_trace_grab);
     RUN_TEST(test_r02_allowed_and_self);

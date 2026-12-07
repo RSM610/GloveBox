@@ -232,6 +232,25 @@ static void test_get_carries_no_value(void)
                                            GB_ROLE_APP, wire, n, &out, &step));
 }
 
+/* UT-M3-01: step 4 starts from the caller's type: only the fixed types have a role */
+static void test_role_from_type(void)
+{
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_UI, gbrm_role_from_type("ui_t"));
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_KEYD, gbrm_role_from_type("keyd_t"));
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_VAULTD, gbrm_role_from_type("vaultd_t"));
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_SENTRYD, gbrm_role_from_type("sentryd_t"));
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_CANARYD, gbrm_role_from_type("canaryd_t"));
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_TEST, gbrm_role_from_type("test_t"));
+    /* apps, unknown types, near misses and nothing at all have no role */
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_NONE, gbrm_role_from_type("untrusted_app_t"));
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_NONE, gbrm_role_from_type("navapp_t"));
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_NONE, gbrm_role_from_type("keyd_t "));
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_NONE, gbrm_role_from_type("keyd"));
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_NONE, gbrm_role_from_type("KEYD_T"));
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_NONE, gbrm_role_from_type(""));
+    TEST_ASSERT_EQUAL_INT(GB_ROLE_NONE, gbrm_role_from_type(NULL));
+}
+
 /* UT-M3-01: handover names no driver; removal must name one */
 static void test_handover_and_removal_targets(void)
 {
@@ -470,5 +489,6 @@ int main(void)
     RUN_TEST(test_sentry_report_types);
     RUN_TEST(test_list_class_must_match);
     RUN_TEST(test_null_arguments);
+    RUN_TEST(test_role_from_type);
     return UNITY_END();
 }

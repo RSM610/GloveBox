@@ -119,7 +119,19 @@ enum sentry_in_kind {
      * too). Only this proves the trace is alive. */
     SENTRY_IN_CANARY,
     SENTRY_IN_MONITOR_DOWN, /* SECPOLEV_EVENT_END while running: what = reason */
-    SENTRY_IN_KIND_LAST = SENTRY_IN_MONITOR_DOWN
+    /* A devctl on sentryd's own paths that libgbrm refused at step 3 or
+     * later, or that failed the canary's permission check, or a canary
+     * tick check from the wrong type or on the wrong object: what = what
+     * was refused, as the record says it. Tab 3 has keyd and vaultd report
+     * such refusals to sentryd; sentryd's own go straight to its rules
+     * (R01, R10). */
+    SENTRY_IN_REFUSED,
+    /* The QNX side lost part of its view: an introspection snapshot that
+     * could not be read whole, or a full pid table that pushed entries out.
+     * what = which. A HIGH record, so the gap in what sentryd knows is
+     * never silent. */
+    SENTRY_IN_DEGRADED,
+    SENTRY_IN_KIND_LAST = SENTRY_IN_DEGRADED
 };
 
 /* A vaultd report of EV_VAULT_ACCESS_DENIED carries the refused devctl
@@ -138,7 +150,8 @@ typedef struct {
     int32_t pid;      /* the process the event is about; 0 when unknown */
     char proc_name[GB_MAX_NAME];
     char sec_type[GB_MAX_NAME]; /* "" when unknown */
-    char what[GB_MAX_NAME];     /* ABILITY: ability name; PATH: path; MONITOR_DOWN: reason */
+    char what[GB_MAX_NAME];     /* ABILITY: ability; PATH: path; MONITOR_DOWN, DEGRADED: reason;
+                                 * REFUSED: what was refused */
     bool denied;                /* ABILITY and PATH */
     uint64_t dropped_total;     /* DROPS */
     gb_event_t report;          /* REPORT: pid and sec_type are the caller keyd or vaultd saw */

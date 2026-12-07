@@ -111,6 +111,24 @@ static bool event_unsealed(const gb_event_t *e)
            all_zero(e->sig, sizeof e->sig);
 }
 
+enum gb_role gbrm_role_from_type(const char *type)
+{
+    static const struct {
+        const char *name;
+        enum gb_role role;
+    } fixed[] = {
+        {"ui_t", GB_ROLE_UI},           {"keyd_t", GB_ROLE_KEYD},
+        {"vaultd_t", GB_ROLE_VAULTD},   {"sentryd_t", GB_ROLE_SENTRYD},
+        {"canaryd_t", GB_ROLE_CANARYD}, {"test_t", GB_ROLE_TEST},
+    };
+    if (type == NULL)
+        return GB_ROLE_NONE;
+    for (size_t i = 0; i < sizeof fixed / sizeof fixed[0]; i++)
+        if (strcmp(type, fixed[i].name) == 0)
+            return fixed[i].role;
+    return GB_ROLE_NONE;
+}
+
 static uint32_t source_of(enum gb_role role)
 {
     switch (role) {

@@ -67,6 +67,12 @@ enum gbrm_step {
     GBRM_STEP_FIELDS = 5
 };
 
+/* The role of a fixed Glovebox type (tab 5): ui_t, keyd_t, vaultd_t,
+ * sentryd_t, canaryd_t, test_t. Anything else, NULL and "" are GB_ROLE_NONE:
+ * app types are known only to vaultd, from its class grants, so a server
+ * that serves apps maps them itself. Exact match only. */
+enum gb_role gbrm_role_from_type(const char *type);
+
 /* NULL when sub is not a Glovebox command. */
 const struct gbrm_cmd *gbrm_lookup(uint8_t sub);
 

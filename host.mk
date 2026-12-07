@@ -50,7 +50,7 @@ endif
 LIB_SRC := lib/gbproto/gbproto.c lib/gbproto/gbproto_check.c lib/gbrm/gbrm_acl.c \
            lib/gbcrypto/gbcrypto.c svc/keyd/keystore.c svc/keyd/keyd_core.c \
            svc/vaultd/vault_store.c svc/vaultd/vaultd_core.c \
-           lib/gbaudit/gbaudit.c svc/auditd/auditd_core.c svc/sentryd/sentryd_core.c svc/sentryd/sentryd_health.c svc/canaryd/canaryd_core.c \
+           lib/gbaudit/gbaudit.c svc/auditd/auditd_core.c svc/sentryd/sentryd_core.c svc/sentryd/sentryd_health.c svc/sentryd/sentryd_glue.c svc/canaryd/canaryd_core.c \
            host/gbverify/gbverify.c \
            host/gbcarve/gbcarve.c \
            apps/common/gbapp.c apps/malapp/malapp.c apps/flooder/flooder.c \

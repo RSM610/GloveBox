@@ -23,7 +23,7 @@ make -f host.mk tools                             # host tools: build/host-gcc-n
 
 ## Build for QNX
 
-`apps/apps.mk` builds the demo and attack apps and `gbctl` with qcc (QNX SDP 8.0); see `apps/README.md`. The services have no QNX side yet, so there is no QNX build for them.
+`apps/apps.mk` builds the demo and attack apps and `gbctl` with qcc (QNX SDP 8.0); see `apps/README.md`. `svc/sentryd/sentryd.mk` builds sentryd the same way. keyd, vaultd, auditd and canaryd have no QNX side yet.
 
 ## Layout
 
@@ -39,7 +39,7 @@ make -f host.mk tools                             # host tools: build/host-gcc-n
 | `svc/vaultd/` | vaultd command logic and its encrypted record store |
 | `svc/auditd/` | auditd command logic: the signed, hash-chained security log |
 | `svc/canaryd/` | canaryd tick schedule: the monitor's heartbeat source |
-| `svc/sentryd/` | sentryd: rule engine (R01-R14 without R08), response ladder, monitor health, gap reconstruction, heartbeat |
+| `svc/sentryd/` | sentryd: rule engine (R01-R14 without R08), response ladder, monitor health, gap reconstruction, heartbeat, and its QNX side (`sentryd_main.c`, built by `sentryd.mk`) |
 | `host/gbverify/` | gbverify: checks a copy of the car's audit log, or follows it as it grows |
 | `host/gbcarve/` | gbcarve: searches a raw disk image for markers, secret bytes and nonzero blocks |
 | `apps/common/` | The client the apps share: one request and its reply over a Glovebox path, and the QNX devctl transport |
@@ -47,6 +47,7 @@ make -f host.mk tools                             # host tools: build/host-gcc-n
 | `apps/malapp/`, `apps/crasher/`, `apps/tracegrab/`, `apps/flooder/` | Attack apps for scenarios S3, S4, S5 and S6 |
 | `apps/gbctl/` | gbctl: the login and handover CLI that stands in for the driver UI |
 | `apps/apps.mk` | QNX build of the apps (qcc) |
+| `svc/sentryd/sentryd.mk` | QNX build of sentryd (qcc) |
 | `tests/unit/` | Unity tests; the comment above each test names its tab 7 ID |
 | `tests/fuzz/` | libFuzzer targets and the seed generator |
 | `tests/test-ids.txt` | Tab 7 test IDs that must be covered; checked by `tests/trace.sh` |

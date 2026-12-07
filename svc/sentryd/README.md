@@ -7,12 +7,15 @@ The rule engine, response ladder and self-monitoring of the intrusion sentry. Pa
 | `sentryd.h`, `sentryd_core.c` | M8: rules R01-R07 and R09-R12, the response ladder, the record cap, the queue for auditd outages, the baseline file parser |
 | `sentryd_health.c` | M9: health states, R13, R14, recovery, gap reconstruction, VAULT_HEARTBEAT, SENTRY_STATUS / SENTRY_REPORT / SENTRY_CANARY_TICK (step 6) |
 | `sentryd_int.h` | Helpers the two files share; not an interface |
+| `sentryd_glue.h`, `sentryd_glue.c` | The QNX side's parts that need no QNX: the devctl serve path, libsecpolev events to core inputs, event times, the pid table, the input queue, L2 stops, the boot counter, the baseline file, the command line (UT-M9-03) |
+| `sentryd_main.c` | The QNX side (QNX only): threads, libsecpolev, procmgr pulses, snapshots, the resource manager, calls to auditd and vaultd, L2 and L3 |
+| `sentryd.mk` | QNX build: `make -f svc/sentryd/sentryd.mk [ARCH=x86_64\|aarch64le]` |
 
-The core sees only normalized inputs (`sentry_in_t`), introspection snapshots and the sentryd devctls. The QNX side, still to come, turns libsecpolev events, procmgr create and death pulses, the libsecpolev drop counter and snapshots into these, and starts libsecpolev when the core asks. Spike S2 (round 2) showed that libsecpolev reports custom-permission checks (with the client's pid), channel-connect denials and POSIX denials, and that it names abilities `trace`, `prot_exec`, `clockset`, `channel_connect` and `iofunc/read`. The QNX side starts libsecpolev with 16 buffers and a 50 ms flush (`SENTRY_SECPOLEV_BUFFERS`, `SENTRY_SECPOLEV_FLUSH_MS`; tab 6), so an event reaches sentryd within the P/4 grace; S2 round 3 checks this. sentryd's policy needs `public_channel` and `allow_attach` of `/dev/name/local/_tracelog`, or libsecpolev can't start.
+The core sees only normalized inputs (`sentry_in_t`), introspection snapshots and the sentryd devctls. The QNX side (`sentryd_main.c`) turns libsecpolev events, procmgr create and death pulses, the libsecpolev drop counter and snapshots into these, and starts libsecpolev when the core asks. Spike S2 (round 2) showed that libsecpolev reports custom-permission checks (with the client's pid), channel-connect denials and POSIX denials, and that it names abilities `trace`, `prot_exec`, `clockset`, `channel_connect` and `iofunc/read`. The QNX side starts libsecpolev with 16 buffers and a 50 ms flush (`SENTRY_SECPOLEV_BUFFERS`, `SENTRY_SECPOLEV_FLUSH_MS`; tab 6), so an event reaches sentryd within the P/4 grace; S2 round 3 checks this. sentryd's policy needs `public_channel` and `allow_attach` of `/dev/name/local/_tracelog`, or libsecpolev can't start.
 
 | Rule | Input | Severity | Response |
 | --- | --- | --- | --- |
-| R01 ability denied | ability, denied | MEDIUM | L1 |
+| R01 ability denied | ability, denied; or a devctl on sentryd's own paths refused at tab 3 step 3 or later, or by the canary's permission check; or a `glovebox_canary` tick check that was denied, came from another type than `canaryd_t` or was made on another object type than `sentryd_t` | MEDIUM | L1 |
 | R02 trace grab | ability `trace` by any type but `sentryd_t`, denied or not | CRITICAL | L4 + L3 on the culprit |
 | R03 path attach denied | path, denied | HIGH | L3 |
 | R04 vault class denied | vaultd report `EV_VAULT_ACCESS_DENIED` not on the admin path | HIGH | L1 for an app in the baseline, L3 otherwise |
@@ -29,6 +32,7 @@ The core sees only normalized inputs (`sentry_in_t`), introspection snapshots an
 Rules the code keeps:
 
 - Each input fires at most one of R01-R07; R10 and R11 are counted on top. Inputs that fire nothing are logged at L0.
+- R10 counts sentryd's own refused devctls with the other denials (`SENTRY_IN_REFUSED`). keyd and vaultd report their refusals to sentryd (tab 3); sentryd's own go straight to its rules.
 - L2 and L3 act only on app processes (`untrusted_app_t` or an `app` type in the baseline), never on a service, a platform process, an unknown type or sentryd itself. A response that is not taken is logged as `EV_RESPONSE` saying so.
 - L4 sends `VAULT_LOCKDOWN` before the alert is logged (so with event_seq 0), then logs the alert, an `EV_RESPONSE` naming the alert's seq, and L3 on the culprit. A lockdown vaultd does not take is retried on every tick, with the first reason.
 - An L3 kill that fails locks the vaults: the attacking app is still running.
@@ -82,10 +86,38 @@ Other:
 
 - `VAULT_HEARTBEAT` goes out on every tick with the state, a rising seq and the drop total. If vaultd stops taking it, one HIGH record says so (vaultd locks itself after 3 periods), and one more when it is taken again.
 - A new libsecpolev session starts its drop counter at 0, so the core starts counting from 0 too.
+- `SENTRY_IN_DEGRADED` (from the QNX side: a `/proc` snapshot that could not be read whole, a full pid table) is one HIGH `EV_RESPONSE` saying "monitoring degraded"; it fires no rule.
 - `SENTRY_STATUS` reports `alerts_open` as the HIGH and CRITICAL alerts raised since sentryd started, and `lockdown = 1` once sentryd has asked for LOCKDOWN since it started; it cannot see when an owner login clears either.
 - A forged canary event needs the `canaryd_t` type, which only canaryd runs under (tab 2b TS8: staying undetected also needs a sentryd compromise).
 - Records are built in place; `rec_valid` still puts a `gb_msg_t` (about 4 KB) on the stack per record, so T4's stack must allow for it.
 
+## QNX side (tab 4)
+
+    sentryd -b <baseline file> -s <state dir> -f <F events/s>
+
+All three are required. F comes from the benchmark (tab 6); there is no built-in value. The state directory holds the boot counter (`boot`) and must be sentryd's own with no group or other access. A baseline or counter that does not read cleanly stops the start: vaultd then gets no heartbeat and locks itself.
+
+| Thread | Priority | Job |
+| --- | --- | --- |
+| T1 reader | FIFO 40 | `secpolev_wait_event()`, each event mapped (`sentry_map_event`) and queued; the drop counter read after each |
+| T2 process | FIFO 35 | procmgr create and death pulses; the pid arrives in the pulse (`SIGEV_MAKE_UPDATEABLE`); type and name read from `/proc` at create, kept in the pid table for the death |
+| T3 timer | FIFO 30 | sleeps to `sentry_next_wake()`, ticks, resumes L2 stops that are due, a snapshot of `/proc` every 5 P; reports a snapshot it could not read whole, or a full pid table, as `SENTRY_IN_DEGRADED` (once each time it starts) |
+| T4 rules | RR 20 | drains the queue into the core, then a drop reading |
+| S1, S2 | inherited | resource manager: `/dev/sentry/status` and `/dev/sentry/report` on one channel (`sentry_ch_t`), `/dev/sentry/canary` on another (`canary_ch_t`), because a channel has one type |
+
+- T1 and T2 only queue, so a slow auditd never stops the reader draining libsecpolev. The queue holds 4,096 inputs; an input it cannot hold is added to the drop total, so it is a drop gap (R12), never silent.
+- The drop total sent to the core is this session's: libsecpolev's count and the queue's losses, each from where it stood when monitoring last started (`sentry_drops_t`). Neither count is ever reset, so no loss is dropped or counted twice across a restart; a `MONITOR_DOWN` that waits for room in the queue is not a loss.
+- The pid table (1,024) remembers the last 256 deaths. A snapshot read before a death or a create pulse never overrides it, so a dead process is not put back.
+- Every call into the core holds one mutex. The calls the core makes back (auditd, vaultd, kill) run under it: if auditd or vaultd blocks, heartbeats stop and vaultd locks itself after 3 P.
+- Events: an ability test is `SENTRY_IN_ABILITY`, an attach or link `SENTRY_IN_PATH`. The `glovebox_canary`/`tick` check allowed for `canaryd_t` on object type `sentryd_t` is the canary; denied, from another type or on another object type it is `SENTRY_IN_REFUSED`, for R01. Other custom-permission checks are run by servers for a client, and the server reports its own refusals, so they are not taken twice. A type name too long to hold is unknown, never cut. An event's time is now minus its age in clock cycles.
+- Devctls: the caller's type comes from its connection (`ConnectClientInfoExt`), its role from `gbrm_role_from_type`, then `gbrm_validate`. A canary tick then passes `secpol_check_permission(glovebox_canary tick)` against sentryd's own type, which is also what makes the canary event. Errors go back as tab 3's errno with no reply body. Steps 1 and 2 are only counted.
+- L3 is SIGKILL; L2 is SIGSTOP and SIGCONT 5 s later. Both check first that the pid still has the type the rule named (a pid can be reused), and never touch pid 1 or sentryd. A stop is listed before it is made, so its resume is never lost; a stop that fails is taken off the list; a full list of 64 refuses the stop.
+- Calls to auditd and vaultd keep their connection and reopen it after a broken one. A call that never reached the server keeps a record queued; only auditd's own refusal drops it.
+- SIGTERM first resumes every process L2 stopped (if it still has the type it was stopped as), then ends monitoring (`SECPOLEV_SHUTDOWN_NOWAIT`: only the waiting thread may use IMMEDIATE) and exits; vaultd sees the heartbeat stop and locks. A flush runs only while libsecpolev is up, under the same lock as its shutdown.
+- The boot counter's directory is opened once, never through a link, checked on that handle, and every file in it is reached through the handle.
+- Policy (tab 5): `trace`, `public_channel`, `xprocess_query` (other processes' `/proc` files) and `signal` for `sentryd_t`; `allow_attach` of the three paths with their channel types and of `/dev/name/local/_tracelog`; `allow canaryd_t sentryd_t:glovebox_canary tick`. The image needs `libsecpolev.so.1`.
+- To check in spike (rule 23; the test plan's round 4): that `debug_process_t` has `type_id` on 8.0 (documented for 7.1), the position of the type id after the groups in `ConnectClientInfoExt`, that `secpolev_init` runs again after `SECPOLEV_EVENT_END`, that a process read at its create pulse already has its own type (not its parent's), that create and death notification needs no extra ability, and that the two paths of one channel and the canary path get the policy's channel types.
+
 ## Not built
 
-R15 (login brute force) is in tab 6 but not in the tab 0 baseline, so it is not built; keyd's own back-off covers it. There is no QNX resource manager (`sentryd_main.c`) yet.
+R15 (login brute force) is in tab 6 but not in the tab 0 baseline, so it is not built; keyd's own back-off covers it.

@@ -25,7 +25,7 @@
 
 #include "glovebox_msgs.h"
 
-#define GBC_KEY_MAX      64u /* largest key held: 512-bit XTS domain key */
+#define GBC_KEY_MAX      64u /* largest key held (a domain master key is at most this) */
 #define GBC_KEY_LEN      32u /* AES-256 and scrypt output */
 #define GBC_NONCE_LEN    12u /* AES-GCM nonce */
 #define GBC_TAG_LEN      16u /* AES-GCM tag */

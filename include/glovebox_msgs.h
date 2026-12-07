@@ -20,7 +20,7 @@
 #include <stdint.h>
 
 #define GB_PROTO_VERSION  1u
-#define GB_MAX_VKEY       64u   /* vault key: 64 B for XTS domains, 32 B otherwise (pending S1) */
+#define GB_MAX_VKEY       64u   /* vault key field; keys are 32 B (S1, Dec 7) */
 #define GB_MAX_REC        4096u /* bytes per vault record value */
 #define GB_MAX_NAME       48u
 #define GB_PIN_MAX        16u
@@ -28,7 +28,7 @@
 #define GB_FOB_MAX        32u
 #define GB_SHARE_LEN      32u  /* phone share; also the recovery code's 32 bytes */
 #define GB_RECOVERY_CHARS 52u  /* 32 bytes as Crockford base32 (13 groups of 4) */
-#define GB_MAX_DRIVERS    100u /* driver id = encryption domain 1..100 (pending S1: maybe 119) */
+#define GB_MAX_DRIVERS    100u /* driver id = encryption domain 1..100 (S1, Dec 7) */
 #define GB_LIST_PAGE      16u  /* record names per VAULT_LIST reply */
 #define GB_DETAIL_LEN     96u
 #define GB_AUX_LEN        64u

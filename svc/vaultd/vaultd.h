@@ -8,9 +8,11 @@
  * event reporter and the clock are passed in, so the same core runs in the
  * unit tests and in the QNX resource manager.
  *
- * Encryption path: the fallback of tab 4. Each record is AES-256-GCM sealed
- * under the driver's 32-byte vault key; lock = the key is wiped from memory.
- * The native encryption-domain path replaces only vault_store.c (pending S1).
+ * Encryption path (S1, decided Dec 7, tab 4): each driver's vault is a
+ * Power-Safe encryption domain (AES-256-XTS), and inside it each record stays
+ * AES-256-GCM sealed. This core does the record sealing, today under the
+ * driver's 32-byte vault key; lock = the key is wiped from memory. The
+ * domain calls and the HKDF key split of tab 4 come with the QNX side.
  *
  * SPDX-License-Identifier: Apache-2.0
  */

@@ -7,7 +7,12 @@ Per-driver vaults: create, unlock, lock, destroy, LOCKDOWN, the sentryd heartbea
 | `vaultd.h`, `vaultd_core.c` | Command logic (validation step 6): vault state, LOCKDOWN, permissions, record encryption, erase certificates |
 | `vault_store.h`, `vault_store.c` | On-disk layout: one directory per driver, one per class, atomic writes, the LOCKDOWN state file |
 
-Encryption path: the fallback of tab 4. Each record is sealed with AES-256-GCM under the driver's 32-byte vault key, bound to its driver, class and file name; record file names are a keyed hash, so a name is not visible without the key. Lock means the key is wiped from memory. Spike S1 decides whether QNX encryption domains replace `vault_store.c`; the commands stay the same.
+Encryption path (S1, decided Dec 7; tab 4 has the reasons): two layers.
+
+- Each driver's vault is its own Power-Safe encryption domain (number = driver id, 1 to 100), type AES-256-XTS, the standard mode for data at rest (IEEE 1619, NIST SP 800-38E). Lock is a hard lock with ENFORCE; destroy removes the domain, which destroys its key (crypto-erase), before the SR-33 partition overwrite. This comes with vaultd's QNX side.
+- Inside the domain each record stays sealed with AES-256-GCM, bound to its driver, class and file name, and record file names stay a keyed hash. XTS has no integrity check; GCM makes a changed record an error, never data, and keeps records sealed from any other process while the domain is unlocked. This is what `vaultd_core.c` does today.
+- keyd's vault key stays 32 bytes. vaultd splits it with HKDF-SHA256 (OpenSSL 3) into the domain's master key (as long as `fs_crypto_domain_key_size()` says) and a separate 32-byte record key, so no key does two jobs. Today's core seals with the vault key itself; the split comes with the QNX side.
+- No silent downgrade: if the vault partition has no encryption, vaultd stays in LOCKDOWN and reports it. Domain 0 (unencrypted) is never used.
 
 Rules the code keeps:
 
@@ -24,6 +29,6 @@ Rules the code keeps:
 - Every file is written to a fresh temporary file (a leftover at that name is removed, never written through), fsynced, renamed, and the directory fsynced.
 - `vaultd_handle` checks the message shape again (driver and class ranges, lengths), so a direct call never indexes by an unchecked field.
 - `vaultd_t` is not thread-safe: the resource manager holds one mutex around every call.
-- The fallback takes 32-byte vault keys only; keyd's `vkey_len` must be 32 with this path.
+- Vault keys are 32 bytes (S1); keyd's `vkey_len` is 32.
 
 There is no QNX resource manager (`vaultd_main.c`) yet, so vaultd does not run on the target on its own. The core's event reports return nothing, so the QNX side must not lose one: a report sentryd cannot take goes to auditd (`AUDIT_SELF`), and one neither can take waits in a queue and is retried, with a count of any that a full queue drops.

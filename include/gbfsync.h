@@ -18,7 +18,8 @@
  * write. The partitions vaultd and auditd write to must use neither; the
  * image build sets their mount options.
  *
- * Used by vaultd's store and auditd. Header-only, so no new library.
+ * Used by vaultd's store, auditd and sentryd's boot counter. Header-only,
+ * so no new library.
  *
  * SPDX-License-Identifier: Apache-2.0
  */

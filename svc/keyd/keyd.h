@@ -49,7 +49,7 @@ typedef struct {
     uint64_t (*now_s)(void *ctx); /* monotonic seconds */
     void *clock_ctx;
     gbc_scrypt_params_t scrypt;
-    uint32_t vkey_len; /* 32, or 64 for XTS domains (pending S1) */
+    uint32_t vkey_len; /* 32 (S1, Dec 7): vaultd derives the domain and record keys from it */
 } keyd_env_t;
 
 /* Not thread-safe: the resource manager serializes every call on one
