@@ -34,6 +34,7 @@ make -f host.mk tools                             # host tools: build/host-gcc-n
 | `include/gbrm.h`, `lib/gbrm/` | Which caller may send which command on which path; validation steps 1 to 5 |
 | `include/gbcrypto.h`, `lib/gbcrypto/` | All cryptography, over OpenSSL 3: driver key derivation (scrypt), vault key wrapping (AES-256-GCM), Ed25519, SHA-256, recovery codes |
 | `include/gbaudit.h`, `lib/gbaudit/` | Audit log format: record sealing (hash chain + Ed25519), erase certificates, log verification |
+| `include/gbfsync.h` | Makes a directory change durable; on QNX Power-Safe, where fsync() of a directory is refused, through a file on the same filesystem |
 | `svc/keyd/` | keyd command logic and its raw-partition keystore |
 | `svc/vaultd/` | vaultd command logic and its encrypted record store |
 | `svc/auditd/` | auditd command logic: the signed, hash-chained security log |

@@ -13,6 +13,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "gbfsync.h"
+
 static uint64_t now(const auditd_t *a)
 {
     return a->env.now_ns(a->env.clock_ctx);
@@ -60,7 +62,9 @@ static gb_status_t read_all_at(int fd, uint8_t *p, size_t n, uint64_t off, size_
     return GB_OK;
 }
 
-/* fsync the directory holding path, so a create or rename survives power loss. */
+/* fsync the directory holding path, so a create or rename survives power
+ * loss. path itself (a file auditd just made) is the anchor where fsync of a
+ * directory is refused (QNX Power-Safe; gbfsync.h). */
 static gb_status_t sync_dir_of(const char *path)
 {
     char dir[512];
@@ -77,13 +81,8 @@ static gb_status_t sync_dir_of(const char *path)
         memcpy(dir, path, n);
     }
     dir[n] = '\0';
-    const int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd < 0)
-        return io_status(errno);
-    const int r = fsync(fd);
-    const int e = errno;
-    (void)close(fd);
-    return r == 0 ? GB_OK : io_status(e);
+    const int e = gb_fsync_dir(dir, path);
+    return e == 0 ? GB_OK : io_status(e);
 }
 
 /* A file auditd keeps: regular, one link, owned by auditd's user, and not

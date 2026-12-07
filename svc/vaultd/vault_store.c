@@ -13,11 +13,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "gbfsync.h"
+
 #define VS_PATH_MAX 1024u
 #define VS_CHECK    "check"
 #define VS_STATE    "state"
 #define VS_RUN      "run"
 #define VS_TMP      ".tmp"
+#define VS_SYNC     "sync" /* fsync()ed for directory changes on QNX (gbfsync.h); vs_init makes it */
 
 static const uint8_t STATE_MAGIC[4] = {'G', 'B', 'V', 'S'};
 static const uint8_t RUN_MAGIC[4] = {'G', 'B', 'V', 'R'};
@@ -75,15 +78,23 @@ static bool name_ok(const char *name)
     return name[VS_NAME_LEN] == '\0';
 }
 
-static gb_status_t fsync_dir(const char *dir)
+/* Makes a change in dir durable. anchor is a file of ours on the same
+ * filesystem, used only where fsync() of a directory is refused (QNX
+ * Power-Safe; gbfsync.h). */
+static gb_status_t sync_dir_with(const char *dir, const char *anchor)
 {
-    const int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd < 0)
-        return from_errno(errno);
-    const int r = fsync(fd);
-    const int e = errno;
-    (void)close(fd);
-    return r == 0 ? GB_OK : from_errno(e);
+    const int e = gb_fsync_dir(dir, anchor);
+    return e == 0 ? GB_OK : from_errno(e);
+}
+
+/* The same, with the store's own sync file in root as the anchor. */
+static gb_status_t fsync_dir(const char *root, const char *dir)
+{
+    char anchor[VS_PATH_MAX];
+    const int n = snprintf(anchor, sizeof anchor, "%s/%s", root, VS_SYNC);
+    if (n < 0 || (size_t)n >= sizeof anchor)
+        return GB_EINVAL;
+    return sync_dir_with(dir, anchor);
 }
 
 static gb_status_t write_all(int fd, const uint8_t *p, size_t len)
@@ -101,7 +112,8 @@ static gb_status_t write_all(int fd, const uint8_t *p, size_t len)
     return GB_OK;
 }
 
-/* dir/leaf := data, through dir/leaf.tmp, fsync, rename, fsync dir. */
+/* dir/leaf := data, through dir/leaf.tmp, fsync, rename, fsync dir (with
+ * the new file as the anchor where that is refused). */
 static gb_status_t write_atomic(const char *dir, const char *leaf, const uint8_t *data, size_t len)
 {
     char tmp[VS_PATH_MAX], dst[VS_PATH_MAX];
@@ -126,7 +138,7 @@ static gb_status_t write_atomic(const char *dir, const char *leaf, const uint8_t
         (void)unlink(tmp);
         return st;
     }
-    return fsync_dir(dir);
+    return sync_dir_with(dir, dst);
 }
 
 static gb_status_t read_file(const char *path, uint8_t *buf, size_t cap, size_t *len)
@@ -251,7 +263,25 @@ gb_status_t vs_init(const char *root)
         return GB_EINVAL;
     /* vaultd's own directory, closed to everyone else: anyone who could add
      * or rename entries here could plant or move vaults */
-    return sb.st_uid == geteuid() && (sb.st_mode & (S_IRWXG | S_IRWXO)) == 0 ? GB_OK : GB_EPERM;
+    if (sb.st_uid != geteuid() || (sb.st_mode & (S_IRWXG | S_IRWXO)) != 0)
+        return GB_EPERM;
+    /* The sync file (gbfsync.h): made here, once, so it is never created in
+     * the middle of a delete; anything else in its place is refused. */
+    char p[VS_PATH_MAX];
+    const int n = snprintf(p, sizeof p, "%s/%s", root, VS_SYNC);
+    if (n < 0 || (size_t)n >= sizeof p)
+        return GB_EINVAL;
+    const int fd = open(p, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd >= 0)
+        (void)close(fd);
+    else if (errno != EEXIST)
+        return from_errno(errno);
+    if (lstat(p, &sb) != 0)
+        return from_errno(errno);
+    return S_ISREG(sb.st_mode) && sb.st_uid == geteuid() && sb.st_nlink == 1 &&
+                   (sb.st_mode & (S_IRWXG | S_IRWXO)) == 0
+               ? GB_OK
+               : GB_EBUSY;
 }
 
 gb_status_t vs_scan(const char *root, bool exists[GB_MAX_DRIVERS + 1u],
@@ -331,7 +361,7 @@ gb_status_t vs_create(const char *root, gb_driver_id_t d, const uint8_t *check, 
     if (st == GB_OK)
         st = write_atomic(dir, VS_CHECK, check, len);
     if (st == GB_OK)
-        st = fsync_dir(root);
+        st = fsync_dir(root, root);
     if (st != GB_OK && real_dir(dir) == GB_OK && empty_vault_dir(dir) == GB_OK)
         (void)rmdir(dir);
     return st;
@@ -375,13 +405,13 @@ gb_status_t vs_destroy(const char *root, gb_driver_id_t d)
         if (st == GB_OK && rename(dir, dead) != 0)
             st = from_errno(errno);
         if (st == GB_OK)
-            st = fsync_dir(root);
+            st = fsync_dir(root, root);
         if (st != GB_OK)
             return st;
     }
     /* Step 2: empty the marker. It stays until the certificate is signed. */
     st = empty_vault_dir(dead);
-    return st == GB_OK ? fsync_dir(dead) : st;
+    return st == GB_OK ? fsync_dir(root, dead) : st;
 }
 
 gb_status_t vs_dead_empty(const char *root, gb_driver_id_t d)
@@ -392,7 +422,7 @@ gb_status_t vs_dead_empty(const char *root, gb_driver_id_t d)
     gb_status_t st = dead_path(dead, root, d);
     if (st == GB_OK)
         st = empty_vault_dir(dead);
-    return st == GB_OK ? fsync_dir(dead) : st;
+    return st == GB_OK ? fsync_dir(root, dead) : st;
 }
 
 gb_status_t vs_dead_clear(const char *root, gb_driver_id_t d)
@@ -405,7 +435,7 @@ gb_status_t vs_dead_clear(const char *root, gb_driver_id_t d)
         return st;
     if (rmdir(dead) != 0)
         return from_errno(errno);
-    return fsync_dir(root);
+    return fsync_dir(root, root);
 }
 
 /* The class directory of a record, checked to be real directories. */
@@ -457,7 +487,7 @@ gb_status_t vs_del(const char *root, gb_driver_id_t d, uint32_t cls, const char 
         return st;
     if (unlink(p) != 0)
         return from_errno(errno);
-    return fsync_dir(cdir);
+    return fsync_dir(root, cdir);
 }
 
 gb_status_t vs_each(const char *root, gb_driver_id_t d, uint32_t cls,
@@ -579,5 +609,5 @@ gb_status_t vs_run_clear(const char *root)
         return GB_EINVAL;
     if (unlink(p) != 0 && errno != ENOENT)
         return from_errno(errno);
-    return fsync_dir(root);
+    return fsync_dir(root, root);
 }

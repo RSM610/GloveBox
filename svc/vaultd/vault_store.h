@@ -2,6 +2,8 @@
  * vault_store.h - vaultd's on-disk layout (fallback encryption path).
  *
  *   <root>/state                       LOCKDOWN flag, survives restarts
+ *   <root>/sync                        empty, made by vs_init; on QNX Power-Safe,
+ *                                      fsynced in place of a directory (gbfsync.h)
  *   <root>/<ddd>.dead/                 a destroyed vault whose erase certificate
  *                                      is not signed yet (empty once finished)
  *   <root>/<ddd>/check                 sealed check value: proves a vault key
@@ -11,7 +13,9 @@
  * <ddd> is the driver id in three digits, <c> the class number. Directories
  * are 0700 and files 0600, owned by vaultd's user. Every write goes to a
  * temporary file, is fsynced, then renamed over the target, and the
- * directory is fsynced, so a crash leaves the old or the new content.
+ * directory is fsynced (on QNX Power-Safe, which refuses that, a file of
+ * vaultd's on the same filesystem is fsynced instead, which makes a snapshot
+ * that includes the directory), so a crash leaves the old or the new content.
  * Symlinks, and files where a directory belongs, are refused (GB_EBUSY).
  * This layer only moves bytes; vaultd_core.c does all the cryptography.
  *
@@ -28,7 +32,9 @@
 
 #define VS_NAME_LEN 64u /* hex characters in a record file name */
 
-/* Create <root> if missing; GB_EINVAL if root is not an absolute path. */
+/* Create <root> if missing, and <root>/sync. GB_EINVAL if root is not an
+ * absolute path or not a directory, GB_EPERM if it is not vaultd's alone,
+ * GB_EBUSY if something other than vaultd's own empty file is at sync. */
 gb_status_t vs_init(const char *root);
 
 /* exists[d]: driver d's vault has a check file. dead[d]: a destroy of d

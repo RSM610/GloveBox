@@ -4,6 +4,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "gbfsync.h"
 #include "tree.h"
 #include "unity.h"
 #include "vault_store.h"
@@ -173,6 +175,9 @@ static void test_missing_directories(void)
     char gone[96];
     sub(gone, sizeof gone, "gone");
     TEST_ASSERT_EQUAL_UINT32(GB_OK, vs_init(gone));
+    char gone_sync[128];
+    (void)snprintf(gone_sync, sizeof gone_sync, "%s/sync", gone);
+    TEST_ASSERT_EQUAL_INT(0, unlink(gone_sync));
     TEST_ASSERT_EQUAL_INT(0, rmdir(gone));
     TEST_ASSERT_EQUAL_UINT32(GB_ENOENT, vs_create(gone, 1, CHECK, sizeof CHECK));
     TEST_ASSERT_NOT_EQUAL_INT(0, access(gone, F_OK));
@@ -278,6 +283,69 @@ static void test_symlinks_refused(void)
     TEST_ASSERT_EQUAL_INT(0, access(victim, F_OK));
 }
 
+/* vs_init makes <root>/sync, vaultd's own empty file, and refuses anything
+ * else in its place */
+/* UT-M5-03 */
+static void test_sync_file(void)
+{
+    char p[160], other[160];
+    sub(p, sizeof p, "sync");
+    struct stat sb;
+    TEST_ASSERT_EQUAL_INT(0, lstat(p, &sb));
+    TEST_ASSERT_TRUE(S_ISREG(sb.st_mode));
+    TEST_ASSERT_EQUAL_UINT32(0600u, sb.st_mode & 0777u);
+    TEST_ASSERT_EQUAL_INT64(0, sb.st_size);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, vs_init(root)); /* a second start keeps it */
+    TEST_ASSERT_EQUAL_INT(0, chmod(p, 0640));
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, vs_init(root));
+    TEST_ASSERT_EQUAL_INT(0, chmod(p, 0600));
+    sub(other, sizeof other, "sync2");
+    TEST_ASSERT_EQUAL_INT(0, link(p, other)); /* two links */
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, vs_init(root));
+    TEST_ASSERT_EQUAL_INT(0, unlink(other));
+    TEST_ASSERT_EQUAL_INT(0, unlink(p));
+    TEST_ASSERT_EQUAL_INT(0, symlink("/tmp", p));
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, vs_init(root));
+    TEST_ASSERT_EQUAL_INT(0, unlink(p));
+    TEST_ASSERT_EQUAL_INT(0, mkfifo(p, 0600));
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, vs_init(root));
+    TEST_ASSERT_EQUAL_INT(0, unlink(p));
+    TEST_ASSERT_EQUAL_INT(0, mkdir(p, 0700));
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, vs_init(root));
+    TEST_ASSERT_EQUAL_INT(0, rmdir(p));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, vs_init(root)); /* made again */
+}
+
+/* The anchor fsynced in place of a directory on QNX (gbfsync.h): only an
+ * existing regular file of ours, with one link, on the same device; never
+ * created, never a FIFO that would block */
+/* UT-M5-03 */
+static void test_fsync_anchor(void)
+{
+    char p[160], q[160];
+    sub(p, sizeof p, "sync");
+    struct stat sb;
+    TEST_ASSERT_EQUAL_INT(0, stat(root, &sb));
+    const dev_t dev = sb.st_dev;
+    TEST_ASSERT_EQUAL_INT(0, gb_fsync_anchor(p, dev));
+    TEST_ASSERT_EQUAL_INT(EXDEV, gb_fsync_anchor(p, dev + 1u));
+    TEST_ASSERT_EQUAL_INT(EINVAL, gb_fsync_anchor(NULL, dev));
+    sub(q, sizeof q, "missing");
+    TEST_ASSERT_EQUAL_INT(ENOENT, gb_fsync_anchor(q, dev));
+    TEST_ASSERT_EQUAL_INT(-1, access(q, F_OK)); /* not created */
+    TEST_ASSERT_EQUAL_INT(0, mkfifo(q, 0600));
+    TEST_ASSERT_NOT_EQUAL(0, gb_fsync_anchor(q, dev)); /* returns: ENXIO, no reader */
+    TEST_ASSERT_EQUAL_INT(0, unlink(q));
+    TEST_ASSERT_EQUAL_INT(0, symlink(p, q));
+    TEST_ASSERT_EQUAL_INT(ELOOP, gb_fsync_anchor(q, dev));
+    TEST_ASSERT_EQUAL_INT(0, unlink(q));
+    TEST_ASSERT_EQUAL_INT(0, link(p, q));
+    TEST_ASSERT_EQUAL_INT(EBUSY, gb_fsync_anchor(p, dev)); /* two links */
+    TEST_ASSERT_EQUAL_INT(0, unlink(q));
+    TEST_ASSERT_EQUAL_INT(0, gb_fsync_dir(root, p));
+    TEST_ASSERT_EQUAL_INT(ENOENT, gb_fsync_dir(q, p));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -289,5 +357,7 @@ int main(void)
     RUN_TEST(test_destroy_marker);
     RUN_TEST(test_destroy_resumes);
     RUN_TEST(test_symlinks_refused);
+    RUN_TEST(test_sync_file);
+    RUN_TEST(test_fsync_anchor);
     return UNITY_END();
 }

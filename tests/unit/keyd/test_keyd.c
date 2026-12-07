@@ -921,7 +921,11 @@ static void test_keystore_file_rules(void)
     TEST_ASSERT_EQUAL_INT(-1, f.fd);
     /* a block device (the raw partition) gets the same owner and mode rule.
      * This part needs privilege to make the node and a device that opens
-     * (loop 0): where either is missing it is not run */
+     * (loop 0): where either is missing it is not run. It is host only:
+     * QNX's mknod() makes only directories and FIFOs, and its makedev()
+     * takes three arguments, so on QNX the block-device case is not
+     * covered here */
+#ifndef __QNX__
     char blk[sizeof path + 8];
     (void)snprintf(blk, sizeof blk, "%s.blk", path);
     if (mknod(blk, S_IFBLK | 0600, makedev(7, 0)) == 0) {
@@ -935,6 +939,7 @@ static void test_keystore_file_rules(void)
         }
         TEST_ASSERT_EQUAL_INT(0, unlink(blk));
     }
+#endif
 
     gb_driver_id_t d = 0;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
