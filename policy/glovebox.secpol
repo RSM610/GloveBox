@@ -1,0 +1,90 @@
+# glovebox.secpol - Glovebox security policy, hand-written part (tab 5).
+#
+# Stage 1 (P1) compiles this file alone into an open-mode image, and
+# learn.sh runs every service and app doing what it is allowed to do.
+# Stage 2 (P2) compiles this file followed by the reviewed rules
+# secpolgenerate learned (glovebox-learned.secpol) into the secure image.
+# See README.md in this folder. Any change needs a PR reviewed by two tracks.
+#
+# This file holds only what tab 5 decides and secpolgenerate can't learn:
+# the types, the custom permission classes, the channel type of each
+# server path, who may connect to which channel, who holds which custom
+# permission, and sentryd's trace grants. Everything a process needs just
+# to start and run (memory, files, slog2, the abilities each server
+# uses) comes from stage 1.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+# ---- process types (tab 5, Types) ----
+type supervisor_t;      # SLM launcher: not built yet, declared for the rules below
+type auditd_t;
+type vaultd_t;
+type keyd_t;
+type canaryd_t;
+type sentryd_t;
+type ui_t;              # gbctl, the driver UI
+type navapp_t;
+type phonesync_t;
+type untrusted_app_t;   # malapp, crasher, tracegrab, flooder: no grants
+type test_t;            # test harness; test images only, never the release image
+
+# ---- channel types (tab 3: one per server channel) ----
+type keyd_ch_t;
+type vault_admin_ch_t;
+type vault_data_ch_t;
+type audit_ch_t;
+type sentry_ch_t;
+type canary_ch_t;
+type sentry_trace_ch_t;  # libsecpolev's /dev/name/local/_tracelog (see the end)
+
+# ---- custom permission classes (tab 5) ----
+class vault {
+    contacts_read contacts_write
+    nav_read nav_write
+    devices_read devices_write
+    prefs_read prefs_write
+    tokens_own
+};
+# vault_admin and audit are in tab 5, but the code checks these commands by
+# the caller's type name (lib/gbrm), not with secpol_check_permission().
+# The classes and grants are kept so a later check can rely on them.
+class vault_admin { unlock lock create destroy lockdown heartbeat };
+class glovebox_canary { tick };
+class audit { append self sign_cert key_info };
+
+# ---- paths: each server attaches its own paths, relabelled to the channel type ----
+allow_attach keyd_t    /dev/keyd                                   keyd_ch_t;
+allow_attach vaultd_t  /dev/vault/admin                            vault_admin_ch_t;
+allow_attach vaultd_t  { /dev/vault/contacts /dev/vault/nav /dev/vault/devices
+                         /dev/vault/tokens /dev/vault/prefs }      vault_data_ch_t;
+allow_attach auditd_t  /dev/audit                                  audit_ch_t;
+allow_attach sentryd_t { /dev/sentry/status /dev/sentry/report }   sentry_ch_t;
+allow_attach sentryd_t /dev/sentry/canary                          canary_ch_t;
+
+# ---- who may connect to whom (tab 5; commands per caller: lib/gbrm) ----
+allow ui_t                                         keyd_ch_t:channel connect;
+allow { keyd_t sentryd_t }                         vault_admin_ch_t:channel connect;
+# untrusted apps may connect, so their refused requests reach vaultd and are reported
+allow { navapp_t phonesync_t untrusted_app_t }     vault_data_ch_t:channel connect;
+allow { keyd_t vaultd_t sentryd_t ui_t test_t }    audit_ch_t:channel connect;
+allow { keyd_t vaultd_t ui_t test_t }              sentry_ch_t:channel connect;
+allow canaryd_t                                    canary_ch_t:channel connect;
+
+# ---- custom permissions; the object type is the checking server's own ----
+allow navapp_t    vaultd_t:vault { nav_read nav_write prefs_read prefs_write tokens_own };
+allow phonesync_t vaultd_t:vault { contacts_read contacts_write devices_read devices_write
+                                   prefs_read prefs_write tokens_own };
+allow keyd_t      vaultd_t:vault_admin { unlock lock create destroy };
+allow sentryd_t   vaultd_t:vault_admin { lockdown heartbeat };
+allow canaryd_t   sentryd_t:glovebox_canary tick;
+allow sentryd_t   auditd_t:audit append;
+allow { keyd_t vaultd_t } auditd_t:audit self;
+allow vaultd_t    auditd_t:audit sign_cert;
+allow { test_t ui_t } auditd_t:audit key_info;
+
+# ---- added by hand: secpolgenerate can't learn these (spike S2, Dec 7) ----
+# Only sentryd_t holds trace, so no other process can take the trace system.
+allow sentryd_t self:ability { trace public_channel };
+# Once one of a type's paths names a channel type, all of them must
+# (secpolcompile), so the trace path gets one too. Nothing connects to it.
+allow_attach sentryd_t /dev/name/local/_tracelog sentry_trace_ch_t;

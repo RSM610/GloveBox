@@ -1,0 +1,21 @@
+# glovebox-test-launch.secpol - TEST IMAGES ONLY, never the release image.
+#
+# Lets the root shell (user_root_t, an ssh login as root) start the Glovebox
+# services and apps under their types with "on -T", as learn.sh and the
+# scenario scripts do. QNX lets a process move another into a type only if
+# it could gain every custom permission that type holds, so the shell also
+# gets gain_priv over them. In the release image only the launcher
+# (supervisor_t, not built yet) starts these types, and this file is left out.
+#
+# SPDX-License-Identifier: Apache-2.0
+
+allow user_root_t self:ability {
+    settypeid:auditd_t,vaultd_t,keyd_t,canaryd_t,sentryd_t,ui_t,navapp_t,phonesync_t,untrusted_app_t
+};
+allow user_root_t self:ability {
+    gain_priv:
+        audit:append:auditd_t, audit:self:auditd_t, audit:sign_cert:auditd_t, audit:key_info:auditd_t,
+        glovebox_canary:tick:sentryd_t,
+        vault:contacts_read:vaultd_t, vault:contacts_write:vaultd_t, vault:nav_read:vaultd_t, vault:nav_write:vaultd_t, vault:devices_read:vaultd_t, vault:devices_write:vaultd_t, vault:prefs_read:vaultd_t, vault:prefs_write:vaultd_t, vault:tokens_own:vaultd_t,
+        vault_admin:unlock:vaultd_t, vault_admin:lock:vaultd_t, vault_admin:create:vaultd_t, vault_admin:destroy:vaultd_t, vault_admin:lockdown:vaultd_t, vault_admin:heartbeat:vaultd_t
+};
