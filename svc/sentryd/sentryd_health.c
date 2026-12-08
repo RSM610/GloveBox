@@ -24,7 +24,7 @@ static uint64_t period(const sentry_t *s)
 
 static uint64_t grace(const sentry_t *s)
 {
-    return s->env.period_ns / SENTRY_GRACE_DIV;
+    return s->env.period_ns / SENTRY_GRACE_DEN * SENTRY_GRACE_NUM;
 }
 
 static uint64_t add_sat(uint64_t a, uint64_t b)
@@ -357,8 +357,10 @@ void sentry_health_canary(sentry_t *s, uint64_t ev_ns, uint64_t t)
     case GB_MON_GAP:
         if (!s->canary_seen || late)
             s->good_run = 0;
-        /* one per period: events closer together prove no more than one */
-        if (s->good_run == 0u || ev - s->canary_count_ns >= p - g) {
+        /* one per period: events closer together prove no more than one.
+         * Judged by the events' own times, so canaryd's jitter counts here
+         * and libsecpolev's delivery does not: not the grace. */
+        if (s->good_run == 0u || ev - s->canary_count_ns >= p - p / SENTRY_SPACING_DIV) {
             s->good_run++;
             s->canary_count_ns = ev;
         }

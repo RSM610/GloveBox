@@ -43,17 +43,26 @@
  * as missed: canaryd's jitter (UT-M7-01 allows 10%) plus libsecpolev's
  * delivery. A period is missed once the last canary event is more than
  * P + grace old; BLIND comes at 2 P + grace, when the QNX side sleeps to
- * sentry_next_wake(). */
-#define SENTRY_GRACE_DIV 4u /* grace = P / 4 */
+ * sentry_next_wake(). grace = 3 P / 5: 300 ms at P = 500 ms. S2 round 3
+ * measured libsecpolev's delivery at up to 277 ms under load, past the
+ * earlier P / 4 (125 ms). */
+#define SENTRY_GRACE_NUM 3u
+#define SENTRY_GRACE_DEN 5u
+_Static_assert(SENTRY_GRACE_NUM < SENTRY_GRACE_DEN, "the grace must stay under one period");
+
+/* Recovery counts canary events at least P - P / 4 apart by their own
+ * times (canaryd's jitter; UT-M7-01 allows 10%). */
+#define SENTRY_SPACING_DIV 4u
 
 /* What the QNX side passes to secpolev_init() (tab 6, decided Dec 7 from
- * spike S2). An event must reach sentryd within the grace, 125 ms at
+ * spike S2). An event must reach sentryd within the grace, 300 ms at
  * P = 500 ms. Round 2 measured 224 ms with a 100 ms flush, and lost events
- * with 4 buffers and a 20 ms flush; S2 round 3 checks these values. If they
- * fail, tab 6 falls back to libsecpolev's default flush and a longer P. */
+ * with 4 buffers and a 20 ms flush; S2 round 3 measured 92 to 277 ms with
+ * these values. */
 #define SENTRY_SECPOLEV_BUFFERS  16u
 #define SENTRY_SECPOLEV_FLUSH_MS 50u
-_Static_assert((uint64_t)SENTRY_SECPOLEV_FLUSH_MS * 1000000u < GB_PERIOD_NS / SENTRY_GRACE_DIV,
+_Static_assert((uint64_t)SENTRY_SECPOLEV_FLUSH_MS * 1000000u <
+                   GB_PERIOD_NS * SENTRY_GRACE_NUM / SENTRY_GRACE_DEN,
                "libsecpolev must flush well inside the canary grace");
 
 /* Records of severity MEDIUM or lower are capped per process per second, so

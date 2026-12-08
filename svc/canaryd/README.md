@@ -11,7 +11,7 @@ How the tick proves anything: sentryd checks a custom permission on each tick, a
 Rules the code keeps:
 
 - P must be `GB_PERIOD_NS`, the same value sentryd and vaultd are given; P outside 10 ms to 10 s is refused.
-- The first tick is due at once, so sentryd sees the canary as soon as canaryd starts (sentryd raises R13 if none comes within 2 P + P/4 of its own start).
+- The first tick is due at once, so sentryd sees the canary as soon as canaryd starts (sentryd raises R13 if none comes within 2 P + 3P/5 of its own start).
 - Deadlines sit on a fixed grid (start + n P). The QNX side sleeps to `canary_deadline()` with `clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME)`, so wake-up delays do not add up.
 - `canary_due()` answers `CANARY_WAIT` (woken early: sleep again), `CANARY_TICK` (send it) or `CANARY_STOP` (exit; SLM restarts canaryd and sentryd sees the silence meanwhile).
 - A late wake gives one tick, never a burst: grid slots that already passed are skipped and counted, and so is the next slot if it is less than P/2 away, so no two ticks are closer than P/2. sentryd sees the missing ticks.

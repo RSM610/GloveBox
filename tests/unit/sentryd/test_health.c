@@ -19,6 +19,7 @@
 #define SEC SENTRY_SEC_NS
 #define MS  1000000ull
 #define P   (500u * MS)
+#define G   (P / SENTRY_GRACE_DEN * SENTRY_GRACE_NUM) /* the grace: 300 ms */
 
 /* ---- fakes ---- */
 
@@ -974,7 +975,7 @@ static void test_gap_coalesced(void)
 }
 
 /* SR-08 as built: with the QNX side sleeping to sentry_next_wake(), SUSPECT
- * comes just after P + P/4 and BLIND exactly at 2 P + P/4 after the last
+ * comes just after P + G and BLIND exactly at 2 P + G after the last
  * canary event. */
 /* UT-M9-01 */
 static void test_blind_deadline(void)
@@ -984,16 +985,16 @@ static void test_blind_deadline(void)
     TEST_ASSERT_EQUAL_UINT64(t + P, sentry_next_wake(&S)); /* the next period comes first */
     sentry_tick(&S, t + P);                                /* no canary: not yet a miss */
     TEST_ASSERT_EQUAL_UINT32(GB_MON_HEALTHY, S.state);
-    TEST_ASSERT_EQUAL_UINT64(c + P + P / 4u + 1u, sentry_next_wake(&S)); /* the deadline first */
+    TEST_ASSERT_EQUAL_UINT64(c + P + G + 1u, sentry_next_wake(&S)); /* the deadline first */
     sentry_tick(&S, sentry_next_wake(&S));
     TEST_ASSERT_EQUAL_UINT32(GB_MON_SUSPECT, S.state);
-    TEST_ASSERT_EQUAL_UINT64(c + 2u * P + P / 4u, sentry_next_wake(&S));
-    sentry_tick(&S, c + 2u * P + P / 4u - 1u);
+    TEST_ASSERT_EQUAL_UINT64(c + 2u * P + G, sentry_next_wake(&S));
+    sentry_tick(&S, c + 2u * P + G - 1u);
     TEST_ASSERT_EQUAL_UINT32(GB_MON_SUSPECT, S.state);
-    sentry_tick(&S, c + 2u * P + P / 4u);
+    sentry_tick(&S, c + 2u * P + G);
     TEST_ASSERT_EQUAL_UINT32(GB_MON_BLIND, S.state);
     /* no deadline once the alert is out: the next period */
-    TEST_ASSERT_EQUAL_UINT64(c + 2u * P + P / 4u + P, sentry_next_wake(&S));
+    TEST_ASSERT_EQUAL_UINT64(c + 2u * P + G + P, sentry_next_wake(&S));
 }
 
 /* A canary event is judged by its own time: a stale one (buffered from
@@ -1008,7 +1009,7 @@ static void test_canary_own_time(void)
     TEST_ASSERT_EQUAL_UINT64(c, S.canary_ns);
     sentry_tick(&S, t + 2u * P);
     TEST_ASSERT_EQUAL_UINT32(GB_MON_SUSPECT, S.state);
-    canary(t + 2u * P - P - P / 2u); /* own time 1.5 P before now: stale */
+    canary(t + 2u * P - P - G - 1u); /* own time just over P + G before now: stale */
     TEST_ASSERT_EQUAL_UINT32(GB_MON_SUSPECT, S.state);
     sentry_in_t in;
     memset(&in, 0, sizeof in);
@@ -1040,7 +1041,7 @@ static void test_silence_in_gap_and_blind(void)
     uint64_t t = to_healthy(1 * SEC);
     drops(t + 1u, 1);
     TEST_ASSERT_EQUAL_UINT32(GB_MON_GAP, S.state);
-    sentry_tick(&S, S.canary_ns + 2u * P + P / 4u);
+    sentry_tick(&S, S.canary_ns + 2u * P + G);
     TEST_ASSERT_EQUAL_UINT32(GB_MON_BLIND, S.state);
     TEST_ASSERT_EQUAL_UINT32(1, count(EV_CANARY_MISS, 13));
 
@@ -1048,7 +1049,7 @@ static void test_silence_in_gap_and_blind(void)
     t = 1 * SEC;
     for (uint32_t i = 0; i < 3u; i++, t += P)
         good(t);
-    sentry_tick(&S, S.canary_ns + 2u * P + P / 4u);
+    sentry_tick(&S, S.canary_ns + 2u * P + G);
     TEST_ASSERT_EQUAL_UINT32(1, count(EV_CANARY_MISS, 13));
 }
 
