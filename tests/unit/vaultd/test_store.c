@@ -355,6 +355,12 @@ static void test_fsync_anchor(void)
     TEST_ASSERT_EQUAL_INT(0, unlink(q));
     TEST_ASSERT_EQUAL_INT(0, gb_fsync_dir(root, p));
     TEST_ASSERT_EQUAL_INT(ENOENT, gb_fsync_dir(q, p));
+    /* only a directory: a file or a FIFO in its place is refused, and the
+     * FIFO does not block the open */
+    TEST_ASSERT_EQUAL_INT(ENOTDIR, gb_fsync_dir(p, p));
+    TEST_ASSERT_EQUAL_INT(0, mkfifo(q, 0600));
+    TEST_ASSERT_EQUAL_INT(ENOTDIR, gb_fsync_dir(q, p));
+    TEST_ASSERT_EQUAL_INT(0, unlink(q));
 }
 
 /* review nit: a file left at a temporary name (here a hard link to a file

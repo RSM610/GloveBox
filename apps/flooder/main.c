@@ -27,7 +27,9 @@ static void sleep_until(void *ctx, uint64_t ns)
     (void)ctx;
     const struct timespec ts = {.tv_sec = (time_t)(ns / 1000000000u),
                                 .tv_nsec = (long)(ns % 1000000000u)};
-    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL) == EINTR) {
+    /* the flags argument is an int; QNX 8.0's TIMER_ABSTIME is the unsigned
+     * 0x80000000 */
+    while (clock_nanosleep(CLOCK_MONOTONIC, (int)TIMER_ABSTIME, &ts, NULL) == EINTR) {
     }
 }
 

@@ -591,7 +591,9 @@ static void test_resource_failure_is_busy(void)
     gb_key_t k, kek, vk, back, sk;
     uint8_t sealed[64], blob[GBC_NONCE_LEN + 32u + GBC_TAG_LEN], pt[64], sum[GBC_SHA256_LEN];
     uint8_t pub[GBC_ED25519_PUB], sig[GBC_ED25519_SIG];
-    static const uint8_t msg[16] = "sixteen byte msg";
+    /* 16 bytes, no terminating NUL: a byte list, not a string literal */
+    static const uint8_t msg[16] = {'s', 'i', 'x', 't', 'e', 'e', 'n', ' ',
+                                    'b', 'y', 't', 'e', ' ', 'm', 's', 'g'};
     const gbc_wrap_ctx_t ctx = {3u, GB_WRAP_PHONE, 1u};
     size_t n = 0, bn = 0;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, gbc_key_random(&k, 32));

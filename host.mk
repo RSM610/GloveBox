@@ -31,6 +31,13 @@ APP_INC := -Iapps/common -Iapps/malapp -Iapps/flooder -Iapps/crasher -Iapps/gbct
 CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g $(WARN) -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Isvc/sentryd -Isvc/canaryd -Ihost/gbverify -Ihost/gbcarve \
            $(APP_INC) -fno-common \
            -fstack-protector-strong -D_FORTIFY_SOURCE=2
+# The same tests built with qcc for the QNX target (round 4, step 3). QNX
+# 8.0 declares fstatvfs() and f_basetype (gbfsync.h) only under _QNX_SOURCE,
+# which -std=c11 and _POSIX_C_SOURCE turn off; the svc/*/*.mk builds set it
+# the same way.
+ifneq ($(findstring qcc,$(CC)),)
+CFLAGS  += -D_QNX_SOURCE
+endif
 LDFLAGS :=
 ifneq ($(SANITIZE),none)
 CFLAGS  += -fsanitize=$(SANITIZE) -fno-omit-frame-pointer -fno-sanitize-recover=all

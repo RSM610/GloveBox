@@ -300,8 +300,10 @@ resmgr_context_t *gbq_current_ctp(void)
     return g_ctp;
 }
 
+/* The reply header is struct _io_devctl_reply, the `o` half of io_devctl_t
+ * (<sys/iomsg.h>); QNX 8.0 has no io_devctl_reply_t typedef (round 4). */
 typedef struct {
-    io_devctl_reply_t o;
+    struct _io_devctl_reply o;
     uint8_t data[GB_WIRE_MAX];
 } devctl_reply_t;
 
@@ -329,7 +331,7 @@ int gbq_devctl(resmgr_context_t *ctp, io_devctl_t *msg, iofunc_ocb_t *ocb, const
     /* The payload (a PIN, a share, a vault key) also sits in the receive
      * buffer after the header: wiped now that it is copied out. The
      * buffer's size field is verify in spike. */
-    size_t held = ctp->info.msglen;
+    size_t held = ctp->info.msglen > 0 ? (size_t)ctp->info.msglen : 0u; /* signed on 8.0 */
     if (held > (size_t)ctp->msg_max_size)
         held = (size_t)ctp->msg_max_size;
     if (held > sizeof msg->i)

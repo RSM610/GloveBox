@@ -37,53 +37,26 @@ struct desc {
     size_t nfields;
 };
 
-#define MEMBER_SIZE(T, f) sizeof(((T *)0)->f)
-#define U16(T, f)                                                                                  \
-    {                                                                                              \
-        F_U16, offsetof(T, f), 2, 1                                                                \
-    }
-#define U32(T, f)                                                                                  \
-    {                                                                                              \
-        F_U32, offsetof(T, f), 4, 1                                                                \
-    }
-#define I32(T, f)                                                                                  \
-    {                                                                                              \
-        F_I32, offsetof(T, f), 4, 1                                                                \
-    }
-#define U64(T, f)                                                                                  \
-    {                                                                                              \
-        F_U64, offsetof(T, f), 8, 1                                                                \
-    }
-#define U32A(T, f, n)                                                                              \
-    {                                                                                              \
-        F_U32, offsetof(T, f), 4, (n)                                                              \
-    }
-#define BYTES(T, f)                                                                                \
-    {                                                                                              \
-        F_BYTES, offsetof(T, f), MEMBER_SIZE(T, f), 1                                              \
-    }
-#define STR(T, f)                                                                                  \
-    {                                                                                              \
-        F_STR, offsetof(T, f), MEMBER_SIZE(T, f), 1                                                \
-    }
-#define STRA(T, f, len, n)                                                                         \
-    {                                                                                              \
-        F_STR, offsetof(T, f), (len), (n)                                                          \
-    }
-#define FLEXLEN(T, f)                                                                              \
-    {                                                                                              \
-        F_FLEXLEN, offsetof(T, f), 4, 1                                                            \
-    }
-#define FLEXDATA(T, f)                                                                             \
-    {                                                                                              \
-        F_FLEXDATA, offsetof(T, f), MEMBER_SIZE(T, f), 1                                           \
-    }
+/* Field and table initializers, one line each. clang-format 18 (CI) and 20
+ * or later lay out a brace initializer in a macro differently, so these
+ * lines are left as written. */
+/* clang-format off */
+#define MEMBER_SIZE(T, f)  sizeof(((T *)0)->f)
+#define U16(T, f)          {F_U16, offsetof(T, f), 2, 1}
+#define U32(T, f)          {F_U32, offsetof(T, f), 4, 1}
+#define I32(T, f)          {F_I32, offsetof(T, f), 4, 1}
+#define U64(T, f)          {F_U64, offsetof(T, f), 8, 1}
+#define U32A(T, f, n)      {F_U32, offsetof(T, f), 4, (n)}
+#define BYTES(T, f)        {F_BYTES, offsetof(T, f), MEMBER_SIZE(T, f), 1}
+#define STR(T, f)          {F_STR, offsetof(T, f), MEMBER_SIZE(T, f), 1}
+#define STRA(T, f, len, n) {F_STR, offsetof(T, f), (len), (n)}
+#define FLEXLEN(T, f)      {F_FLEXLEN, offsetof(T, f), 4, 1}
+#define FLEXDATA(T, f)     {F_FLEXDATA, offsetof(T, f), MEMBER_SIZE(T, f), 1}
 
 #define NFIELDS(a)         (sizeof(a) / sizeof((a)[0]))
-#define DESC(name, T, arr) /* T documents the struct; layout comes from arr */                     \
-    {                                                                                              \
-        name, arr, NFIELDS(arr)                                                                    \
-    }
+/* T documents the struct; the layout comes from arr */
+#define DESC(name, T, arr) {name, arr, NFIELDS(arr)}
+/* clang-format on */
 
 static const struct field f_status_rep[] = {U32(gb_status_rep_t, st)};
 static const struct field f_seq_rep[] = {U32(gb_seq_rep_t, st), U64(gb_seq_rep_t, seq)};

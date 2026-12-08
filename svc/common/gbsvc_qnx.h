@@ -20,6 +20,7 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <time.h>
 
 #include <secpol/secpol.h> /* declares secpol_resmgr_attach() */
 #include <sys/neutrino.h>
@@ -41,6 +42,11 @@ void gbq_unlock(pthread_mutex_t *m);
 
 /* CLOCK_MONOTONIC in ns. */
 uint64_t gbq_now_ns(void);
+
+/* clock_nanosleep()'s flags argument is an int, but QNX 8.0 defines
+ * TIMER_ABSTIME as the unsigned 0x80000000 (round 4 build), so it is
+ * converted here, once. */
+#define GBQ_TIMER_ABSTIME ((int)TIMER_ABSTIME)
 
 /* The caller of a message: pid, security type and program name. A type
  * that cannot be read, or does not fit, is ""; so is a name. */
@@ -65,10 +71,10 @@ typedef struct {
     int fd;
 } gbq_client_t;
 
-#define GBQ_CLIENT(p)                                                                              \
-    {                                                                                              \
-        (p), -1                                                                                    \
-    }
+/* one line: clang-format 18 (CI) and 20 or later disagree on its layout */
+/* clang-format off */
+#define GBQ_CLIENT(p) {(p), -1}
+/* clang-format on */
 
 /* How long one call to another server may wait to be received and
  * answered: two periods. Longer, and the caller's own lock (sentryd's,

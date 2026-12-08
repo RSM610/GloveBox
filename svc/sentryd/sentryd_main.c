@@ -489,14 +489,15 @@ static int pulses_setup(void)
     const int coid = ConnectAttach(0, 0, g_pulse_chid, _NTO_SIDE_CHANNEL, 0);
     if (coid == -1)
         return errno;
+    /* a pulse's code and priority are short in struct sigevent */
     static const struct {
         unsigned flag;
-        int code;
+        short code;
     } want[] = {{PROCMGR_EVENT_PROCESS_CREATE, PULSE_CREATE},
                 {PROCMGR_EVENT_PROCESS_DEATH, PULSE_DEATH}};
     static struct sigevent ev[sizeof want / sizeof want[0]];
     for (size_t i = 0; i < sizeof want / sizeof want[0]; i++) {
-        SIGEV_PULSE_INIT(&ev[i], coid, SIGEV_PULSE_PRIO_INHERIT, want[i].code, 0);
+        SIGEV_PULSE_INIT(&ev[i], coid, (short)SIGEV_PULSE_PRIO_INHERIT, want[i].code, 0);
         SIGEV_MAKE_UPDATEABLE(&ev[i]); /* the pid arrives in sigev_value */
         if (MsgRegisterEvent(&ev[i], SYSMGR_COID) != 0)
             return errno;
@@ -582,7 +583,7 @@ static void *timer_thread(void *arg)
         const struct timespec ts = {.tv_sec = (time_t)(wake / SENTRY_SEC_NS),
                                     .tv_nsec = (long)(wake % SENTRY_SEC_NS)};
         int e;
-        while ((e = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL)) == EINTR) {
+        while ((e = clock_nanosleep(CLOCK_MONOTONIC, GBQ_TIMER_ABSTIME, &ts, NULL)) == EINTR) {
         }
         if (e != 0)
             fatal("clock_nanosleep", e);
@@ -678,8 +679,10 @@ static gb_status_t canary_gate(void *ctx, uint8_t sub)
     return secpol_check_permission(&ctp->info, g_self_type, g_tick_perm) == 0 ? GB_OK : GB_EPERM;
 }
 
+/* The reply header is struct _io_devctl_reply, the `o` half of io_devctl_t
+ * (<sys/iomsg.h>); QNX 8.0 has no io_devctl_reply_t typedef (round 4). */
 typedef struct {
-    io_devctl_reply_t o;
+    struct _io_devctl_reply o;
     uint8_t data[GB_WIRE_MAX];
 } devctl_reply_t;
 

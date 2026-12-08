@@ -334,9 +334,11 @@ void tearDown(void)
     (void)fclose(err);
     (void)fclose(codef);
     if (vd_up) {
+        /* cleared first: a failed removal must not make every later
+         * test's tearDown fail too (round 4 on QNX) */
+        vd_up = false;
         vaultd_shutdown(&vd);
         TEST_ASSERT_EQUAL_INT(0, tree_remove(root));
-        vd_up = false;
     }
 }
 

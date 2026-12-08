@@ -150,8 +150,9 @@ static void collect(FILE *f)
 
 static int run(const char *const *args, size_t nargs)
 {
+    static const char prog[] = "gbverify";
     char *argv[16];
-    argv[0] = (char *)(uintptr_t) "gbverify";
+    argv[0] = (char *)(uintptr_t)prog;
     for (size_t i = 0; i < nargs; i++)
         argv[i + 1u] = (char *)(uintptr_t)args[i];
     gbv_opts_t o;

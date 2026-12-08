@@ -94,8 +94,9 @@ static char out_text[8192];
 
 static int run(const char *const *args, size_t nargs)
 {
+    static const char prog[] = "gbcarve";
     char *argv[12];
-    argv[0] = (char *)(uintptr_t) "gbcarve";
+    argv[0] = (char *)(uintptr_t)prog;
     for (size_t i = 0; i < nargs; i++)
         argv[i + 1u] = (char *)(uintptr_t)args[i];
     gbc_opts_t o;

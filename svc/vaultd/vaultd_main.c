@@ -23,19 +23,22 @@
  *  - fs_crypto_check(), fs_crypto_domain_key_size(),
  *    fs_crypto_domain_add() (state 0: unlocked; FS_CRYPTO_TYPE_XTS),
  *    fs_crypto_domain_unlock() (FS_CRYPTO_REPLY_BAD_KEY for a wrong key),
- *    fs_crypto_domain_hard_lock() with FS_CRYPTO_HARD_LOCK_ACTION_ENFORCE
- *    (the page also spells it FS_CRYPTO_HARD_LOCK_ENFORCE: the name in
- *    <sys/fs_crypto.h> is verify in spike), fs_crypto_domain_remove(),
- *    fs_crypto_file_set_domain() on an empty directory. Each returns EOK or
- *    an errno and says more in *preply. libfscrypto.
+ *    fs_crypto_domain_hard_lock() with FS_CRYPTO_HARD_LOCK_ACTION_ENFORCE,
+ *    fs_crypto_domain_remove(), fs_crypto_file_set_domain() on an empty
+ *    directory. Each returns EOK or an errno and says more in *preply.
+ *    libfscrypto.
  *  - domain numbers 0..119; 0 is never encrypted and never used here.
- *  - verify in spike: what fs_crypto_domain_hard_lock() replies for a
- *    domain that does not exist (taken as NOENTRY; the core counts a failed
- *    start lock only for a vault's own domain either way).
+ *  - seen on the QNX 8.0 target (round 4, S1-5 to S1-12, with fsencrypt):
+ *    the flag in <sys/fs_crypto.h> is FS_CRYPTO_HARD_LOCK_ACTION_ENFORCE;
+ *    a hard lock of a domain that does not exist replies NOENTRY; a
+ *    hard-locked domain unlocks again with its key and holds against root
+ *    until then; a locked domain can be removed; an XTS domain takes a
+ *    64-byte key (fsencrypt key files); on a partition mounted without
+ *    crypto=enable, fsencrypt's check says "No support" and a domain
+ *    create fails with ENOTSUP. dom_check() takes anything but SUPPORTED
+ *    from fs_crypto_check() as no encryption, and the start is refused.
  *  - adding and removing a domain needs the group that owns the
  *    mountpoint: vaultd's user is in it (verify in spike).
- *  - verify in spike: fs_crypto_domain_unlock() opens a domain again after
- *    a hard lock; fs_crypto_domain_remove() works on a locked domain.
  *  - secpol_check_permission() on &ctp->info, the object being vaultd's own
  *    type: spike S2 (s2probe.c).
  *

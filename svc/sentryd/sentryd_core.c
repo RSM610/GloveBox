@@ -861,7 +861,8 @@ static bool parse_line(sentry_baseline_t *b, const char *line, size_t n)
             return false; /* a duplicate, or one type in two lists */
         const bool self = strcmp(name, SENTRY_TYPE_SELF) == 0;
         const bool untrusted = strcmp(name, SENTRY_TYPE_UNTRUSTED) == 0;
-        char(*list)[GB_MAX_NAME];
+        typedef char type_name_buf[GB_MAX_NAME];
+        type_name_buf *list;
         uint32_t *count;
         if (k == 0u) {
             if (self || untrusted)

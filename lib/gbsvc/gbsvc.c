@@ -8,7 +8,6 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -17,6 +16,11 @@
 #include <openssl/crypto.h>
 
 #include "gbfsync.h"
+
+/* Longest path built here. POSIX leaves PATH_MAX undefined where the limit
+ * is not fixed, and QNX 8.0 hides it under _POSIX_C_SOURCE, so the bound is
+ * our own; a longer path is refused. */
+#define GBSVC_PATH_CAP 1024u
 
 static uint32_t get32(const uint8_t *p)
 {
@@ -338,7 +342,7 @@ gb_status_t gbsvc_count_next(const char *dir, const char *name, uint32_t *count)
 {
     if (dir == NULL || count == NULL || !plain_name(name))
         return GB_EINVAL;
-    char path[PATH_MAX], tmp[80];
+    char path[GBSVC_PATH_CAP], tmp[80];
     const int a = snprintf(path, sizeof path, "%s/%s", dir, name);
     const int b = snprintf(tmp, sizeof tmp, "%s.new", name);
     if (a < 0 || (size_t)a >= sizeof path || b < 0 || (size_t)b >= sizeof tmp)

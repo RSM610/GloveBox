@@ -34,6 +34,9 @@
 #ifdef __QNX__
 #include <string.h>
 #include <sys/statvfs.h>
+#ifndef _QNX_SOURCE
+#error "gbfsync.h needs _QNX_SOURCE on QNX: fstatvfs() and f_basetype are declared only under it"
+#endif
 #endif
 
 /* fsync() of anchor, which must already exist as a regular file owned by
@@ -64,21 +67,35 @@ static inline int gb_fsync_anchor(const char *anchor, dev_t dev)
 /* Returns 0 when the change in `dir` is durable, else an errno value. */
 static inline int gb_fsync_dir(const char *dir, const char *anchor)
 {
-    const int fd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    /* Opened without O_DIRECTORY: on QNX 8.0, fstatvfs() of a descriptor
+     * opened with O_DIRECTORY fails with ENOSYS (round 4 target probe),
+     * which hid the Power-Safe case below. That it is a directory is
+     * checked on the descriptor instead; O_NONBLOCK keeps a FIFO put in
+     * its place from blocking the open. */
+    const int fd = open(dir, O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
     if (fd < 0)
         return errno;
-    int e = fsync(fd) == 0 ? 0 : errno;
+    struct stat sb;
+    int e;
+    if (fstat(fd, &sb) != 0) {
+        e = errno;
+    } else if (!S_ISDIR(sb.st_mode)) {
+        e = ENOTDIR;
+    } else {
+        e = fsync(fd) == 0 ? 0 : errno;
 #ifdef __QNX__
-    if (e == EINVAL) {
-        /* f_basetype names the filesystem type. "qnx6" for Power-Safe is
-         * what mount prints; the docs give no value. If it differs, this
-         * stays EINVAL and every store write fails closed. */
-        struct statvfs sv;
-        struct stat sb;
-        if (fstatvfs(fd, &sv) == 0 && strncmp(sv.f_basetype, "qnx6", 4) == 0 && fstat(fd, &sb) == 0)
-            e = gb_fsync_anchor(anchor, sb.st_dev);
+        /* Only an EINVAL from fsync() itself, on the directory checked
+         * above. f_basetype names the filesystem type: exactly "qnx6" for
+         * Power-Safe (round 4, QNX 8.0: /tmp, /data). Anything else stays
+         * EINVAL, and every store write fails closed. */
+        if (e == EINVAL) {
+            struct statvfs sv;
+            if (fstatvfs(fd, &sv) == 0 && strncmp(sv.f_basetype, "qnx6", sizeof sv.f_basetype) == 0)
+                e = gb_fsync_anchor(anchor, sb.st_dev);
+        }
+#endif
     }
-#else
+#ifndef __QNX__
     (void)anchor;
 #endif
     (void)close(fd);

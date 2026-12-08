@@ -48,7 +48,7 @@ int main(int argc, char **argv)
             break;
         const struct timespec ts = {.tv_sec = (time_t)(at / 1000000000u),
                                     .tv_nsec = (long)(at % 1000000000u)};
-        const int e = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL);
+        const int e = clock_nanosleep(CLOCK_MONOTONIC, GBQ_TIMER_ABSTIME, &ts, NULL);
         if (e != 0 && e != EINTR)
             gbq_fatal("clock_nanosleep", e);
         canary_act_t act;

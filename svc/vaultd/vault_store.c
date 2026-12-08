@@ -20,7 +20,8 @@
 #define VS_STATE    "state"
 #define VS_RUN      "run"
 #define VS_TMP      ".tmp"
-#define VS_SYNC     "sync" /* fsync()ed for directory changes on QNX (gbfsync.h); vs_init makes it */
+/* fsync()ed for directory changes on QNX (gbfsync.h); vs_init makes it */
+#define VS_SYNC "sync"
 
 static const uint8_t STATE_MAGIC[4] = {'G', 'B', 'V', 'S'};
 static const uint8_t RUN_MAGIC[4] = {'G', 'B', 'V', 'R'};
@@ -291,9 +292,12 @@ gb_status_t vs_init(const char *root)
     if (n < 0 || (size_t)n >= sizeof p)
         return GB_EINVAL;
     const int fd = open(p, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    /* Something already in its place is judged by the lstat below. With
+     * O_EXCL and O_NOFOLLOW, Linux reports a symlink there as EEXIST and
+     * QNX 8.0 as ELOOP (round 4); both end as GB_EBUSY. */
     if (fd >= 0)
         (void)close(fd);
-    else if (errno != EEXIST)
+    else if (errno != EEXIST && errno != ELOOP)
         return from_errno(errno);
     if (lstat(p, &sb) != 0)
         return from_errno(errno);
