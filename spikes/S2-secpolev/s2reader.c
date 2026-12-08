@@ -28,6 +28,8 @@
 #include <sys/syspage.h>
 
 #define MAX_SAMPLES 1000u
+/* the first events after start-up, reported apart in the STEADY line */
+#define STARTUP_EVENTS 3u
 
 enum kind_bit {
     K_ABILITY = 1u << 0,
@@ -49,6 +51,7 @@ struct opts {
     unsigned kinds;            /* -k: show only these kinds; 0 = all */
     bool denied_only;          /* -D: show only denied events */
     bool quiet;                /* -q: no per-event lines */
+    bool flush_on_signal;      /* -S: call secpolev_flush() on each SIGUSR1 (sentryd flushes after each canary check) */
 };
 
 static struct opts g_opt = {.buffers = 4, .flush_ms = 100, .pid = -1};
@@ -61,7 +64,7 @@ static void usage(void)
 {
     fputs("usage: s2reader [-b buffers] [-f flush_ms] [-F force_flush_ms] [-n events]\n"
           "                [-d seconds] [-l latency_samples] [-t type] [-p pid]\n"
-          "                [-a ability] [-k kind]... [-D] [-q]\n"
+          "                [-a ability] [-k kind]... [-D] [-q] [-S]\n"
           "  kind: ability, attach, link or custom\n",
           stderr);
 }
@@ -70,7 +73,7 @@ static int parse(int argc, char **argv)
 {
     int c;
     unsigned long v;
-    while ((c = getopt(argc, argv, "b:f:F:n:d:l:t:a:p:k:Dq")) != -1) {
+    while ((c = getopt(argc, argv, "b:f:F:n:d:l:t:a:p:k:DqS")) != -1) {
         switch (c) {
         case 'b':
             if (s2_parse_uint(optarg, 4096, &v) != 0 || v < 2)
@@ -126,6 +129,9 @@ static int parse(int argc, char **argv)
         case 'q':
             g_opt.quiet = true;
             break;
+        case 'S':
+            g_opt.flush_on_signal = true;
+            break;
         default:
             return -1;
         }
@@ -149,6 +155,25 @@ static void *flusher(void *arg)
         if (atomic_load(&g_stop))
             break;
         (void)secpolev_flush();
+    }
+    return NULL;
+}
+
+/* -S: flushes as soon as SIGUSR1 comes, as sentryd does right after the
+ * permission check that makes each canary event. */
+static sigset_t g_usr1;
+static pthread_t g_sigflusher;
+static bool g_sigflusher_on;
+
+static void *sigflusher(void *arg)
+{
+    (void)arg;
+    while (!atomic_load(&g_stop)) {
+        int sig = 0;
+        struct timespec ts = {.tv_sec = 0, .tv_nsec = 200000000L};
+        sig = sigtimedwait(&g_usr1, NULL, &ts);
+        if (sig == SIGUSR1 && !atomic_load(&g_stop))
+            (void)secpolev_flush();
     }
     return NULL;
 }
@@ -179,6 +204,8 @@ static void *stopper(void *arg)
     atomic_store(&g_stop, true);
     if (g_flusher_on)
         (void)pthread_join(g_flusher, NULL);
+    if (g_sigflusher_on)
+        (void)pthread_join(g_sigflusher, NULL);
     if (secpolev_shutdown(SECPOLEV_SHUTDOWN_NOWAIT) != 0) {
         int e = errno;
         printf("SHUTDOWN result=fail");
@@ -314,6 +341,40 @@ static void put_summary(const struct counts *n, const uint64_t *lat, size_t nlat
         put_ms("median_ms", med);
         put_ms("max_ms", nlat > 0 ? sorted[nlat - 1u] : 0);
         putchar('\n');
+        /* the five slowest, with their place in the run (1 = first) */
+        bool taken[MAX_SAMPLES] = {false};
+        printf("WORST");
+        for (int w = 0; w < 5 && (size_t)w < nlat; w++) {
+            size_t bi = 0;
+            bool any = false;
+            for (size_t i = 0; i < nlat; i++)
+                if (!taken[i] && (!any || lat[i] > lat[bi])) {
+                    bi = i;
+                    any = true;
+                }
+            taken[bi] = true;
+            printf(" #%zu=%" PRIu64 ".%03" PRIu64, bi + 1u, lat[bi] / 1000u, lat[bi] % 1000u);
+        }
+        size_t over = 0;
+        for (size_t i = 0; i < nlat; i++)
+            over += lat[i] > 150000u;
+        printf(" over_150ms=%zu\n", over);
+        /* after start-up: sentryd starts BLIND, so its first events only have to
+         * meet the start-up deadline; the rest must meet the canary grace */
+        uint64_t smax = 0, steady_max = 0;
+        for (size_t i = 0; i < nlat; i++) {
+            if (i < STARTUP_EVENTS) {
+                if (lat[i] > smax)
+                    smax = lat[i];
+            } else if (lat[i] > steady_max) {
+                steady_max = lat[i];
+            }
+        }
+        printf("STEADY from=#%zu n=%zu", (size_t)STARTUP_EVENTS + 1u,
+               nlat > STARTUP_EVENTS ? nlat - STARTUP_EVENTS : 0u);
+        put_ms("max_ms", steady_max);
+        put_ms("startup_max_ms", smax);
+        putchar('\n');
     }
 }
 
@@ -350,6 +411,12 @@ int main(int argc, char **argv)
         puts("INIT result=fail step=sigmask");
         return 2;
     }
+    sigemptyset(&g_usr1);
+    sigaddset(&g_usr1, SIGUSR1);
+    if (pthread_sigmask(SIG_BLOCK, &g_usr1, NULL) != 0) {
+        puts("INIT result=fail step=sigmask_usr1");
+        return 2;
+    }
 
     uint64_t cps = SYSPAGE_ENTRY(qtime)->cycles_per_sec;
     if (secpolev_init(0, (unsigned)g_opt.buffers, (unsigned)g_opt.flush_ms) != 0) {
@@ -363,9 +430,17 @@ int main(int argc, char **argv)
     n.dropped_init = secpolev_get_dropped_count();
     n.dropped_last = n.dropped_init;
     printf("INIT result=ok pid=%d mono_us=%" PRIu64 " buffers=%lu flush_ms=%lu force_flush_ms=%lu"
-           " cycles_per_sec=%" PRIu64 " dropped=%" PRIu64 "\n",
+           " cycles_per_sec=%" PRIu64 " dropped=%" PRIu64 " flush_on_signal=%d\n",
            (int)getpid(), s2_now_us(), g_opt.buffers, g_opt.flush_ms, g_opt.force_ms, cps,
-           n.dropped_init);
+           n.dropped_init, g_opt.flush_on_signal ? 1 : 0);
+    if (g_opt.flush_on_signal) {
+        if (pthread_create(&g_sigflusher, NULL, sigflusher, NULL) != 0) {
+            puts("INIT result=fail step=sigflusher_thread");
+            (void)secpolev_shutdown(SECPOLEV_SHUTDOWN_IMMEDIATE);
+            return 2;
+        }
+        g_sigflusher_on = true;
+    }
 
     if (g_opt.force_ms > 0) {
         if (pthread_create(&g_flusher, NULL, flusher, NULL) != 0) {

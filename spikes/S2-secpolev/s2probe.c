@@ -65,7 +65,7 @@ static void usage(void)
     fputs("usage: s2probe serve [path]\n"
           "       s2probe tick count interval_ms [path]\n"
           "       s2probe trace\n"
-          "       s2probe clock count interval_ms\n"
+          "       s2probe clock count interval_ms [reader_pid]\n"
           "       s2probe prot_exec file\n"
           "       s2probe exec path\n"
           "       s2probe open path\n"
@@ -210,8 +210,9 @@ static int trace(void)
  * privileged clockset ability. If the policy wrongly grants it, the clock
  * moves by microseconds at most and the probe stops. */
 
-static int clock_denials(unsigned long count, unsigned long ms)
+static int clock_denials(unsigned long count, unsigned long ms, long notify)
 {
+    unsigned long notify_fail = 0;
     unsigned long refused = 0;
     int last = 0;
     for (unsigned long k = 1; k <= count; k++) {
@@ -226,6 +227,9 @@ static int clock_denials(unsigned long count, unsigned long ms)
         }
         last = errno;
         refused++;
+        /* tell the reader to flush now, as sentryd does after a canary check */
+        if (notify > 0 && kill((pid_t)notify, SIGUSR1) != 0)
+            notify_fail++;
         /* A flood (ms == 0) prints only the first refusal and the total. */
         if (ms > 0 || k == 1) {
             printf("CLOCK k=%lu t_us=%" PRIu64 " result=refused", k, t);
@@ -235,7 +239,8 @@ static int clock_denials(unsigned long count, unsigned long ms)
         if (k < count && ms > 0)
             s2_sleep_ms(ms);
     }
-    printf("CLOCK done pid=%d refused=%lu", (int)getpid(), refused);
+    printf("CLOCK done pid=%d refused=%lu notify_pid=%ld notify_fail=%lu", (int)getpid(), refused,
+           notify, notify_fail);
     s2_put_errno(stdout, last);
     putchar('\n');
     return 0;
@@ -374,9 +379,16 @@ int main(int argc, char **argv)
         return tick(a, b, argc == 5 ? argv[4] : S2_PATH);
     if (strcmp(mode, "trace") == 0 && argc == 2)
         return trace();
-    if (strcmp(mode, "clock") == 0 && argc == 4 && s2_parse_uint(argv[2], MAX_COUNT, &a) == 0 &&
-        a > 0 && s2_parse_uint(argv[3], MAX_MS, &b) == 0)
-        return clock_denials(a, b);
+    if (strcmp(mode, "clock") == 0 && (argc == 4 || argc == 5) &&
+        s2_parse_uint(argv[2], MAX_COUNT, &a) == 0 && a > 0 &&
+        s2_parse_uint(argv[3], MAX_MS, &b) == 0) {
+        unsigned long rp = 0;
+        if (argc == 5 && (s2_parse_uint(argv[4], INT_MAX, &rp) != 0 || rp == 0)) {
+            usage();
+            return 1;
+        }
+        return clock_denials(a, b, (long)rp);
+    }
     if (strcmp(mode, "prot_exec") == 0 && argc == 3)
         return prot_exec(argv[2]);
     if (strcmp(mode, "exec") == 0 && argc == 3)

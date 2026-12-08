@@ -202,6 +202,25 @@ sleep 1; slay -f s2reader; sleep 1; cat S2-5b.txt
 
 Answer: both `LAT` lines, the guest's CPU count, and whether KVM was on. The plan needs the worst delay under 125 ms.
 
+#### S2-5e: flush right after each check (sentryd's setting)
+
+sentryd calls `secpolev_flush()` right after the permission check that makes each canary event, on top of libsecpolev's own periodic flush. To copy that, `s2reader -S` flushes each time it gets SIGUSR1, and `s2probe clock` takes the reader's pid as a third argument and sends it SIGUSR1 right after each denied change. The signal adds a step that sentryd doesn't have, so this slightly overstates sentryd's delay.
+
+```sh
+on -T s2reader_t ./s2reader -b 16 -f 50 -S -t s2other_t -D -a clockset -l 100 -q > S2-5e.txt 2>&1 &
+sleep 1; RP=$(sed -n 's/^INIT result=ok pid=\([0-9]*\).*/\1/p' S2-5e.txt)
+on -T s2other_t ./s2probe clock 100 200 $RP
+sleep 1; slay -f s2reader; sleep 1; cat S2-5e.txt
+```
+
+After `LAT`, the reader prints two more lines:
+- `WORST`: the five slowest events, each with its place in the run (#1 is the first), and how many took over 150 ms.
+- `STEADY`: the slowest event from #4 on (`max_ms`), and the slowest of the first three (`startup_max_ms`).
+
+The first events after the reader starts are slower when it also flushes on each check. sentryd starts BLIND, so its first events only have to meet the start-up deadline, 2P + grace (1.3 s at P = 500 ms). The rest must meet the canary grace, 3P/5 (300 ms).
+
+Without `-S`, and without the pid argument, both programs behave as before.
+
 ### S2-6: drop counter
 
 The count is of lost event fragments, not whole events. So compare it with what was sent and what arrived.
