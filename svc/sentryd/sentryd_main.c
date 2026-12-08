@@ -671,12 +671,18 @@ static iofunc_attr_t g_attr_status, g_attr_report, g_attr_canary;
 /* The canary's permission check (tab 5): it is also what makes the canary
  * event that libsecpolev reports (spike S2). The object type is sentryd's
  * own, as in S2's check: the policy grants
- * `allow canaryd_t sentryd_t:glovebox_canary tick;`. */
+ * `allow canaryd_t sentryd_t:glovebox_canary tick;`. Called under
+ * g_core_lock, as cb_monitor_flush() must be. */
 static gb_status_t canary_gate(void *ctx, uint8_t sub)
 {
     (void)sub;
     resmgr_context_t *ctp = ctx;
-    return secpol_check_permission(&ctp->info, g_self_type, g_tick_perm) == 0 ? GB_OK : GB_EPERM;
+    const int r = secpol_check_permission(&ctp->info, g_self_type, g_tick_perm);
+    /* The check just made the canary event: flush now, so it reaches T1
+     * at once instead of at libsecpolev's next periodic flush (S2 round 3
+     * measured up to 277 ms under load with a 50 ms flush). */
+    cb_monitor_flush(NULL);
+    return r == 0 ? GB_OK : GB_EPERM;
 }
 
 /* The reply header is struct _io_devctl_reply, the `o` half of io_devctl_t
