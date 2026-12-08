@@ -431,9 +431,18 @@ gb_status_t vs_destroy(const char *root, gb_driver_id_t d)
     if (live == GB_OK) {
         /* Step 1, atomic: <ddd> becomes <ddd>.dead. From here the vault no
          * longer exists, and a restart finds the marker and finishes. An
-         * earlier marker is emptied first, so the rename can replace it. */
-        if (gone == GB_OK)
+         * earlier marker is removed first: QNX6 refuses, with ENOTEMPTY, to
+         * rename a directory that holds directories onto an existing one,
+         * even an empty one. vaultd gets here only once the earlier marker's
+         * certificate is signed; a crash before the rename leaves the vault
+         * as it was, and a retry starts again. */
+        if (gone == GB_OK) {
             st = empty_vault_dir(dead);
+            if (st == GB_OK && rmdir(dead) != 0)
+                st = from_errno(errno);
+            if (st == GB_OK)
+                st = fsync_dir(root, root);
+        }
         if (st == GB_OK && rename(dir, dead) != 0)
             st = from_errno(errno);
         if (st == GB_OK)

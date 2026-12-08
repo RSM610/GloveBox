@@ -38,10 +38,12 @@ static gb_status_t io_status(int e)
     return e == ENOSPC ? GB_EFULL : GB_EBUSY;
 }
 
-static gb_status_t write_all_at(int fd, const uint8_t *p, size_t n, uint64_t off)
+typedef ssize_t (*pwrite_fn)(int fd, const void *buf, size_t n, off_t off);
+
+static gb_status_t write_with(pwrite_fn wr, int fd, const uint8_t *p, size_t n, uint64_t off)
 {
     while (n > 0u) {
-        const ssize_t w = pwrite(fd, p, n, (off_t)off);
+        const ssize_t w = wr(fd, p, n, (off_t)off);
         if (w < 0) {
             if (errno == EINTR)
                 continue;
@@ -52,6 +54,17 @@ static gb_status_t write_all_at(int fd, const uint8_t *p, size_t n, uint64_t off
         off += (uint64_t)w;
     }
     return GB_OK;
+}
+
+static gb_status_t write_all_at(int fd, const uint8_t *p, size_t n, uint64_t off)
+{
+    return write_with(pwrite, fd, p, n, off);
+}
+
+/* Writes to the log go through env.log_pwrite when the caller gave one. */
+static gb_status_t log_write_at(const auditd_t *a, const uint8_t *p, size_t n, uint64_t off)
+{
+    return write_with(a->env.log_pwrite != NULL ? a->env.log_pwrite : pwrite, a->fd, p, n, off);
 }
 
 static gb_status_t read_all_at(int fd, uint8_t *p, size_t n, uint64_t off, size_t *got)
@@ -268,7 +281,7 @@ static gb_status_t append(auditd_t *a, gb_event_t *e, bool sync_now)
     gb_status_t st = gba_seal(&a->key, e, a->prev, wire, sizeof wire, next);
     if (st != GB_OK)
         return st;
-    st = write_all_at(a->fd, wire, len, a->end);
+    st = log_write_at(a, wire, len, a->end);
     if (st != GB_OK) {
         if (ftruncate(a->fd, (off_t)a->end) != 0)
             stop(a, st); /* a partial record may be on disk: stop here */
@@ -418,7 +431,7 @@ static gb_status_t create_log(auditd_t *a)
 {
     uint8_t hdr[GBA_HDR_LEN];
     gba_header(hdr);
-    gb_status_t st = ftruncate(a->fd, 0) == 0 ? write_all_at(a->fd, hdr, sizeof hdr, 0) : GB_EBUSY;
+    gb_status_t st = ftruncate(a->fd, 0) == 0 ? log_write_at(a, hdr, sizeof hdr, 0) : GB_EBUSY;
     a->end = GBA_HDR_LEN;
     a->next_seq = 1;
     if (st == GB_OK)

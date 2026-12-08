@@ -15,11 +15,9 @@
  */
 #include <errno.h>
 #include <fcntl.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -46,6 +44,23 @@ static void mirror(void *ctx, const gb_event_t *e)
     mirrored++;
 }
 
+/* Stands in for RLIMIT_FSIZE, which QNX 8.0 refuses (EINVAL): a log write
+ * that starts at or past fsize_limit fails with EFBIG, and one that crosses
+ * it is cut short there, as a full disk or a file size limit does. */
+static off_t fsize_limit = -1; /* < 0: no limit */
+
+static ssize_t limited_pwrite(int fd, const void *buf, size_t n, off_t off)
+{
+    if (fsize_limit >= 0 && (off_t)n > fsize_limit - off) {
+        if (off >= fsize_limit) {
+            errno = EFBIG;
+            return -1;
+        }
+        n = (size_t)(fsize_limit - off);
+    }
+    return pwrite(fd, buf, n, off);
+}
+
 void setUp(void)
 {
     (void)snprintf(dir, sizeof dir, "/tmp/gb_audit_XXXXXX");
@@ -62,6 +77,8 @@ void setUp(void)
     env.now_ns = now_ns;
     env.boot = 3;
     env.mirror = (auditd_mirror_ops_t){mirror, NULL};
+    fsize_limit = -1;
+    env.log_pwrite = limited_pwrite;
     TEST_ASSERT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));
 }
 
@@ -586,15 +603,9 @@ static void test_reused_slot_drops_kept(void)
     /* the next new client reuses client 100's slot while writes fail */
     struct stat sb;
     TEST_ASSERT_EQUAL_INT(0, stat(log_path, &sb));
-    struct rlimit old, lim;
-    TEST_ASSERT_EQUAL_INT(0, getrlimit(RLIMIT_FSIZE, &old));
-    void (*prev)(int) = signal(SIGXFSZ, SIG_IGN);
-    lim = old;
-    lim.rlim_cur = (rlim_t)sb.st_size;
-    TEST_ASSERT_EQUAL_INT(0, setrlimit(RLIMIT_FSIZE, &lim));
+    fsize_limit = (off_t)sb.st_size; /* no record fits */
     (void)self_one(999, GB_SRC_VAULTD);
-    TEST_ASSERT_EQUAL_INT(0, setrlimit(RLIMIT_FSIZE, &old));
-    (void)signal(SIGXFSZ, prev);
+    fsize_limit = -1;
     TEST_ASSERT_EQUAL_UINT64(1, ad.orphan_drops[GB_SRC_KEYD]);
     auditd_tick(&ad);
     TEST_ASSERT_EQUAL_UINT64(0, ad.orphan_drops[GB_SRC_KEYD]);
@@ -779,15 +790,9 @@ static void test_failed_write_rolled_back(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, append_one("before"));
     struct stat sb;
     TEST_ASSERT_EQUAL_INT(0, stat(log_path, &sb));
-    struct rlimit old, lim;
-    TEST_ASSERT_EQUAL_INT(0, getrlimit(RLIMIT_FSIZE, &old));
-    void (*prev)(int) = signal(SIGXFSZ, SIG_IGN);
-    lim = old;
-    lim.rlim_cur = (rlim_t)sb.st_size + 100u; /* the next record gets 100 bytes in */
-    TEST_ASSERT_EQUAL_INT(0, setrlimit(RLIMIT_FSIZE, &lim));
+    fsize_limit = (off_t)sb.st_size + 100; /* the next record gets 100 bytes in */
     const gb_status_t st = append_one("cut");
-    TEST_ASSERT_EQUAL_INT(0, setrlimit(RLIMIT_FSIZE, &old));
-    (void)signal(SIGXFSZ, prev);
+    fsize_limit = -1;
     TEST_ASSERT_NOT_EQUAL_UINT32(GB_OK, st);
     struct stat sb2;
     TEST_ASSERT_EQUAL_INT(0, stat(log_path, &sb2));

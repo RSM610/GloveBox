@@ -12,7 +12,9 @@
 #define AUDITD_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 #include "gbaudit.h"
 #include "gbrm.h"
@@ -41,6 +43,9 @@ typedef struct {
     void *clock_ctx;
     uint32_t boot; /* boot counter, for auditd's own records */
     auditd_mirror_ops_t mirror;
+    /* Writes to the log file; NULL means pwrite(). Tests pass one that stops
+     * part-way, as a full disk does (QNX 8.0 refuses RLIMIT_FSIZE). */
+    ssize_t (*log_pwrite)(int fd, const void *buf, size_t n, off_t off);
 } auditd_env_t;
 
 typedef struct {
