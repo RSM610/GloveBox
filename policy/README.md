@@ -4,9 +4,10 @@
 | --- | --- | --- |
 | `glovebox.secpol` | Hand-written: types, custom classes, each server path's channel type, who may connect to which channel, who holds which custom permission, sentryd's trace grants | all |
 | `glovebox-learned.secpol` | What secpolgenerate learned in stage 1, after the review below | all |
-| `glovebox-test-launch.secpol` | Lets the root shell start the Glovebox types with `on -T` | **test images only** |
+| `glovebox-test-launch.secpol` | Lets the root shell start the Glovebox types with `on -T`; `test_t`'s rules and the named-FIFO rules the unit tests need | **test images only** |
 | `sentry_baseline.conf` | sentryd's expected types (`-b`) | all |
 | `learn.sh` | Stage 1 run: every service and scenario step, as root on the target | — |
+| `learn-tests.sh` | The 12 target unit tests as `test_t`: stage 1 for `test_t`, and step 3 of the testing doc on a secure test image | — |
 
 ## How it is built
 
@@ -15,6 +16,7 @@
    mkqnximage --secpol=open --policy=$PWD/glovebox.secpol --clean   # keep your other options
    ```
    Put the five servers, `gbctl`, the apps and `sentry_baseline.conf` in `/data/gb` (servers and apps in `/data/gb/bin`). The vault disk goes at `/dev/hd1` (QNX6, 256 MB) and the keystore disk at `/dev/hd2` (1 MB, raw). Run `sh /data/gb/learn.sh`, which erases both disks.
+   Then put the 12 target unit tests and `learn-tests.sh` in one folder (`/data/gb/tests`), stop the services (`slay -f keyd vaultd canaryd sentryd auditd`) and run `sh /data/gb/tests/learn-tests.sh`, so `test_t` is learned too.
 2. **Review.** Copy `/dev/secpolgenerate/policy` off the target. Remove any rule that tab 5 doesn't list (see "Review" below), then save the result as `glovebox-learned.secpol`.
 3. **Stage 2 (P2), secure mode.**
    ```sh
@@ -34,6 +36,19 @@ Removed from what secpolgenerate learned:
 - **The diagnostic probe's attach of `/dev/typeprobe`:** this was a test program, not part of Glovebox.
 
 Added: `type default;`. The learned rules use that type without declaring it.
+
+## test_t and named FIFOs (Dec 9, results9)
+
+Stage 1 was run again with `learn-tests.sh` after `learn.sh`. Once the review above was applied, the service rules came out as in `glovebox-learned.secpol`, which is unchanged. A few rules this run didn't use were kept (for example `pipe_t`'s `signal:13`). The new rules all went into `glovebox-test-launch.secpol`:
+- **`test_t`:** `channel_connect` to `devb_t`, `random_t` and `pipe_t`. That is all the 12 unit tests need on a secure image.
+- **Named FIFOs:** `test_store` makes one in its `mkdtemp` folder. A FIFO on disk is served by `pipe`, which runs as a non-root user (`pipe_t__run`). To open the FIFO it must reach the filesystem (`channel_connect:devb_t`) and search the test's 0700 folder (`iofunc/exec`).
+  - secpolgenerate printed `iofunc/exec` only in `/dev/secpolgenerate/errors`, not in its policy.
+  - Each block needs `nonroot`, or the grants hold only for root.
+  - `pipe_t` must hold whatever `pipe_t__run` holds, or secpolcompile refuses its `settypeid`.
+
+  No Glovebox service uses a named FIFO, so the release image leaves these rules out, and FIFOs stay refused there.
+
+On the secure image, `secpolmonitor` (run with `on -T sentryd_t`, because only `sentryd_t` holds `trace`) names a refused ability, for example `type pipe_t__run lacks ability CHANNEL_CONNECT(20) (devb_t) as non-root`.
 
 ## Notes
 

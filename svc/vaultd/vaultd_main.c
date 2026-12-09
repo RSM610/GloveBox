@@ -150,8 +150,7 @@ static gb_status_t dom_lock(void *ctx, gb_driver_id_t d)
      * EINVAL and reply 0, not ALREADY (checked on the target, Dec 9). Its
      * state then says whether it is locked; only LOCKED counts as done. */
     int state = FS_CRYPTO_REPLY_INVALID;
-    return fs_crypto_domain_query(g_mnt, (int)d, &state) == EOK &&
-                   state == FS_CRYPTO_REPLY_LOCKED
+    return fs_crypto_domain_query(g_mnt, (int)d, &state) == EOK && state == FS_CRYPTO_REPLY_LOCKED
                ? GB_OK
                : GB_EBUSY;
 }

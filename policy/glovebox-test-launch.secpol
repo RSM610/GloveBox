@@ -7,10 +7,13 @@
 # gets gain_priv over them. In the release image only the launcher
 # (supervisor_t, not built yet) starts these types, and this file is left out.
 #
+# It also lets the shell run the unit tests as test_t (learn-tests.sh), and
+# holds test_t's own rules, learned from those tests (README.md, "test_t").
+#
 # SPDX-License-Identifier: Apache-2.0
 
 allow user_root_t self:ability {
-    settypeid:auditd_t,vaultd_t,keyd_t,canaryd_t,sentryd_t,ui_t,navapp_t,phonesync_t,untrusted_app_t
+    settypeid:auditd_t,vaultd_t,keyd_t,canaryd_t,sentryd_t,ui_t,navapp_t,phonesync_t,untrusted_app_t,test_t
 };
 allow user_root_t self:ability {
     gain_priv:
@@ -18,4 +21,30 @@ allow user_root_t self:ability {
         glovebox_canary:tick:sentryd_t,
         vault:contacts_read:vaultd_t, vault:contacts_write:vaultd_t, vault:nav_read:vaultd_t, vault:nav_write:vaultd_t, vault:devices_read:vaultd_t, vault:devices_write:vaultd_t, vault:prefs_read:vaultd_t, vault:prefs_write:vaultd_t, vault:tokens_own:vaultd_t,
         vault_admin:unlock:vaultd_t, vault_admin:lock:vaultd_t, vault_admin:create:vaultd_t, vault_admin:destroy:vaultd_t, vault_admin:lockdown:vaultd_t, vault_admin:heartbeat:vaultd_t
+};
+
+# ---- test_t: the unit tests (learn-tests.sh), learned Dec 9 (results9) ----
+allow test_t self:ability {
+    channel_connect:devb_t,random_t,pipe_t
+};
+
+# ---- named FIFOs, for test_store's test_fsync_anchor ----
+# A named FIFO on disk is served by pipe, which runs as a non-root user
+# (pipe_t__run). To open one it looks the path up on the filesystem
+# (devb_t), and inside the test's mkdtemp folder (mode 0700, root's) it
+# needs iofunc/exec to search it. pipe runs as non-root, so each block
+# starts with nonroot, or the grants hold only for root. pipe_t holds what
+# pipe_t__run holds, as secpolcompile requires for its settypeid. No
+# Glovebox service uses a named FIFO, so the release image leaves these out
+# and FIFOs stay refused there.
+ability iofunc/exec allow { };
+allow pipe_t self:ability {
+    nonroot
+    channel_connect:devb_t
+    iofunc/exec
+};
+allow pipe_t__run self:ability {
+    nonroot
+    channel_connect:devb_t
+    iofunc/exec
 };
