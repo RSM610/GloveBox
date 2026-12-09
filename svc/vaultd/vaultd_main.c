@@ -90,8 +90,10 @@ static gb_status_t dom_check(void *ctx)
 static size_t dom_key_size(void *ctx)
 {
     (void)ctx;
-    const int n = fs_crypto_domain_key_size();
-    return n > 0 ? (size_t)n : 0u;
+    /* QNX 8.0 gives the size in bits (512 for AES-256-XTS). A size that is
+     * not whole bytes is 0, which vaultd_init() refuses. */
+    const int bits = fs_crypto_domain_key_size();
+    return bits > 0 && bits % 8 == 0 ? (size_t)bits / 8u : 0u;
 }
 
 static gb_status_t dom_add(void *ctx, gb_driver_id_t d, const gb_key_t *master)
@@ -141,8 +143,15 @@ static gb_status_t dom_lock(void *ctx, gb_driver_id_t d)
     int reply = FS_CRYPTO_REPLY_INVALID;
     const int r =
         fs_crypto_domain_hard_lock(g_mnt, (int)d, &reply, FS_CRYPTO_HARD_LOCK_ACTION_ENFORCE);
-    return r == EOK && (reply == FS_CRYPTO_REPLY_COMPLETE || reply == FS_CRYPTO_REPLY_ALREADY ||
-                        reply == FS_CRYPTO_REPLY_NOENTRY)
+    if (r == EOK && (reply == FS_CRYPTO_REPLY_COMPLETE || reply == FS_CRYPTO_REPLY_ALREADY ||
+                     reply == FS_CRYPTO_REPLY_NOENTRY))
+        return GB_OK;
+    /* QNX 8.0: a hard lock of a domain that is already locked fails with
+     * EINVAL and reply 0, not ALREADY (checked on the target, Dec 9). Its
+     * state then says whether it is locked; only LOCKED counts as done. */
+    int state = FS_CRYPTO_REPLY_INVALID;
+    return fs_crypto_domain_query(g_mnt, (int)d, &state) == EOK &&
+                   state == FS_CRYPTO_REPLY_LOCKED
                ? GB_OK
                : GB_EBUSY;
 }

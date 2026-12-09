@@ -158,21 +158,24 @@ bool sentry_map_event(const sentry_raw_t *r, sentry_in_t *in)
         copy_cut(in->what, r->name);
         return in->what[0] != '\0';
     case SENTRY_RAW_CUSTOM: {
-        if (!str_is(r->cls, SENTRY_CANARY_CLASS) || !str_is(r->perm, SENTRY_CANARY_PERM))
-            return false;
+        /* QNX 8.0's libsecpolev misnames the class (and so the permission)
+         * of a custom check once the policy has several classes: a
+         * vault:nav_read check came as audit:sign_cert (Dec 9). The object
+         * type and the caller's type are right, and the policy gives no
+         * type but canaryd_t a permission on a sentryd_t object, so that
+         * pair is the canary, whatever the names say. */
+        if (!str_is(r->otype, SENTRY_TYPE_SELF))
+            return false; /* another server's check: that server reports it */
         const bool from_canary = strcmp(in->sec_type, SENTRY_TYPE_CANARY) == 0;
-        const bool on_self = str_is(r->otype, SENTRY_TYPE_SELF);
-        if (!r->denied && from_canary && on_self) {
+        if (!r->denied && from_canary) {
             in->kind = SENTRY_IN_CANARY;
             return true;
         }
-        /* anything else is a forged or misdirected tick: R01, as a
+        /* anything else on sentryd's own type is a forged tick: R01, as a
          * refused devctl on sentryd's own paths */
         in->kind = SENTRY_IN_REFUSED;
         (void)snprintf(in->what, sizeof in->what, "%s",
-                       r->denied      ? "canary tick check denied"
-                       : !from_canary ? "canary tick from another type"
-                                      : "canary tick on another object type");
+                       r->denied ? "canary tick check denied" : "canary tick from another type");
         return true;
     }
     default:

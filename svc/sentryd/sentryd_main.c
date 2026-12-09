@@ -212,20 +212,13 @@ static bool proc_info(pid_t pid, char type[GB_MAX_NAME], char name[GB_MAX_NAME])
     return true;
 }
 
-/* The caller's security type, from its connection. "" when unknown. */
+/* The caller's security type, from the message info. "" when unknown.
+ * QNX 8.0 never sets _NTO_CI_TYPE_ID in ConnectClientInfoExt(), so the type
+ * is not taken from there (checked on the target, Dec 9). */
 static void caller_type(resmgr_context_t *ctp, char type[GB_MAX_NAME])
 {
     memset(type, 0, GB_MAX_NAME);
-    struct _client_info *ci = NULL;
-    if (ConnectClientInfoExt(ctp->info.scoid, &ci,
-                             _NTO_CLIENTINFO_GETGROUPS | _NTO_CLIENTINFO_GETTYPEID) != 0 ||
-        ci == NULL)
-        return;
-    if ((ci->flags & _NTO_CI_TYPE_ID) != 0) {
-        const gid_t *g = ci->cred.grouplist;
-        type_name((uint32_t)g[ci->cred.ngroups], type);
-    }
-    (void)ClientInfoExtFree(&ci);
+    type_name(ctp->info.type_id, type);
 }
 
 /* ---- input queue ---- */
@@ -826,6 +819,11 @@ int main(int argc, char **argv)
         usage();
         return 2;
     }
+    /* With the real libsecpol, a NULL handle resolves type names only once
+     * the default policy is opened (QNX 8.0). Without the names no event or
+     * caller has a type, so stop rather than run blind. */
+    if (secpol_open(NULL, SECPOL_USE_AS_DEFAULT) == NULL)
+        fatal("secpol_open", errno != 0 ? errno : ENOENT);
     g_cps = SYSPAGE_ENTRY(qtime)->cycles_per_sec;
     g_period = GB_PERIOD_NS;
 

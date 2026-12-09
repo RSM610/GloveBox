@@ -37,14 +37,18 @@ static void echo(void *ctx, bool on)
 
 static const int ending[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT};
 
-/* SA_RESTART: a stop and continue while a secret is typed must not end the
- * read with EINTR. */
+/* SA_RESTART, where there is one: a stop and continue while a secret is
+ * typed must not end the read with EINTR. QNX 8.0 has none ("not supported
+ * yet" in its signal.h), so read_secret also retries a read that EINTR
+ * ends. */
 static void set_handler(int sig, void (*fn)(int))
 {
     struct sigaction sa;
     memset(&sa, 0, sizeof sa);
     sa.sa_handler = fn;
+#ifdef SA_RESTART
     sa.sa_flags = SA_RESTART;
+#endif
     (void)sigemptyset(&sa.sa_mask);
     (void)sigaction(sig, &sa, NULL);
 }

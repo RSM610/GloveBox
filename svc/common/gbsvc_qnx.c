@@ -33,6 +33,12 @@ void gbq_init(const char *prog)
 {
     if (prog != NULL)
         g_prog = prog;
+    /* With the real libsecpol, a NULL handle resolves type names only once
+     * the default policy is opened (QNX 8.0; open mode hid this, because
+     * secpolgenerate's library stands in for libsecpol there). Without the
+     * names no caller has a role, so stop rather than refuse everyone. */
+    if (secpol_open(NULL, SECPOL_USE_AS_DEFAULT) == NULL)
+        gbq_fatal("secpol_open", errno != 0 ? errno : ENOENT);
 }
 
 _Noreturn void gbq_fatal(const char *what, int e)
@@ -102,20 +108,13 @@ void gbq_caller(resmgr_context_t *ctp, gbq_caller_t *who)
 {
     memset(who, 0, sizeof *who);
     who->pid = (int32_t)ctp->info.pid;
-    struct _client_info *ci = NULL;
-    /* The type id follows the last supplementary group when
-     * _NTO_CI_TYPE_ID is set (index: verify in spike). */
-    if (ConnectClientInfoExt(ctp->info.scoid, &ci,
-                             _NTO_CLIENTINFO_GETGROUPS | _NTO_CLIENTINFO_GETTYPEID) == 0 &&
-        ci != NULL) {
-        if ((ci->flags & _NTO_CI_TYPE_ID) != 0) {
-            const gid_t *g = ci->cred.grouplist;
-            gbq_lock(&g_secpol_lock);
-            copy_fit(who->type, secpol_get_type_name(NULL, (uint32_t)g[ci->cred.ngroups]));
-            gbq_unlock(&g_secpol_lock);
-        }
-        (void)ClientInfoExtFree(&ci);
-    }
+    /* The client's type comes with every message. QNX 8.0 never sets
+     * _NTO_CI_TYPE_ID in ConnectClientInfoExt(), so the type is not taken
+     * from there (checked on the target, Dec 9). An unknown id gives no
+     * name, so no role. */
+    gbq_lock(&g_secpol_lock);
+    copy_fit(who->type, secpol_get_type_name(NULL, ctp->info.type_id));
+    gbq_unlock(&g_secpol_lock);
     proc_name(ctp->info.pid, who->name);
 }
 

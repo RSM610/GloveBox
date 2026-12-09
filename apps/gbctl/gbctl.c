@@ -5,6 +5,7 @@
  */
 #include "gbctl.h"
 
+#include <errno.h>
 #include <string.h>
 
 #include "gbcrypto.h"
@@ -23,6 +24,17 @@ static void wipe(void *p, size_t n)
 /* Reads one secret line without its line end, with terminal echo off
  * while it is typed. Returns 0, or -1 at end of input or for a line longer
  * than the buffer (the rest of it is read and dropped, never cut). */
+/* True, with the stream's error cleared, when a read ended only because a
+ * signal came (a stop and continue): the read is then tried again. Ending
+ * signals never return here, as their handler re-raises them. */
+static bool interrupted(FILE *in)
+{
+    if (!ferror(in) || errno != EINTR)
+        return false;
+    clearerr(in);
+    return true;
+}
+
 static int read_secret(const gbctl_io_t *io, const char *what, char *buf, size_t cap)
 {
     if (io->prompt) {
@@ -31,13 +43,20 @@ static int read_secret(const gbctl_io_t *io, const char *what, char *buf, size_t
     }
     if (io->echo != NULL)
         io->echo(io->ctx, false);
-    const char *got = fgets(buf, (int)cap, io->in);
+    const char *got;
+    do {
+        errno = 0;
+        got = fgets(buf, (int)cap, io->in);
+    } while (got == NULL && interrupted(io->in));
     size_t n = got != NULL ? strlen(buf) : 0u;
     bool too_long = false;
     if (got != NULL && (n == 0 || buf[n - 1] != '\n') && !feof(io->in)) {
         int c;
-        while ((c = fgetc(io->in)) != EOF && c != '\n') {
-        }
+        do {
+            errno = 0;
+            while ((c = fgetc(io->in)) != EOF && c != '\n') {
+            }
+        } while (c == EOF && interrupted(io->in));
         too_long = true;
     }
     if (io->echo != NULL)

@@ -424,9 +424,10 @@ static void test_map_ability_and_paths(void)
     TEST_ASSERT_FALSE(sentry_map_event(&r, NULL));
 }
 
-/* only canaryd's allowed tick check on sentryd's own type is the canary;
- * a denied one, anyone else's, or one on another object type is R01;
- * other custom checks are the servers' to report */
+/* only canaryd's allowed check on sentryd's own type is the canary, whatever
+ * class and permission libsecpolev names (QNX 8.0 misnames them); a denied
+ * one or anyone else's on sentryd's type is R01; checks on other object
+ * types are the servers' to report */
 /* UT-M9-03 */
 static void test_map_custom(void)
 {
@@ -440,14 +441,24 @@ static void test_map_custom(void)
     TEST_ASSERT_EQUAL_STRING("canaryd_t", in.sec_type);
     TEST_ASSERT_EQUAL_UINT32(GB_OK, sentry_input(&S, &in));
 
+    /* the names seen on the target for a tick, and none at all */
+    static const char *const names[][2] = {{"audit", "append"}, {NULL, NULL}};
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        r = raw(SENTRY_RAW_CUSTOM, "canaryd_t", NULL, false);
+        r.cls = names[i][0];
+        r.perm = names[i][1];
+        r.otype = "sentryd_t";
+        TEST_ASSERT_TRUE(sentry_map_event(&r, &in));
+        TEST_ASSERT_EQUAL_UINT32(SENTRY_IN_CANARY, in.kind);
+    }
+
     static const struct {
         const char *ptype, *otype;
         bool denied;
         const char *detail;
     } bad[] = {{"canaryd_t", "sentryd_t", true, "canary tick check denied"},
                {"navapp_t", "sentryd_t", false, "canary tick from another type"},
-               {"canaryd_t", "navapp_t", false, "canary tick on another object type"},
-               {"canaryd_t", NULL, false, "canary tick on another object type"}};
+               {"navapp_t", "sentryd_t", true, "canary tick check denied"}};
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
         r = raw(SENTRY_RAW_CUSTOM, bad[i].ptype, NULL, bad[i].denied);
         r.cls = "glovebox_canary";
@@ -463,17 +474,22 @@ static void test_map_custom(void)
         TEST_ASSERT_EQUAL_STRING(bad[i].detail, e->detail);
         TEST_ASSERT_EQUAL_STRING(bad[i].ptype, e->sec_type);
     }
-    r = raw(SENTRY_RAW_CUSTOM, "navapp_t", NULL, false);
-
-    r.cls = "vault";
-    r.perm = "nav_read";
-    TEST_ASSERT_FALSE(sentry_map_event(&r, &in));
-    r.cls = "glovebox_canary";
-    r.perm = NULL;
-    TEST_ASSERT_FALSE(sentry_map_event(&r, &in));
-    r.cls = NULL;
-    r.perm = "tick";
-    TEST_ASSERT_FALSE(sentry_map_event(&r, &in));
+    /* another server's check, or none named: not for sentryd, even when
+     * libsecpolev names it as a canary tick */
+    static const struct {
+        const char *ptype, *otype, *cls, *perm;
+    } other[] = {{"navapp_t", "vaultd_t", "vault", "nav_read"},
+                 {"navapp_t", "vaultd_t", "glovebox_canary", "tick"},
+                 {"canaryd_t", "vaultd_t", "glovebox_canary", "tick"},
+                 {"canaryd_t", "navapp_t", "glovebox_canary", "tick"},
+                 {"canaryd_t", NULL, "glovebox_canary", "tick"}};
+    for (size_t i = 0; i < sizeof other / sizeof other[0]; i++) {
+        r = raw(SENTRY_RAW_CUSTOM, other[i].ptype, NULL, false);
+        r.cls = other[i].cls;
+        r.perm = other[i].perm;
+        r.otype = other[i].otype;
+        TEST_ASSERT_FALSE(sentry_map_event(&r, &in));
+    }
 }
 
 /* a type that does not fit is unknown, never cut into another
