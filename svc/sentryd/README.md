@@ -35,7 +35,7 @@ Rules the code keeps:
 - R10 counts sentryd's own refused devctls with the other denials (`SENTRY_IN_REFUSED`). keyd and vaultd report their refusals to sentryd (tab 3); sentryd's own go straight to its rules.
 - L2 and L3 act only on app processes (`untrusted_app_t` or an `app` type in the baseline), never on a service, a platform process, an unknown type or sentryd itself. A response that is not taken is logged as `EV_RESPONSE` saying so.
 - L4 sends `VAULT_LOCKDOWN` before the alert is logged (so with event_seq 0), then logs the alert, an `EV_RESPONSE` naming the alert's seq, and L3 on the culprit. A lockdown vaultd does not take is retried on every tick, with the first reason.
-- An L3 kill that fails locks the vaults: the attacking app is still running.
+- An L3 kill that fails locks the vaults: the attacking app is still running. A process that exited before the signal is logged as "L3 kill not needed: process already gone", with no lockdown; that needs `kill(pid, 0)` to say `ESRCH`, so a pid sentryd may not inspect still counts as a failed kill.
 - vaultd refusals on the admin path from `keyd_t` or `sentryd_t` (a stale heartbeat, LOCKDOWN, a bad field) are logged as vaultd reported them and fire no rule.
 - Every response is an `EV_RESPONSE` record with the ladder level in `aux[0]`.
 - Records of MEDIUM or lower are capped at 10 per process per second; the rest are counted and logged as one `EV_REPORT_DROPPED`. HIGH and CRITICAL are never capped.
@@ -93,7 +93,9 @@ Other:
 
 ## QNX side (tab 4)
 
-    sentryd -b <baseline file> -s <state dir> -f <F events/s>
+    sentryd -b <baseline file> -s <state dir> -f <F events/s> [-B <buffers>]
+
+`-B` is for testing only (scenario S6). It starts libsecpolev with fewer buffers than `SENTRY_SECPOLEV_BUFFERS` (1 to 16; it can never raise the count), so a flood makes libsecpolev drop events and R12's gap handling can be shown. sentryd says so on stderr at start. 16 buffers did not drop in S2 round 3.
 
 All three are required. F comes from the benchmark (tab 6); there is no built-in value. The state directory holds the boot counter (`boot`) and must be sentryd's own with no group or other access. A baseline or counter that does not read cleanly stops the start: vaultd then gets no heartbeat and locks itself.
 

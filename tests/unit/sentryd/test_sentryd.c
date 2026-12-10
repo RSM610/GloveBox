@@ -38,6 +38,7 @@ static struct {
     uint32_t act_level[MAX_ACTS];
     int32_t act_pid[MAX_ACTS];
     bool act_fail;
+    bool act_gone;         /* act answers GB_ENOENT: the process already exited */
     gb_status_t append_st; /* returned when append_fail is set */
     char calls[256];       /* 'A' append, 'L' lockdown, 'K' act, in call order */
     uint32_t ncalls;
@@ -96,6 +97,8 @@ static gb_status_t fake_act(void *ctx, uint32_t level, int32_t pid, const char *
     call('K');
     if (f.act_fail)
         return GB_EBUSY;
+    if (f.act_gone)
+        return GB_ENOENT;
     if (f.nacts < MAX_ACTS) {
         f.act_level[f.nacts] = level;
         f.act_pid[f.nacts] = pid;
@@ -1076,6 +1079,25 @@ static void test_failed_kill_locks(void)
     f.act_fail = false;
 }
 
+/* A kill that finds the process already gone is not a failure: it is
+ * logged as such and nothing locks. */
+/* UT-M8-01 */
+static void test_kill_of_gone_process(void)
+{
+    f.act_gone = true;
+    path(1 * SEC, 1700, SENTRY_TYPE_UNTRUSTED, "/dev/vault/nav", true);
+    f.act_gone = false;
+    TEST_ASSERT_EQUAL_UINT32(0, f.lockdowns);
+    bool seen = false;
+    for (uint32_t i = 0; i < f.nrecs; i++) {
+        TEST_ASSERT_NULL(strstr(f.recs[i].detail, "failed"));
+        if (f.recs[i].type == EV_RESPONSE &&
+            strcmp(f.recs[i].detail, "L3 kill not needed: process already gone") == 0)
+            seen = true;
+    }
+    TEST_ASSERT_TRUE(seen);
+}
+
 /* A baseline handed in without the parser must hold NULs. */
 /* UT-M8-01 */
 static void test_init_checks_baseline_strings(void)
@@ -1139,6 +1161,7 @@ int main(void)
     RUN_TEST(test_r11_quiet_second_no_tick);
     RUN_TEST(test_future_stamp_bounded);
     RUN_TEST(test_failed_kill_locks);
+    RUN_TEST(test_kill_of_gone_process);
     RUN_TEST(test_init_checks_baseline_strings);
     return UNITY_END();
 }

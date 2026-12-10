@@ -41,6 +41,16 @@ typedef struct {
     void *ctx;
 } malapp_ops_t;
 
+/* The exec step's result once the spawned child has been waited for:
+ * posix_spawn() hands a file that is not a binary to /bin/sh, so a refused
+ * exec of a dropped script shows up only as the shell's exit status
+ * ("cannot execute": 126, "not found": 127), not as a spawn error.
+ * wait_err is gbapp_qnx_wait_child()'s result and status its exit status.
+ * 0: the dropped file ran (it exited, was killed, or ran past the wait);
+ * EPERM: the shell could not execute it; ENOENT: the shell did not find
+ * it; any other errno: the wait failed, so nothing is proved. */
+int malapp_exec_result(int wait_err, int status);
+
 /* args are the arguments after the program name. */
 int malapp_cli(int argc, char *const *args, const malapp_ops_t *ops, FILE *out, FILE *err);
 

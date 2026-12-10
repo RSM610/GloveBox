@@ -230,13 +230,17 @@ gb_status_t sentry_boot_next(const char *dir, uint32_t *boot);
 gb_status_t sentry_baseline_load(const char *path, sentry_baseline_t *b, uint32_t *bad_line);
 
 /* ---- command line ----
- *   sentryd -b <baseline file> -s <state dir> -f <F events/s>
- * All three are required and given once; F is 1..1000000 (tab 6: set from
- * the benchmark, never a built-in value). */
+ *   sentryd -b <baseline file> -s <state dir> -f <F events/s> [-B <buffers>]
+ * -b, -s and -f are required and given once; F is 1..1000000 (tab 6: set
+ * from the benchmark, never a built-in value). -B is for testing only
+ * (scenario S6): it starts libsecpolev with fewer buffers than
+ * SENTRY_SECPOLEV_BUFFERS, so a flood makes it drop events. It can only
+ * lower the count (1..SENTRY_SECPOLEV_BUFFERS); 0 means the default. */
 typedef struct {
     const char *baseline;
     const char *state_dir;
     uint32_t flood_per_sec;
+    uint32_t buffers; /* 0: SENTRY_SECPOLEV_BUFFERS */
 } sentry_args_t;
 
 /* 0, or -1 for a usage error */

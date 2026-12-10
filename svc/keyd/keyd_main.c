@@ -6,6 +6,7 @@
  * serve path and report queue are libgbsvc (UT-M3-03).
  *
  *   keyd -k <keystore partition> -i <device identity file> -s <state dir>
+ *        [-X <export file>]   (test builds with GB_DEBUG_EXPORT only)
  *
  * Threads:
  *   S1  keyd_ch_t  /dev/keyd (the UI)
@@ -35,6 +36,9 @@
 #include <openssl/crypto.h>
 
 #include "keyd.h"
+#ifdef GB_DEBUG_EXPORT
+#include "keyd_export.h"
+#endif
 
 static keyd_t g_core; /* g_core_lock */
 static pthread_mutex_t g_core_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -42,6 +46,23 @@ static gbsvc_stats_t g_stats;     /* g_core_lock */
 static const gbsvc_call_t *g_cur; /* g_core_lock: the devctl being served */
 static gbq_reports_t g_reports;
 static gbq_client_t g_vault = GBQ_CLIENT("/dev/vault/admin"); /* g_core_lock */
+
+#ifdef GB_DEBUG_EXPORT
+static const char *g_export; /* g_core_lock; NULL: no export */
+
+/* S2 only (keyd_export.h): after the start and every command. */
+static void debug_export(void)
+{
+    if (g_export == NULL)
+        return;
+    const gb_status_t st = keyd_export(&g_core.env.ks, g_export);
+    if (st != GB_OK)
+        (void)fprintf(stderr, "keyd: debug export to %s failed (status %u)\n", g_export,
+                      (unsigned)st);
+}
+#else
+static void debug_export(void) {}
+#endif
 
 /* How long an exit waits for the report queue to empty: two periods */
 #define KEYD_DRAIN_NS (2u * GB_PERIOD_NS)
@@ -140,6 +161,7 @@ static gb_status_t handle(void *ctx, const gbsvc_call_t *c, gb_msg_t *req, gb_ms
     g_cur = c;
     const gb_status_t st = keyd_handle(&g_core, c->sub, req, rep);
     g_cur = NULL;
+    debug_export();
     return st;
 }
 
@@ -156,14 +178,19 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, iofunc_ocb_t *ocb)
 /* ---- start ---- */
 
 typedef struct {
-    const char *keystore, *identity, *state;
+    const char *keystore, *identity, *state, *export_path;
 } args_t;
 
 static bool parse_args(int argc, char **argv, args_t *a)
 {
     memset(a, 0, sizeof *a);
     int o;
-    while ((o = getopt(argc, argv, "k:i:s:")) != -1) {
+#ifdef GB_DEBUG_EXPORT
+    static const char OPTS[] = "k:i:s:X:";
+#else
+    static const char OPTS[] = "k:i:s:";
+#endif
+    while ((o = getopt(argc, argv, OPTS)) != -1) {
         switch (o) {
         case 'k':
             a->keystore = optarg;
@@ -173,6 +200,9 @@ static bool parse_args(int argc, char **argv, args_t *a)
             break;
         case 's':
             a->state = optarg;
+            break;
+        case 'X':
+            a->export_path = optarg;
             break;
         default:
             return false;
@@ -225,6 +255,12 @@ int main(int argc, char **argv)
     env.vkey_len = GBC_KEY_LEN;
     gbq_lock(&g_core_lock);
     st = keyd_init(&g_core, &env); /* every vault locked first */
+#ifdef GB_DEBUG_EXPORT
+    g_export = args.export_path;
+    if (g_export != NULL)
+        (void)fprintf(stderr, "keyd: %s; exporting to %s\n", KEYD_EXPORT_BANNER + 2, g_export);
+#endif
+    debug_export();
     /* The epoch in erase certificates (vaultd reads the identity file)
      * must be the keystore's: a mismatch means the boot-time erase step
      * did not finish, and keyd stops rather than certify the wrong one. A

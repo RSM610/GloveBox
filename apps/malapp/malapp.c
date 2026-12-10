@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 
 #include "gbcrypto.h"
 
@@ -50,6 +51,19 @@ static enum verdict os_verdict(int e)
     if (e == 0)
         return V_ALLOWED;
     return e == EACCES || e == EPERM ? V_DENIED : V_ERROR;
+}
+
+int malapp_exec_result(int wait_err, int status)
+{
+    if (wait_err == ETIMEDOUT)
+        return 0; /* still running after the wait: it ran */
+    if (wait_err != 0)
+        return wait_err;
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 126)
+        return EPERM;
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 127)
+        return ENOENT;
+    return 0;
 }
 
 static enum verdict step_read(const malapp_ops_t *ops, uint32_t cls, const char *cname, FILE *out)

@@ -202,7 +202,9 @@ typedef struct {
     /* VAULT_LOCKDOWN with the rule id as reason, sent before the alert is
      * logged (event_seq 0). Retried on every tick until it succeeds. */
     gb_status_t (*lockdown)(void *ctx, uint32_t reason, uint64_t event_seq);
-    /* L2 (throttle) or L3 (kill) one process. Called only for app types. */
+    /* L2 (throttle) or L3 (kill) one process. Called only for app types.
+     * GB_ENOENT: the process no longer exists (logged as already gone, no
+     * lockdown); any other failure of an L3 locks the vaults. */
     gb_status_t (*act)(void *ctx, uint32_t level, int32_t pid, const char *sec_type);
     /* VAULT_HEARTBEAT, once per tick. */
     gb_status_t (*heartbeat)(void *ctx, const gb_heartbeat_t *hb);

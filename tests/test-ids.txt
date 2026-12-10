@@ -20,6 +20,7 @@ UT-M4-03 unit keyd
 UT-M4-04 unit keyd
 UT-SR30-01 unit keyd
 UT-SR33-01 unit gbmaint
+UT-SR33-03 unit keyd
 UT-M5-01 unit vaultd
 UT-M5-02 unit vaultd
 UT-M5-03 unit vaultd

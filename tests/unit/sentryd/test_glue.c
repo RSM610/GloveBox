@@ -895,6 +895,18 @@ static void test_args(void)
     TEST_ASSERT_EQUAL_STRING("/etc/base", a.baseline);
     TEST_ASSERT_EQUAL_STRING("/var/sentryd", a.state_dir);
     TEST_ASSERT_EQUAL_UINT32(1200, a.flood_per_sec);
+    TEST_ASSERT_EQUAL_UINT32(0, a.buffers); /* the default */
+    char *buf2[] = {"sentryd", "-b", "/b", "-B", "2", "-s", "/s", "-f", "5", NULL};
+    TEST_ASSERT_EQUAL_INT(0, sentry_args_parse(9, buf2, &a));
+    TEST_ASSERT_EQUAL_UINT32(2, a.buffers);
+    static const char *const bad_b[] = {"0", "17", "-1", "02", "x"};
+    for (size_t i = 0; i < sizeof bad_b / sizeof bad_b[0]; i++) {
+        char *v[] = {
+            "sentryd", "-b", "/b", "-s", "/s", "-f", "5", "-B", (char *)(uintptr_t)bad_b[i], NULL};
+        TEST_ASSERT_EQUAL_INT_MESSAGE(-1, sentry_args_parse(9, v, &a), bad_b[i]);
+    }
+    char *twice_b[] = {"sentryd", "-b", "/b", "-s", "/s", "-f", "5", "-B", "1", "-B", "2", NULL};
+    TEST_ASSERT_EQUAL_INT(-1, sentry_args_parse(11, twice_b, &a));
     char *order[] = {"sentryd", "-f", "1", "-s", "/s", "-b", "/b", NULL};
     TEST_ASSERT_EQUAL_INT(0, sentry_args_parse(7, order, &a));
     char *missing_f[] = {"sentryd", "-b", "/b", "-s", "/s", NULL};

@@ -43,3 +43,4 @@ Rules the code keeps:
 - keyd has no timer: lockouts are compared on each command, and a vault lock owed from the start is retried on each command.
 - Calls to vaultd wait at most 2 P; one that times out is `GB_EBUSY` and its connection is dropped. Requests and replies are wiped from the resource manager's buffers (see vaultd's README).
 - SIGTERM, SIGINT or SIGHUP, or a refused start: every secret in memory is wiped, the report queue gets 2 P to empty and what is left is counted on stderr, then keyd exits.
+- **Test builds only** (`keyd.mk DEBUG_EXPORT=1`, scenario S2): `-X <file>` writes the device secret and every phone and recovery wrapper to `<file>` as a gbcarve list, after the start and after every command. The list only grows, so it still holds what a handover wiped. A release keyd has no `-X` and no export code: `strings keyd | grep -c KEYD-DEBUG-EXPORT` is 0. `tests/scenarios/s2_snapshot.sh` copies the raw disks before and after (UT-SR33-03).

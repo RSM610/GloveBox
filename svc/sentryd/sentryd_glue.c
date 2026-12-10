@@ -468,6 +468,9 @@ int sentry_args_parse(int argc, char *const *argv, sentry_args_t *a)
         } else if (strcmp(opt, "-f") == 0 && a->flood_per_sec == 0u) {
             if (!gbsvc_parse_u32(val, 1u, 1000000u, &a->flood_per_sec))
                 return -1;
+        } else if (strcmp(opt, "-B") == 0 && a->buffers == 0u) {
+            if (!gbsvc_parse_u32(val, 1u, SENTRY_SECPOLEV_BUFFERS, &a->buffers))
+                return -1;
         } else {
             return -1;
         }

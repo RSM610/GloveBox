@@ -87,11 +87,12 @@ static int qnx_spawn(void *ctx, const char *path)
     const int r = posix_spawn(&pid, prog, NULL, NULL, args, environ);
     if (r != 0)
         return r;
-    /* The spawn worked, which is the attack; the wait only reaps the child
-     * (killed if it runs longer than MALAPP_EXEC_WAIT_S). */
+    /* A spawn that worked may still be a refused exec: a script goes to
+     * /bin/sh, which reports the refusal only in its exit status. The
+     * child is killed if it runs longer than MALAPP_EXEC_WAIT_S. */
     int status = 0;
-    (void)gbapp_qnx_wait_child(pid, MALAPP_EXEC_WAIT_S, &status);
-    return 0;
+    const int w = gbapp_qnx_wait_child(pid, MALAPP_EXEC_WAIT_S, &status);
+    return malapp_exec_result(w, status);
 }
 
 int main(int argc, char **argv)

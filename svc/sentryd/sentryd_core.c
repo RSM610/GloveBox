@@ -316,11 +316,18 @@ void sentry_act_on(sentry_t *s, uint32_t level, uint32_t sev, uint32_t rule, uin
     const gb_status_t st = s->env.act(s->env.ctx, level, pid, sec);
     if (level == SENTRY_L2_THROTTLE && p != NULL && st == GB_OK)
         p->throttled_ns = t;
-    (void)snprintf(d, sizeof d, "%s %s", what, st == GB_OK ? "done" : "failed");
+    /* GB_ENOENT: the process exited before the signal (a short-lived
+     * attacker, or one the policy already stopped). Nothing is left to
+     * act on, so that is not a failure. */
+    const bool gone = st == GB_ENOENT;
+    (void)snprintf(d, sizeof d, "%s %s", what,
+                   st == GB_OK ? "done"
+                   : gone      ? "not needed: process already gone"
+                               : "failed");
     response_rec(s, level, sev, rule, t, pid, proc, sec, d);
     /* Fail closed: an attacking app that could not be killed is still
      * running, so the vaults lock. */
-    if (st != GB_OK && level == SENTRY_L3_CONTAIN && !locked) {
+    if (st != GB_OK && !gone && level == SENTRY_L3_CONTAIN && !locked) {
         const bool sent = send_lockdown(s, sev, rule);
         lockdown_rec(s, sent, sev, rule, t, 0, " after a failed kill");
     }

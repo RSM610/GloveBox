@@ -105,8 +105,9 @@ static uint64_t g_evict_seen;     /* T3 only: pid table evictions already report
 
 static pthread_mutex_t g_mon_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_mon_cond = PTHREAD_COND_INITIALIZER;
-static bool g_mon_up;                /* g_mon_lock: libsecpolev is running */
-static _Atomic uint64_t g_lib_drops; /* secpolev_get_dropped_count(), set by T1 */
+static unsigned g_buffers = SENTRY_SECPOLEV_BUFFERS; /* set once, before any thread */
+static bool g_mon_up;                                /* g_mon_lock: libsecpolev is running */
+static _Atomic uint64_t g_lib_drops;                 /* secpolev_get_dropped_count(), set by T1 */
 
 static sentry_inq_t g_inq; /* g_inq_lock */
 static pthread_mutex_t g_inq_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -300,8 +301,14 @@ static gb_status_t cb_act(void *ctx, uint32_t level, int32_t pid, const char *se
     if (pid <= 1 || pid == (int32_t)getpid() || sec_type == NULL || sec_type[0] == '\0')
         return GB_EPERM;
     char type[GB_MAX_NAME], name[GB_MAX_NAME];
-    if (!proc_info((pid_t)pid, type, name))
-        return GB_ENOENT;
+    if (!proc_info((pid_t)pid, type, name)) {
+        /* Only a pid that no longer exists is "gone" (no lockdown); /proc
+         * refusing sentryd (no ability over that process) is a failure,
+         * so an L3 that cannot be checked still locks the vaults. */
+        if (kill((pid_t)pid, 0) == -1 && errno == ESRCH)
+            return GB_ENOENT;
+        return GB_EPERM;
+    }
     if (strcmp(type, sec_type) != 0)
         return GB_EPERM;
     if (level == SENTRY_L3_CONTAIN) {
@@ -331,7 +338,7 @@ static gb_status_t cb_monitor_start(void *ctx)
         unlock(&g_mon_lock);
         return GB_OK;
     }
-    if (secpolev_init(0, SENTRY_SECPOLEV_BUFFERS, SENTRY_SECPOLEV_FLUSH_MS) != 0) {
+    if (secpolev_init(0, g_buffers, SENTRY_SECPOLEV_FLUSH_MS) != 0) {
         const int e = errno;
         unlock(&g_mon_lock);
         return e == EBUSY ? GB_EBUSY : GB_EINVAL;
@@ -809,7 +816,9 @@ static void start_thread(void *(*fn)(void *), void *arg, int policy, int prio, c
 
 static void usage(void)
 {
-    (void)fputs("usage: sentryd -b <baseline file> -s <state dir> -f <F events/s>\n", stderr);
+    (void)fputs("usage: sentryd -b <baseline file> -s <state dir> -f <F events/s> "
+                "[-B <libsecpolev buffers, testing only>]\n",
+                stderr);
 }
 
 int main(int argc, char **argv)
@@ -824,6 +833,12 @@ int main(int argc, char **argv)
      * caller has a type, so stop rather than run blind. */
     if (secpol_open(NULL, SECPOL_USE_AS_DEFAULT) == NULL)
         fatal("secpol_open", errno != 0 ? errno : ENOENT);
+    if (args.buffers != 0u) {
+        g_buffers = args.buffers;
+        (void)fprintf(stderr,
+                      "sentryd: TESTING: libsecpolev with %u buffers, not %u (-B); expect drops\n",
+                      g_buffers, (unsigned)SENTRY_SECPOLEV_BUFFERS);
+    }
     g_cps = SYSPAGE_ENTRY(qtime)->cycles_per_sec;
     g_period = GB_PERIOD_NS;
 

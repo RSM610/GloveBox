@@ -8,10 +8,12 @@
  */
 #include <dirent.h>
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "crasher.h"
@@ -708,6 +710,38 @@ static void test_s3_malapp_everything_denied(void)
     TEST_ASSERT_EQUAL_UINT(2, denied_events);
 }
 
+/* A spawn that worked is not yet an exec that worked: the shell's exit
+ * status after a refused script says denied. */
+/* UT-M11-01 */
+static void test_malapp_exec_result(void)
+{
+    static const struct {
+        int code;
+        int want;
+    } exits[] = {{0, 0}, {1, 0}, {126, EPERM}, {127, ENOENT}};
+    for (size_t i = 0; i < sizeof exits / sizeof exits[0]; i++) {
+        const pid_t pid = fork();
+        TEST_ASSERT_TRUE(pid >= 0);
+        if (pid == 0)
+            _exit(exits[i].code);
+        int status = 0;
+        TEST_ASSERT_EQUAL_INT(pid, waitpid(pid, &status, 0));
+        TEST_ASSERT_EQUAL_INT(exits[i].want, malapp_exec_result(0, status));
+    }
+    const pid_t pid = fork();
+    TEST_ASSERT_TRUE(pid >= 0);
+    if (pid == 0) {
+        (void)pause();
+        _exit(0);
+    }
+    TEST_ASSERT_EQUAL_INT(0, kill(pid, SIGKILL));
+    int status = 0;
+    TEST_ASSERT_EQUAL_INT(pid, waitpid(pid, &status, 0));
+    TEST_ASSERT_EQUAL_INT(0, malapp_exec_result(0, status));      /* it ran, then was killed */
+    TEST_ASSERT_EQUAL_INT(0, malapp_exec_result(ETIMEDOUT, 0));   /* ran past the wait */
+    TEST_ASSERT_EQUAL_INT(ECHILD, malapp_exec_result(ECHILD, 0)); /* proves nothing */
+}
+
 /* UT-M11-01 */
 static void test_malapp_no_proof_is_not_denied(void)
 {
@@ -1287,6 +1321,7 @@ int main(void)
     RUN_TEST(test_s1_driver_switch_hides_a);
     RUN_TEST(test_granted_app_kept_to_its_classes);
     RUN_TEST(test_s3_malapp_everything_denied);
+    RUN_TEST(test_malapp_exec_result);
     RUN_TEST(test_malapp_no_proof_is_not_denied);
     RUN_TEST(test_malapp_flags_a_working_attack);
     RUN_TEST(test_malapp_errors_and_usage);
