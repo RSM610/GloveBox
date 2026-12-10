@@ -1,0 +1,97 @@
+  <!-- Glovebox (image/README.md). SLM is the supervisor: it starts each
+       component under its type and user, in this order, and restarts a
+       Glovebox service that dies (back-off 2 s, +2 s per failed attempt;
+       at most 5 restarts a minute, after which the component stays
+       stopped: ifs_start.~30.builtin).
+
+       gbmaint -> gb-mount -> auditd -> vaultd -> keyd -> canaryd -> sentryd
+
+       gbmaint runs first, as root, before the vault is mounted: it finishes
+       a handover's erase at block level (SR-33), and its exit status
+       decides whether anything after it starts. auditd starts after it so
+       a finished erase is logged in the same boot. canaryd starts before
+       sentryd, so sentryd sees a canary within 2P + grace (no R13).
+       Dependencies are stateless: a restarted service does not take the
+       others down; each one reconnects on its own. -->
+
+  <SLM:component name="gb-gbmaint">
+    <SLM:depend state="stateless">root-fs</SLM:depend>
+    <SLM:command>__IFS_PATH__/gbmaint</SLM:command>
+    <SLM:args>-k /dev/hd2 -V /dev/hd1 -m /data/vault -i /data/glovebox/identity -n /data/glovebox/gbmaint/erase.note -M __IFS_PATH__/mkqnx6fs</SLM:args>
+    <SLM:stdout iomode="a">/data/glovebox/log/gbmaint.log</SLM:stdout>
+    <SLM:stderr iomode="a">/data/glovebox/log/gbmaint.log</SLM:stderr>
+    <SLM:waitfor wait="exits" polltime="200:600000">0</SLM:waitfor>
+    <SLM:type>gbmaint_t</SLM:type>
+  </SLM:component>
+
+  <SLM:component name="gb-mount">
+    <SLM:depend state="stateless">gb-gbmaint</SLM:depend>
+    <SLM:command>__IFS_PATH__/gb-mount.sh</SLM:command>
+    <SLM:stdout iomode="a">/data/glovebox/log/gb-mount.log</SLM:stdout>
+    <SLM:stderr iomode="a">/data/glovebox/log/gb-mount.log</SLM:stderr>
+    <SLM:waitfor wait="exits">0</SLM:waitfor>
+    <SLM:type>slm_t</SLM:type>
+  </SLM:component>
+
+  <SLM:component name="gb-auditd">
+    <SLM:depend state="stateless">gb-gbmaint</SLM:depend>
+    <SLM:command>__IFS_PATH__/auditd</SLM:command>
+    <SLM:args>-l /data/glovebox/audit/log -k /data/glovebox/audit/key -a /data/glovebox/audit/anchor -s /data/glovebox/st-audit -e /data/glovebox/gbmaint/erase.note</SLM:args>
+    <SLM:stdout iomode="a">/data/glovebox/log/auditd.log</SLM:stdout>
+    <SLM:stderr iomode="a">/data/glovebox/log/auditd.log</SLM:stderr>
+    <SLM:waitfor wait="pathname">/dev/audit</SLM:waitfor>
+    <SLM:repair backoff="2">restart</SLM:repair>
+    <SLM:type>auditd_t</SLM:type>
+    <SLM:user>__GB_AUDITD_ID__:__GB_AUDITD_ID__</SLM:user>
+  </SLM:component>
+
+  <SLM:component name="gb-vaultd">
+    <SLM:depend state="stateless">gb-auditd</SLM:depend>
+    <SLM:depend state="stateless">gb-mount</SLM:depend>
+    <SLM:command>__IFS_PATH__/vaultd</SLM:command>
+    <SLM:args>-r /data/vault/v -m /data/vault -s /data/glovebox/st-vault -i /data/glovebox/identity</SLM:args>
+    <SLM:stdout iomode="a">/data/glovebox/log/vaultd.log</SLM:stdout>
+    <SLM:stderr iomode="a">/data/glovebox/log/vaultd.log</SLM:stderr>
+    <SLM:waitfor wait="pathname">/dev/vault/admin</SLM:waitfor>
+    <SLM:repair backoff="2">restart</SLM:repair>
+    <SLM:type>vaultd_t</SLM:type>
+    <SLM:user>__GB_VAULTD_ID__:__GB_VAULTD_ID__</SLM:user>
+  </SLM:component>
+
+  <SLM:component name="gb-keyd">
+    <SLM:depend state="stateless">gb-vaultd</SLM:depend>
+    <SLM:command>__IFS_PATH__/keyd</SLM:command>
+    <SLM:args>-k /dev/hd2 -i /data/glovebox/identity -s /data/glovebox/st-keyd __GB_KEYD_EXTRA__</SLM:args>
+    <SLM:stdout iomode="a">/data/glovebox/log/keyd.log</SLM:stdout>
+    <SLM:stderr iomode="a">/data/glovebox/log/keyd.log</SLM:stderr>
+    <SLM:waitfor wait="pathname">/dev/keyd</SLM:waitfor>
+    <SLM:repair backoff="2">restart</SLM:repair>
+    <SLM:type>keyd_t</SLM:type>
+    <SLM:user>__GB_KEYD_ID__:__GB_KEYD_ID__</SLM:user>
+  </SLM:component>
+
+  <SLM:component name="gb-canaryd">
+    <SLM:depend state="stateless">gb-keyd</SLM:depend>
+    <SLM:command>__IFS_PATH__/canaryd</SLM:command>
+    <SLM:stdout iomode="a">/data/glovebox/log/canaryd.log</SLM:stdout>
+    <SLM:stderr iomode="a">/data/glovebox/log/canaryd.log</SLM:stderr>
+    <SLM:repair backoff="2">restart</SLM:repair>
+    <SLM:type>canaryd_t</SLM:type>
+    <SLM:user>__GB_CANARYD_ID__:__GB_CANARYD_ID__</SLM:user>
+  </SLM:component>
+
+  <SLM:component name="gb-sentryd">
+    <SLM:depend state="stateless">gb-canaryd</SLM:depend>
+    <SLM:command>__IFS_PATH__/sentryd</SLM:command>
+    <SLM:args>-b __IFS_PATH__/sentry_baseline.conf -s /data/glovebox/st-sentry -f 200 __GB_SENTRYD_EXTRA__</SLM:args>
+    <SLM:stdout iomode="a">/data/glovebox/log/sentryd.log</SLM:stdout>
+    <SLM:stderr iomode="a">/data/glovebox/log/sentryd.log</SLM:stderr>
+    <SLM:waitfor wait="pathname">/dev/sentry/status</SLM:waitfor>
+    <SLM:repair backoff="2">restart</SLM:repair>
+    <SLM:type>sentryd_t</SLM:type>
+    <SLM:user>__GB_SENTRYD_ID__:__GB_SENTRYD_ID__</SLM:user>
+  </SLM:component>
+
+  <SLM:module name="glovebox">
+    <SLM:member>gb-*</SLM:member>
+  </SLM:module>

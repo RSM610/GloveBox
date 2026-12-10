@@ -1,0 +1,9 @@
+gb-auditd:x:__GB_AUDITD_ID__:__GB_AUDITD_ID__:Glovebox auditd:/:/system/bin/false
+gb-vaultd:x:__GB_VAULTD_ID__:__GB_VAULTD_ID__:Glovebox vaultd:/:/system/bin/false
+gb-keyd:x:__GB_KEYD_ID__:__GB_KEYD_ID__:Glovebox keyd:/:/system/bin/false
+gb-canaryd:x:__GB_CANARYD_ID__:__GB_CANARYD_ID__:Glovebox canaryd:/:/system/bin/false
+gb-sentryd:x:__GB_SENTRYD_ID__:__GB_SENTRYD_ID__:Glovebox sentryd:/:/system/bin/false
+gb-navapp:x:__GB_NAVAPP_ID__:__GB_NAVAPP_ID__:Glovebox navapp:/:/system/bin/false
+gb-phonesync:x:__GB_PHONESYNC_ID__:__GB_PHONESYNC_ID__:Glovebox phonesync:/:/system/bin/false
+gb-ui:x:__GB_UI_ID__:__GB_UI_ID__:Glovebox driver UI:/:/system/bin/false
+gb-untrusted:x:__GB_UNTRUSTED_ID__:__GB_UNTRUSTED_ID__:untrusted apps:/:/system/bin/false

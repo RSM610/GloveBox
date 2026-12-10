@@ -16,7 +16,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # ---- process types (tab 5, Types) ----
-type supervisor_t;      # SLM launcher: not built yet, declared for the rules below
+# The supervisor is mkqnximage's SLM, in its own type slm_t (image/README.md):
+# it starts every Glovebox component under its type and user. Declared here
+# because stage 1 compiles this file alone and the rules below name it.
+type slm_t;
+type gbmaint_t;         # boot-time erase step (SR-33): runs once at boot, as root
 type auditd_t;
 type vaultd_t;
 type keyd_t;
@@ -81,6 +85,17 @@ allow sentryd_t   auditd_t:audit append;
 allow { keyd_t vaultd_t } auditd_t:audit self;
 allow vaultd_t    auditd_t:audit sign_cert;
 allow { test_t ui_t } auditd_t:audit key_info;
+
+# ---- the supervisor (image/snippets/slm.custom) ----
+# SLM may start the Glovebox types, and only these, beyond its own. Unlike
+# the root shell (glovebox-test-launch.secpol), secpolcompile finds slm_t
+# needs no gain_priv over their custom permissions (it warns that such a
+# rule is unneeded), so none is given. No default_spawn_type is needed:
+# every component names its type, and what SLM's own scripts start
+# (gb-mount.sh's mount and chown) stays slm_t.
+allow slm_t self:ability {
+    settypeid:gbmaint_t,auditd_t,vaultd_t,keyd_t,canaryd_t,sentryd_t
+};
 
 # ---- added by hand: secpolgenerate can't learn these (spike S2, Dec 7) ----
 # Only sentryd_t holds trace, so no other process can take the trace system.

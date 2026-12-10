@@ -6,24 +6,24 @@
 | `glovebox-learned.secpol` | What secpolgenerate learned in stage 1, after the review below | all |
 | `glovebox-test-launch.secpol` | Lets the root shell start the Glovebox types with `on -T`; `test_t`'s rules and the named-FIFO rules the unit tests need | **test images only** |
 | `sentry_baseline.conf` | sentryd's expected types (`-b`) | all |
-| `learn.sh` | Stage 1 run: every service and scenario step, as root on the target | — |
-| `learn-tests.sh` | The 12 target unit tests as `test_t`: stage 1 for `test_t`, and step 3 of the testing doc on a secure test image | — |
+| `learn.sh` | Stage 1 run, on the target, in three phases (`provision`, `run`, `after`) with a reboot after the first two: the SLM-started stack through every scenario step, a handover and gbmaint's erase, SLM restarts, the attack apps | — |
+| `learn-host.sh` | Drives `learn.sh` from the host: copies it over, runs the phases, reboots, collects `/dev/secpolgenerate/policy` after each phase | — |
+| `learn-tests.sh` | The 14 target unit tests as `test_t`: stage 1 for `test_t`, and step 3 of the testing doc on a secure test image | — |
 
 ## How it is built
 
-1. **Stage 1 (P1), open mode.** Build the image with this policy alone:
+1. **Stage 1 (P1), open mode.** Put the image configuration in place (`image/apply.sh <guest folder> test`, see `image/README.md`): SLM starts every service under its type and user, and the binaries are in the boot image. Then build with this policy alone:
    ```sh
-   mkqnximage --secpol=open --policy=$PWD/glovebox.secpol --clean   # keep your other options
+   mkqnximage --type=qemu --slm=yes --pathtrust=yes --secure-data=nosuid --secpol=open --policy=$PWD/glovebox.secpol --clean --noprompt
    ```
-   Put the five servers, `gbctl`, the apps and `sentry_baseline.conf` in `/data/gb` (servers and apps in `/data/gb/bin`). The vault disk goes at `/dev/hd1` (QNX6, 256 MB) and the keystore disk at `/dev/hd2` (1 MB, raw). Run `sh /data/gb/learn.sh`, which erases both disks.
-   Then put the 12 target unit tests and `learn-tests.sh` in one folder (`/data/gb/tests`), stop the services (`slay -f keyd vaultd canaryd sentryd auditd`) and run `sh /data/gb/tests/learn-tests.sh`, so `test_t` is learned too.
+   The vault disk goes at `/dev/hd1` (256 MB) and the keystore disk at `/dev/hd2` (1 MB, raw). Start the guest and run `policy/learn-host.sh <guest folder> <out folder> <target test folder>` on the host. It provisions the disks (erasing both), reboots, runs the scenario steps and the handover, reboots again so gbmaint runs, runs the rest and the attack apps, then the 14 unit tests as `test_t`. secpolgenerate keeps its state across the reboots (`/data/var/secpol/saved-state`), so the last `policy-*.secpol` copy holds everything.
 2. **Review.** Copy `/dev/secpolgenerate/policy` off the target. Remove any rule that tab 5 doesn't list (see "Review" below), then save the result as `glovebox-learned.secpol`.
 3. **Stage 2 (P2), secure mode.**
    ```sh
    cat glovebox.secpol glovebox-learned.secpol glovebox-test-launch.secpol > glovebox-test-full.secpol
    mkqnximage --secpol=secure --policy=$PWD/glovebox-test-full.secpol --clean
    ```
-   For a release image, leave out `glovebox-test-launch.secpol`. Then run `learn.sh` again: every benign step must work and every attack must be refused. `pidin -f a_n` must show a type for every process except `procnto`. auditd's log must show no denial for a Glovebox service type.
+   For a release image, leave out `glovebox-test-launch.secpol` and use `image/apply.sh <guest folder> release`. Then run `learn-host.sh` again: every benign step must work and every attack must be refused. `pidin -f a_n` must show a type for every process except `procnto`. auditd's log must show no denial for a Glovebox service type.
 
 Any later change to these files needs a PR reviewed by two tracks.
 
@@ -55,6 +55,8 @@ On the secure image, `secpolmonitor` (run with `on -T sentryd_t`, because only `
 - **sentryd's trace grants:** `trace`, `public_channel`, and the attach of `/dev/name/local/_tracelog` are hand-written, because stage 1 can't learn them (spike S2). Once one of a type's attach rules names a channel type, all of its attach rules must (secpolcompile), so the tracelog path gets `sentry_trace_ch_t`.
 - **Classes the code doesn't check:** the `vault_admin` and `audit` classes are in tab 5, but the code decides those commands from the caller's type name (`lib/gbrm`), not with `secpol_check_permission()`.
 - **Start order:** start canaryd before sentryd. sentryd raises R13 and orders an L4 lockdown if no canary event arrives within 2P + grace (1.3 s) of libsecpolev starting. Until `/dev/sentry/canary` exists, canaryd's sends just fail.
-- **Not written yet:** `supervisor_t` (the SLM launcher) and its `default_spawn_type` rules, the tab 9 types (`diagd_t`, `diag_trace_t`, `ota_t`, app slots) and `gbmaint_t`.
-- **Services run as root in these runs:** they are started as root here. With their own non-root users, priorities and signals may need abilities that this run didn't learn (tab 5 lists `priority` and `signal` for sentryd_t). Learn again once the users exist.
+- **The supervisor is SLM (`slm_t`).** The plan's `supervisor_t` is mkqnximage's SLM in its own type, so `glovebox.secpol` grants `slm_t` the `settypeid` and `gain_priv` it needs for the Glovebox service types and `gbmaint_t`, and nothing more. No `default_spawn_type` is needed: every component names its type, and what SLM's scripts start stays `slm_t`.
+- **Not written yet:** the tab 9 types (`diagd_t`, `diag_trace_t`, `ota_t`, app slots).
+- **Non-root services (Dec 10):** from this run on, every service runs as its own user (`image/README.md`). The abilities that this needs (`pathspace` for attaching paths, and for sentryd `priority`, `signal` and `xprocess_query`) come from stage 1, which now runs them that way. The review checks that sentryd's `signal` and `xprocess_query` cover only the app UIDs (120 to 123) and the platform UIDs it already had.
+- **Review additions for this run:** `untrusted_exec` (pathtrust): keep it only for types that must run something from outside the boot image (the login shell, sshd, `test_t` in the test-launch file). Never keep it for `untrusted_app_t` or a Glovebox type, because their binaries are in the IFS.
 - **QNX 8.0 fixes needed in the code:** the learn and check runs used binaries with six fixes, listed in the run report (`results7/policy/REPORT.md`). Without them the stack doesn't run on QNX. None of the fixes changes what a process may do, so the learned rules still hold once they are in the code.

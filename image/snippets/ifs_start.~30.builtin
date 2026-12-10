@@ -1,0 +1,9 @@
+    #~30.builtin
+/* Glovebox (image/README.md): replaces mkqnximage's own ~30 snippet to give
+   SLM a restart limit of 5 a minute (a crash loop stops after 5) and a
+   back-off of 2 s, growing by 2 s per failed attempt. */
+#if defined(OPT_SLM_yes)
+    START_P(slm_t) slm -Vvv -R 5/min -b 2 __IFS_PATH__/slm.cfg &
+#else
+    __IFS_PATH__/startup.sh
+#endif

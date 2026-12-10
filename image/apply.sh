@@ -1,0 +1,120 @@
+#!/bin/sh
+# apply.sh - put Glovebox's image configuration into a mkqnximage folder
+# (image/README.md). It writes only local/snippets; build the image after
+# with the mkqnximage command it prints.
+#
+#   image/apply.sh <mkqnximage folder> test|release [x86_64|aarch64le]
+#
+# test:    the debug-export keyd (keyd -X, scenario S2) and every app,
+#          including the attack apps; qconn stays.
+# release: the release keyd (no export code), the benign apps only, and
+#          mkqnximage's SLM configuration without qconn.
+#
+# Binaries come from this repository's build/qnx-<arch>/bin (and
+# build/qnx-<arch>-debug-export/bin/keyd for test): build them first.
+#
+# SPDX-License-Identifier: Apache-2.0
+set -eu
+
+usage() { echo "usage: $0 <mkqnximage folder> test|release [x86_64|aarch64le]" >&2; exit 2; }
+[ $# -ge 2 ] && [ $# -le 3 ] || usage
+VM=$1 MODE=$2 ARCH=${3:-x86_64}
+case $MODE in test | release) ;; *) usage ;; esac
+case $ARCH in x86_64 | aarch64le) ;; *) usage ;; esac
+
+REPO=$(cd "$(dirname "$0")/.." && pwd)
+IMG=$REPO/image
+BIN=$REPO/build/qnx-$ARCH/bin
+DBG=$REPO/build/qnx-$ARCH-debug-export/bin
+SNIP=$VM/local/snippets
+[ -d "$VM/local" ] || { echo "$0: $VM has no local/ folder (not a mkqnximage folder?)" >&2; exit 1; }
+
+SERVICES="auditd vaultd canaryd sentryd gbmaint gbctl"
+APPS="navapp phonesync"
+[ "$MODE" = test ] && APPS="$APPS malapp crasher tracegrab flooder"
+missing=0
+for b in $SERVICES $APPS; do
+    [ -x "$BIN/$b" ] || { echo "$0: $BIN/$b not built" >&2; missing=1; }
+done
+if [ "$MODE" = test ]; then
+    KEYD=$DBG/keyd
+else
+    KEYD=$BIN/keyd
+    if strings "$KEYD" | grep -q KEYD-DEBUG-EXPORT; then
+        echo "$0: $KEYD has the debug export: rebuild keyd without DEBUG_EXPORT" >&2
+        missing=1
+    fi
+fi
+[ -x "$KEYD" ] || { echo "$0: $KEYD not built" >&2; missing=1; }
+[ $missing = 0 ] || exit 1
+
+mkdir -p "$SNIP"
+# The fixed snippets.
+for f in uids.custom passwd_file.custom group_file.custom profile.custom \
+         data_files.custom slm.custom 'ifs_start.~30.builtin'; do
+    cp "$IMG/snippets/$f" "$SNIP/$f"
+done
+
+# Per-mode definitions used by slm.custom.
+{
+    echo "/* Written by GloveBox/image/apply.sh ($MODE). */"
+    if [ "$MODE" = test ]; then
+        echo "#define __GB_KEYD_EXTRA__ -X /data/glovebox/st-keyd/export.list"
+    else
+        echo "#define __GB_KEYD_EXTRA__"
+    fi
+    echo "#define __GB_SENTRYD_EXTRA__"
+} > "$SNIP/definitions.custom"
+
+# The boot image (IFS): the Glovebox binaries, their scripts and the
+# libraries they load that the image does not already put there. With
+# pathtrust on, only the IFS is trusted, so everything Glovebox runs comes
+# from here, and anything dropped on /data is untrusted (R07).
+{
+    echo "# Written by GloveBox/image/apply.sh ($MODE, $ARCH): Glovebox in the boot image."
+    for b in $SERVICES $APPS; do
+        echo "[uid=0 gid=0 perms=0555] $b=$BIN/$b"
+    done
+    echo "[uid=0 gid=0 perms=0555] keyd=$KEYD"
+    echo "[uid=0 gid=0 perms=0555] gb-mount.sh=$IMG/gb-mount.sh"
+    echo "[uid=0 gid=0 perms=0555] gb-provision.sh=$IMG/gb-provision.sh"
+    echo "[uid=0 gid=0 perms=0444] sentry_baseline.conf=$REPO/policy/sentry_baseline.conf"
+    echo "[uid=0 gid=0 perms=0555] libsecpolev.so.1=lib/libsecpolev.so.1"
+    echo "[uid=0 gid=0 perms=0555] libfscrypto.so.1=usr/lib/libfscrypto.so.1"
+    echo "[uid=0 gid=0 perms=0555] mkqnx6fs=sbin/mkqnx6fs"
+} > "$SNIP/ifs_files.custom"
+
+# The system partition: tools for test images only.
+{
+    echo "# Written by GloveBox/image/apply.sh ($MODE, $ARCH)."
+    if [ "$MODE" = test ]; then
+        echo "# fsencrypt: to look at encryption domains by hand (S1)."
+        echo "[uid=0 gid=0 perms=0755] bin/fsencrypt=sbin/fsencrypt"
+    fi
+} > "$SNIP/system_files.custom"
+
+# Release: mkqnximage's SLM configuration without qconn (no remote debug
+# agent in a car). Test images keep mkqnximage's own.
+rm -f "$SNIP/slm.builtin"
+if [ "$MODE" = release ]; then
+    : "${QNX_HOST:?source qnxsdp-env.sh first}"
+    SRC=$(dirname "$(dirname "$QNX_HOST")")/common/mkqnximage/snippets/slm.builtin
+    [ -f "$SRC" ] || { echo "$0: cannot find mkqnximage's slm.builtin" >&2; exit 1; }
+    awk '/<SLM:component name="qconn">/ { skip = 1 }
+         !skip { print }
+         skip && /<\/SLM:component>/ { skip = 0 }' "$SRC" > "$SNIP/slm.builtin"
+    if grep -q qconn "$SNIP/slm.builtin"; then
+        echo "$0: qconn is still in $SNIP/slm.builtin" >&2
+        exit 1
+    fi
+fi
+
+SECDATA=nosuid
+[ "$MODE" = release ] && SECDATA=noexec
+cat <<EOF
+apply.sh: $MODE configuration written to $SNIP.
+Build with (from $VM, after sourcing qnxsdp-env.sh):
+  stage 1 (learn):  mkqnximage --type=qemu --arch=$ARCH --slm=yes --pathtrust=yes --secure-data=$SECDATA --secpol=open --policy=<glovebox.secpol> --clean --noprompt
+  stage 2 (check):  mkqnximage --type=qemu --arch=$ARCH --slm=yes --pathtrust=yes --secure-data=$SECDATA --secpol=secure --policy=<full policy> --clean --noprompt
+Then provision once on the target: gb-provision.sh --yes; shutdown -S reboot
+EOF

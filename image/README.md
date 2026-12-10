@@ -1,0 +1,86 @@
+# Glovebox image configuration
+
+How the QEMU (mkqnximage) image runs Glovebox: started at boot by SLM, each service under its own type and its own non-root user, with the erase step before anything else, and a hardened filesystem layout. The policy side is in `policy/`.
+
+| File | What |
+| --- | --- |
+| `apply.sh` | Writes this configuration into a mkqnximage folder's `local/snippets` and prints the build command. `test` or `release`. |
+| `snippets/slm.custom` | The SLM components: `gb-gbmaint`, `gb-mount`, `gb-auditd`, `gb-vaultd`, `gb-keyd`, `gb-canaryd`, `gb-sentryd` (module `glovebox`) |
+| `snippets/ifs_start.~30.builtin` | Replaces mkqnximage's own: starts SLM with `-R 5/min -b 2` |
+| `snippets/uids.custom`, `passwd_file.custom`, `group_file.custom` | One user and group per service and app |
+| `snippets/data_files.custom` | `/data/glovebox`: each service's private state directory, the gbmaint note, the logs; the `/data/vault` mountpoint |
+| `snippets/profile.custom` | `umask 022` for logins |
+| `gb-mount.sh` | Run by SLM each boot after gbmaint: mounts the vault partition, hands the devices to their users |
+| `gb-provision.sh` | Run once on a new car (or test image): new disks, identity and state |
+
+## Start-up (C7, SR-20, SR-21)
+
+SLM is the supervisor. It runs as `slm_t` (mkqnximage's type for it), and the policy lets it start the Glovebox types and nothing else beyond its own (`glovebox.secpol`, "the supervisor").
+
+```
+root-fs -> gb-gbmaint -> gb-mount  -> gb-vaultd -> gb-keyd -> gb-canaryd -> gb-sentryd
+                      -> gb-auditd ->
+```
+
+| Component | Type | User | Waits for | On failure |
+| --- | --- | --- | --- | --- |
+| `gb-gbmaint` | `gbmaint_t` | root | exit 0 (up to 10 min: a 256 MB overwrite) | started again; until it exits 0 nothing after it starts |
+| `gb-mount` | `slm_t` | root | exit 0 | the same: no vault, no vaultd or keyd |
+| `gb-auditd` | `auditd_t` | `gb-auditd` (110) | `/dev/audit` | restart |
+| `gb-vaultd` | `vaultd_t` | `gb-vaultd` (111) | `/dev/vault/admin` | restart |
+| `gb-keyd` | `keyd_t` | `gb-keyd` (112) | `/dev/keyd` | restart |
+| `gb-canaryd` | `canaryd_t` | `gb-canaryd` (113) | — | restart |
+| `gb-sentryd` | `sentryd_t` | `gb-sentryd` (114) | `/dev/sentry/status` | restart |
+
+- **Restarts:** a service that ends abnormally (a crash, a SIGKILL) is restarted after 2 s, then 4 s, 6 s and so on; after 5 restarts in a minute it stays stopped. A service that exits normally (SIGTERM) is not restarted. These limits are SLM's `-b 2 -R 5/min`, given for the whole of SLM; the Glovebox components also set `repair backoff="2"` themselves.
+- **Order:** gbmaint first, so an erase is finished before any service can see the partitions. auditd starts after it so the erase is logged in the same boot (`auditd -e`). canaryd starts before sentryd, so sentryd sees a canary within 2P + grace and raises no R13. vaultd and keyd wait for the vault mount.
+- **Dependencies are stateless:** a restarted service doesn't take the others down. Each reconnects on its own: keyd waits for vaultd, vaultd stays locked until sentryd is HEALTHY again.
+- **Logs:** each component's stdout and stderr go to `/data/glovebox/log/<name>.log`.
+
+## Users and devices
+
+| User (uid) | Owns |
+| --- | --- |
+| `gb-auditd` (110) | `/data/glovebox/audit`, `st-audit` |
+| `gb-vaultd` (111) | the `/data/vault` mountpoint and `/data/vault/v`; `st-vault` |
+| `gb-keyd` (112) | `/dev/hd2` (the keystore partition, mode 0600, every boot); `st-keyd` |
+| `gb-canaryd` (113) | nothing |
+| `gb-sentryd` (114) | `st-sentry` |
+| `gb-navapp` (120), `gb-phonesync` (121), `gb-ui` (122), `gb-untrusted` (123) | the apps' users (learn.sh and the scenarios start them with `on -T <type> -u <uid>`) |
+
+Each service refuses a state directory or device that isn't its own with no group or other access, so these owners are required, not cosmetic.
+
+- **vaultd needs no root:** every `fs_crypto_domain_*()` call needs the caller to be in the group that owns the filesystem's mountpoint (QNX `fs_crypto` reference). `gb-mount.sh` gives the mountpoint to `gb-vaultd:gb-vaultd` each boot. That includes the boot after gbmaint has rebuilt the filesystem, because mkqnx6fs has no owner option.
+- **sentryd** reads other processes' `/proc` entries, sends L2 and L3 signals, and runs threads at FIFO 30 to 40. As non-root, each of these is an ability its type must hold (`xprocess_query`, `signal`, `priority`). Stage 1 learns them with sentryd running as `gb-sentryd`; the review checks they cover only the app UIDs.
+- **gbmaint** stays root: it overwrites both raw partitions and runs mkqnx6fs, once, before anything else runs.
+
+## Hardening (C8, SR-12)
+
+| Setting | Where | Effect |
+| --- | --- | --- |
+| `--pathtrust=yes` | mkqnximage | Only the boot image (IFS) is trusted. Running or loading anything from elsewhere needs the `untrusted_exec` ability, so a binary dropped on `/data` (S3, R07) is refused for any type the policy doesn't trust. Every Glovebox binary, `libsecpolev`, `libfscrypto` and `mkqnx6fs` are therefore in the IFS. |
+| `--secure-data=nosuid` (test), `noexec` (release) | mkqnximage | `/data` (and `/tmp`, which is on it) never honours set-uid bits; in the release image nothing on it runs at all. Test images keep exec on `/data` for the unit tests and scripts. |
+| `nosuid,noexec` on `/data/vault` | `gb-mount.sh` | The vault holds records only |
+| `umask 022` | `profile.custom` | Files a login creates are not group- or world-writable. The services set their own modes explicitly. |
+| no `qconn` | `apply.sh release` | The release image has no remote debug agent (mkqnximage's SLM config minus qconn) |
+| no debug export | `apply.sh release` | The release keyd has no `-X`, and `apply.sh` refuses a keyd that contains it |
+
+## Building
+
+```sh
+source <SDP>/qnxsdp-env.sh
+make -f svc/<each>/<each>.mk ARCH=x86_64; make -f apps/apps.mk ARCH=x86_64
+make -f svc/keyd/keyd.mk ARCH=x86_64 DEBUG_EXPORT=1          # test images
+image/apply.sh <mkqnximage folder> test                     # or release
+cd <mkqnximage folder> && mkqnximage <the options apply.sh prints>
+```
+
+Then, on the target, once: `gb-provision.sh --yes`, and reboot. Until a car is provisioned, `gb-mount` fails, so vaultd and keyd never start (fail closed). `policy/learn-host.sh` does the provisioning as its first phase.
+
+## To check on the target (stage III)
+
+These are written from the QNX documentation, not yet run:
+- that a file in `local/snippets` replaces the builtin snippet of the same name (`ifs_start.~30.builtin`, `slm.builtin` for release): look in `output/option_files` after the build;
+- that devb keeps `chown`/`chmod` on `/dev/hd2` until it restarts;
+- that `mount -o crypto=enable,nosuid,noexec` is accepted for qnx6;
+- that SLM opens a component's `stdout`/`stderr` files before or after switching user. The log directory is world-writable and sticky, like `/tmp`, so either works.

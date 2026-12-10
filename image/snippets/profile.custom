@@ -1,0 +1,2 @@
+# Glovebox: files a login creates are not writable by group or others.
+umask 022

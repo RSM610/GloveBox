@@ -1,0 +1,13 @@
+/* Glovebox service and app users (image/README.md). Each service runs as
+   its own non-root user; the apps run as theirs, so sentryd's abilities
+   over them can be granted by UID range. 110-139 is free in mkqnximage
+   (its system users are below 60, rootish is 900, logins start at 1000). */
+#define __GB_AUDITD_ID__    110
+#define __GB_VAULTD_ID__    111
+#define __GB_KEYD_ID__      112
+#define __GB_CANARYD_ID__   113
+#define __GB_SENTRYD_ID__   114
+#define __GB_NAVAPP_ID__    120
+#define __GB_PHONESYNC_ID__ 121
+#define __GB_UI_ID__        122
+#define __GB_UNTRUSTED_ID__ 123

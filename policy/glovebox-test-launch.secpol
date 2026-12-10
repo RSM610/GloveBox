@@ -4,8 +4,9 @@
 # services and apps under their types with "on -T", as learn.sh and the
 # scenario scripts do. QNX lets a process move another into a type only if
 # it could gain every custom permission that type holds, so the shell also
-# gets gain_priv over them. In the release image only the launcher
-# (supervisor_t, not built yet) starts these types, and this file is left out.
+# gets gain_priv over them. In the release image only the supervisor
+# (SLM, slm_t: glovebox.secpol) starts the service types, and this file is
+# left out.
 #
 # It also lets the shell run the unit tests as test_t (learn-tests.sh), and
 # holds test_t's own rules, learned from those tests (README.md, "test_t").
@@ -13,7 +14,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 allow user_root_t self:ability {
-    settypeid:auditd_t,vaultd_t,keyd_t,canaryd_t,sentryd_t,ui_t,navapp_t,phonesync_t,untrusted_app_t,test_t
+    settypeid:auditd_t,vaultd_t,keyd_t,canaryd_t,sentryd_t,gbmaint_t,ui_t,navapp_t,phonesync_t,untrusted_app_t,test_t
 };
 allow user_root_t self:ability {
     gain_priv:
