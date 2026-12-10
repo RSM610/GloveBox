@@ -37,6 +37,33 @@ Removed from what secpolgenerate learned:
 
 Added: `type default;`. The learned rules use that type without declaring it.
 
+## Review (Dec 10, results11): SLM, non-root services
+Stage 1 was run on the SLM image (image/README.md), with every service under its own user.
+- **secpolgenerate did not keep its state over the reboots.** Each `/dev/secpolgenerate/policy` held only that boot's rules. For example, `phonesync_t` showed up after `run` but not after `after`. `glovebox-learned.secpol` is therefore the union of the four reads (`provision`, `run`, `after`, `tests`), and the review below was applied to the union. secpolgenerate saves its state (`-s`) only when it gets a SIGTERM, and `shutdown` doesn't give it one. `learn-host.sh` now stops it with SIGTERM and waits for the save before each reboot, so the next run keeps its state.
+- **Type names in this image:** the platform types are `slogger2_t`, `ssh_t` and `devc_con_t`, not `slogger_t`, `sshd_t` and `devc_t`.
+
+Removed, as in the Dec 9 review:
+- **`untrusted_app_t`:** everything except `nonroot` and the connect to `random`.
+- **Every `channel_connect` to a service process type.**
+- **`test_t`, and `pipe`'s FIFO rules:** these are already in the test-launch file.
+
+Moved or changed:
+- **Root shell's `spawn_setuid`/`spawn_setgid` (114, 120 to 123), `signal:9,15` and `settypeid`:** these come from `on -u` and learn.sh's kills, so they now live in `glovebox-test-launch.secpol`.
+- **SLM's connects to `auditd_t`, `vaultd_t`, `keyd_t` and `sentryd_t`:** these come from its `waitfor` on `/dev/audit`, `/dev/vault/admin`, `/dev/keyd` and `/dev/sentry/status`. They are now a channel rule in `glovebox.secpol`.
+- **sentryd's `trace`:** it now holds `nonroot` in `glovebox.secpol`. The old grant held only for root.
+- **sentryd's `xprocess_query`:** it covers root (0), the platform UIDs, the services (110 to 114) and every app UID (120 to 123). Stage 1 saw only 122 and 123.
+  - Its `signal` is `9` alone (the L3 kill). This ability is limited by signal number, not by the target's UID.
+- **The root shell's `gain_priv` over the custom permissions:** removed. secpolcompile now warns that it is unneeded.
+
+Added:
+- **`vfs/mount-blk` for the root shell.** `gb-provision.sh` unmounts the vault and runs `mkqnx6fs`, which both need it. On the first secure run the unmount was refused. Stage 1 never learned this grant because the vault wasn't mounted when it provisioned: gbmaint had stopped on the previous run's ERASE_PENDING keystore, so gb-mount never ran.
+
+- **`mem_lock`, `signal` and `reboot` for the root shell,** for `shutdown -S reboot`: the reboot after `gb-provision.sh` and after a handover. Stage 1 can't learn these, because shutdown is the last thing a boot does, after secpolgenerate has stopped. On the first secure run the reboot was refused ("Unable to lock process address space"). The next phase then ran on the same boot, with the vault unmounted by `gb-provision.sh`, and vaultd refused to start on the unencrypted mountpoint (`GB_ECRYPTO`). `signal` covers learn.sh's kills too, so the test-launch file no longer grants it. `learn-host.sh` now stops when a reboot doesn't happen.
+
+Kept:
+- **`untrusted_exec` for the platform daemons that run from `/system/bin`** (`dhcpcd`, `dumper`, `io-sock`, `io-usb-otg`, `mqueue`, `pipe`, `qconn`, `random`, `devc-pty`), as well as the login shell and sshd. Pathtrust trusts only the boot image, so without it they don't start. No Glovebox type has it.
+- **`dumper`'s `xprocess_query` and `xprocess_mem_read`:** only for UID 123, from crasher's core dump. It may not read the services' memory, so a crashed keyd leaves no key in a core file.
+
 ## test_t and named FIFOs (Dec 9, results9)
 
 Stage 1 was run again with `learn-tests.sh` after `learn.sh`. Once the review above was applied, the service rules came out as in `glovebox-learned.secpol`, which is unchanged. A few rules this run didn't use were kept (for example `pipe_t`'s `signal:13`). The new rules all went into `glovebox-test-launch.secpol`:
@@ -55,7 +82,7 @@ On the secure image, `secpolmonitor` (run with `on -T sentryd_t`, because only `
 - **sentryd's trace grants:** `trace`, `public_channel`, and the attach of `/dev/name/local/_tracelog` are hand-written, because stage 1 can't learn them (spike S2). Once one of a type's attach rules names a channel type, all of its attach rules must (secpolcompile), so the tracelog path gets `sentry_trace_ch_t`.
 - **Classes the code doesn't check:** the `vault_admin` and `audit` classes are in tab 5, but the code decides those commands from the caller's type name (`lib/gbrm`), not with `secpol_check_permission()`.
 - **Start order:** start canaryd before sentryd. sentryd raises R13 and orders an L4 lockdown if no canary event arrives within 2P + grace (1.3 s) of libsecpolev starting. Until `/dev/sentry/canary` exists, canaryd's sends just fail.
-- **The supervisor is SLM (`slm_t`).** The plan's `supervisor_t` is mkqnximage's SLM in its own type, so `glovebox.secpol` grants `slm_t` the `settypeid` and `gain_priv` it needs for the Glovebox service types and `gbmaint_t`, and nothing more. No `default_spawn_type` is needed: every component names its type, and what SLM's scripts start stays `slm_t`.
+- **The supervisor is SLM (`slm_t`).** The plan's `supervisor_t` is mkqnximage's SLM in its own type, so `glovebox.secpol` grants `slm_t` the `settypeid` it needs (secpolcompile finds no `gain_priv` is needed) for the Glovebox service types and `gbmaint_t`, and nothing more. No `default_spawn_type` is needed: every component names its type, and what SLM's scripts start stays `slm_t`.
 - **Not written yet:** the tab 9 types (`diagd_t`, `diag_trace_t`, `ota_t`, app slots).
 - **Non-root services (Dec 10):** from this run on, every service runs as its own user (`image/README.md`). The abilities that this needs (`pathspace` for attaching paths, and for sentryd `priority`, `signal` and `xprocess_query`) come from stage 1, which now runs them that way. The review checks that sentryd's `signal` and `xprocess_query` cover only the app UIDs (120 to 123) and the platform UIDs it already had.
 - **Review additions for this run:** `untrusted_exec` (pathtrust): keep it only for types that must run something from outside the boot image (the login shell, sshd, `test_t` in the test-launch file). Never keep it for `untrusted_app_t` or a Glovebox type, because their binaries are in the IFS.

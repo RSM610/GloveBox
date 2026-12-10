@@ -10,8 +10,9 @@
 # run as test_t by learn-tests.sh after the last phase. Everything the run
 # prints goes to <out folder>/learn-*.txt; after each phase the guest's
 # /dev/secpolgenerate/policy and errors are copied to <out folder>
-# (secpolgenerate keeps its state across the reboots, so the last copy holds
-# everything; the earlier ones show what each phase added). On a secure
+# (before each reboot secpolgenerate is stopped with SIGTERM, which is when
+# it saves its state, so the last copy holds everything; the earlier ones
+# show what each phase added). On a secure
 # image those files do not exist and the run is the regression.
 #
 # SPDX-License-Identifier: Apache-2.0
@@ -35,9 +36,28 @@ wait_up() {
     echo "$0: the guest did not come back" >&2; exit 1
 }
 reboot_guest() {
+    # secpolgenerate writes its state file (-s) only on SIGTERM, and
+    # shutdown does not give it that chance (results11 lost each boot's
+    # rules). On a stage 1 image, stop it first and wait for the save.
+    "$SSH" 'S=/data/var/secpol/saved-state
+        pidin ar 2>/dev/null | grep -q "[s]ecpolgenerate" || exit 0
+        before=$(wc -c < $S 2>/dev/null)
+        slay -s TERM secpolgenerate >/dev/null 2>&1
+        i=0
+        while pidin ar 2>/dev/null | grep -q "[s]ecpolgenerate"; do
+            i=$((i + 1)); [ $i -gt 30 ] && { echo "secpolgenerate did not exit"; exit 1; }
+            sleep 1
+        done
+        echo "secpolgenerate saved its state: $S $before -> $(wc -c < $S) bytes"' ||
+        { echo "$0: secpolgenerate's state was not saved; stopping" >&2; exit 1; }
+    boot0=$("$SSH" 'pidin info | sed -n 1p' 2>/dev/null)
     "$SSH" 'shutdown -S reboot' >/dev/null 2>&1
     sleep 10   # let it go down before probing again
     wait_up
+    # a refused shutdown leaves the guest up and the next phase on the same
+    # boot (results11: the secure policy refused it at first)
+    [ "$("$SSH" 'pidin info | sed -n 1p' 2>/dev/null)" != "$boot0" ] ||
+        { echo "$0: the guest did not reboot; stopping" >&2; exit 1; }
     sleep 15   # SLM: gbmaint, gb-mount, the five services
 }
 fetch() { # label

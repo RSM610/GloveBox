@@ -57,7 +57,6 @@ done
 
 # Per-mode definitions used by slm.custom.
 {
-    echo "/* Written by GloveBox/image/apply.sh ($MODE). */"
     if [ "$MODE" = test ]; then
         echo "#define __GB_KEYD_EXTRA__ -X /data/glovebox/st-keyd/export.list"
     else

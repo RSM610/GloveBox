@@ -2,11 +2,13 @@
 #
 # Lets the root shell (user_root_t, an ssh login as root) start the Glovebox
 # services and apps under their types with "on -T", as learn.sh and the
-# scenario scripts do. QNX lets a process move another into a type only if
-# it could gain every custom permission that type holds, so the shell also
-# gets gain_priv over them. In the release image only the supervisor
-# (SLM, slm_t: glovebox.secpol) starts the service types, and this file is
-# left out.
+# scenario scripts do, under their users ("on -u"). (Killing them, as
+# learn.sh's SLM restart check does, is in glovebox-learned.secpol: shutdown
+# needs signal too.) The gain_priv over their custom permissions that the
+# shell once needed is gone: from results11 on, secpolcompile warns that
+# it is unneeded, as it does for slm_t. In the release image only the
+# supervisor (SLM, slm_t: glovebox.secpol) starts the service types, and
+# this file is left out.
 #
 # It also lets the shell run the unit tests as test_t (learn-tests.sh), and
 # holds test_t's own rules, learned from those tests (README.md, "test_t").
@@ -16,12 +18,10 @@
 allow user_root_t self:ability {
     settypeid:auditd_t,vaultd_t,keyd_t,canaryd_t,sentryd_t,gbmaint_t,ui_t,navapp_t,phonesync_t,untrusted_app_t,test_t
 };
+# learned in stage 1 (results11)
 allow user_root_t self:ability {
-    gain_priv:
-        audit:append:auditd_t, audit:self:auditd_t, audit:sign_cert:auditd_t, audit:key_info:auditd_t,
-        glovebox_canary:tick:sentryd_t,
-        vault:contacts_read:vaultd_t, vault:contacts_write:vaultd_t, vault:nav_read:vaultd_t, vault:nav_write:vaultd_t, vault:devices_read:vaultd_t, vault:devices_write:vaultd_t, vault:prefs_read:vaultd_t, vault:prefs_write:vaultd_t, vault:tokens_own:vaultd_t,
-        vault_admin:unlock:vaultd_t, vault_admin:lock:vaultd_t, vault_admin:create:vaultd_t, vault_admin:destroy:vaultd_t, vault_admin:lockdown:vaultd_t, vault_admin:heartbeat:vaultd_t
+    spawn_setuid:114,120-123
+    spawn_setgid:114,120-123
 };
 
 # ---- test_t: the unit tests (learn-tests.sh), learned Dec 9 (results9) ----

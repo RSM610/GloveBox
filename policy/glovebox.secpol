@@ -73,6 +73,9 @@ allow { navapp_t phonesync_t untrusted_app_t }     vault_data_ch_t:channel conne
 allow { keyd_t vaultd_t sentryd_t ui_t test_t }    audit_ch_t:channel connect;
 allow { keyd_t vaultd_t ui_t test_t }              sentry_ch_t:channel connect;
 allow canaryd_t                                    canary_ch_t:channel connect;
+# SLM's waitfor (image/snippets/slm.custom) looks each service's path up
+# before it starts the next component (learned in stage 1, results11)
+allow slm_t { audit_ch_t vault_admin_ch_t keyd_ch_t sentry_ch_t }:channel connect;
 
 # ---- custom permissions; the object type is the checking server's own ----
 allow navapp_t    vaultd_t:vault { nav_read nav_write prefs_read prefs_write tokens_own };
@@ -99,7 +102,8 @@ allow slm_t self:ability {
 
 # ---- added by hand: secpolgenerate can't learn these (spike S2, Dec 7) ----
 # Only sentryd_t holds trace, so no other process can take the trace system.
-allow sentryd_t self:ability { trace public_channel };
+# sentryd runs as its own user (114), so the grant needs nonroot.
+allow sentryd_t self:ability { nonroot trace public_channel };
 # Once one of a type's paths names a channel type, all of them must
 # (secpolcompile), so the trace path gets one too. Nothing connects to it.
 allow_attach sentryd_t /dev/name/local/_tracelog sentry_trace_ch_t;
