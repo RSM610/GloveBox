@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include "auditd.h"
+#include "gbsvc.h"
 #include "unity.h"
 
 static char dir[64], log_path[96], key_path[96], anchor_path[96];
@@ -1223,6 +1224,69 @@ static void test_init_checks(void)
     TEST_ASSERT_EQUAL_INT(0, unlink(sym));
 }
 
+/* Gbmaint's DONE note is logged once per epoch as EV_ERASE_DONE
+ * (source gbmaint, HIGH, epoch and bytes in aux), on a first start too; an
+ * unfinished note, a damaged one or no note logs nothing */
+/* UT-SR33-02 */
+static void test_erase_done_logged_once(void)
+{
+    char note[128];
+    (void)snprintf(note, sizeof note, "%s/erase.note", dir);
+    uint8_t pub[32];
+    key_info(pub);
+    env.erase_note_path = note;
+
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart()); /* no note */
+    TEST_ASSERT_EQUAL_size_t(0, count_type(pub, EV_ERASE_DONE, NULL));
+
+    gbsvc_erase_note_t n = {GBSVC_ERASE_VAULT_REBUILT, 4, 4096, 512};
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbsvc_erase_note_store(note, &n));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart()); /* not finished */
+    TEST_ASSERT_EQUAL_size_t(0, count_type(pub, EV_ERASE_DONE, NULL));
+
+    n.step = GBSVC_ERASE_DONE;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbsvc_erase_note_store(note, &n));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+    gb_event_t e;
+    TEST_ASSERT_EQUAL_size_t(1, count_type(pub, EV_ERASE_DONE, &e));
+    TEST_ASSERT_EQUAL_UINT32(GB_SRC_GBMAINT, e.source);
+    TEST_ASSERT_EQUAL_UINT32(SEV_HIGH, e.sev);
+    TEST_ASSERT_EQUAL_STRING("gbmaint_t", e.sec_type);
+    TEST_ASSERT_EQUAL_UINT8(4, e.aux[0]);
+    TEST_ASSERT_EQUAL_UINT8(0, e.aux[1]);
+    TEST_ASSERT_EQUAL_UINT8(0x10, e.aux[5]);  /* 4096 = 0x1000 */
+    TEST_ASSERT_EQUAL_UINT8(0x02, e.aux[13]); /* 512 = 0x200 */
+    TEST_ASSERT_NOT_NULL(strstr(e.detail, "epoch 4"));
+
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart()); /* the same epoch: once only */
+    TEST_ASSERT_EQUAL_size_t(1, count_type(pub, EV_ERASE_DONE, NULL));
+
+    n.epoch = 5; /* the next handover */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbsvc_erase_note_store(note, &n));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+    TEST_ASSERT_EQUAL_size_t(2, count_type(pub, EV_ERASE_DONE, NULL));
+
+    FILE *f = fopen(note, "w"); /* damaged: left alone, the start goes on */
+    TEST_ASSERT_NOT_NULL(f);
+    (void)fputs("GBMAINT1 6 06 1 1\n", f);
+    TEST_ASSERT_EQUAL_INT(0, fclose(f));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+    TEST_ASSERT_EQUAL_size_t(2, count_type(pub, EV_ERASE_DONE, NULL));
+
+    /* a first start (new log) logs a DONE note it finds */
+    n.epoch = 6;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbsvc_erase_note_store(note, &n));
+    auditd_shutdown(&ad);
+    (void)unlink(log_path);
+    (void)unlink(key_path);
+    (void)unlink(anchor_path);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, auditd_init(&ad, &env));
+    key_info(pub);
+    TEST_ASSERT_EQUAL_size_t(1, count_type(pub, EV_ERASE_DONE, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, verify_file(pub, &(gba_verifier_t){0}));
+    (void)unlink(note);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -1260,5 +1324,6 @@ int main(void)
     RUN_TEST(test_anchor_owed);
     RUN_TEST(test_torn_count_survives_crash);
     RUN_TEST(test_drops_logged_at_stop);
+    RUN_TEST(test_erase_done_logged_once);
     return UNITY_END();
 }

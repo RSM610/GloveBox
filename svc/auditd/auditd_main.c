@@ -5,7 +5,7 @@
  * in libgbaudit, host-tested (UT-M6-01..03); the shared serve path is
  * libgbsvc (UT-M3-03).
  *
- *   auditd -l <log file> -k <key file> -a <anchor file> -s <state dir>
+ *   auditd -l <log file> -k <key file> -a <anchor file> -s <state dir> [-e <gbmaint note>]
  *
  * The directory of the log, key and anchor files must be auditd's own with
  * no group or other access (auditd_init checks).
@@ -164,14 +164,14 @@ static void *tick_thread(void *arg)
 /* ---- start ---- */
 
 typedef struct {
-    const char *log, *key, *anchor, *state;
+    const char *log, *key, *anchor, *state, *erase_note;
 } args_t;
 
 static bool parse_args(int argc, char **argv, args_t *a)
 {
     memset(a, 0, sizeof *a);
     int o;
-    while ((o = getopt(argc, argv, "l:k:a:s:")) != -1) {
+    while ((o = getopt(argc, argv, "l:k:a:s:e:")) != -1) {
         switch (o) {
         case 'l':
             a->log = optarg;
@@ -184,6 +184,9 @@ static bool parse_args(int argc, char **argv, args_t *a)
             break;
         case 's':
             a->state = optarg;
+            break;
+        case 'e':
+            a->erase_note = optarg;
             break;
         default:
             return false;
@@ -198,7 +201,8 @@ int main(int argc, char **argv)
     gbq_init("auditd");
     args_t args;
     if (!parse_args(argc, argv, &args)) {
-        (void)fputs("usage: auditd -l <log file> -k <key file> -a <anchor file> -s <state dir>\n",
+        (void)fputs("usage: auditd -l <log file> -k <key file> -a <anchor file> -s <state dir> "
+                    "[-e <gbmaint note>]\n",
                     stderr);
         return 2;
     }
@@ -220,6 +224,7 @@ int main(int argc, char **argv)
     env.now_ns = now_ns;
     env.boot = boot;
     env.mirror = (auditd_mirror_ops_t){mirror, NULL};
+    env.erase_note_path = args.erase_note;
     gbq_lock(&g_core_lock);
     st = auditd_init(&g_core, &env);
     gbq_unlock(&g_core_lock);

@@ -167,4 +167,44 @@ gb_status_t gbsvc_identity_load(const char *path, uint8_t id[GBSVC_DEVICE_ID_LEN
  * zero. */
 bool gbsvc_parse_u32(const char *s, uint32_t lo, uint32_t hi, uint32_t *out);
 
+/* Writes the device identity file (format above) for a new epoch: the
+ * same device id, epoch 1..UINT32_MAX-1. Replaced whole (written, synced,
+ * renamed, directory synced) with mode 0644, so a crash leaves the old
+ * file or the new one. Only the boot-time erase step calls it.
+ * GB_EINVAL: bad arguments; GB_EBUSY: an I/O error. */
+gb_status_t gbsvc_identity_store(const char *path, const uint8_t id[GBSVC_DEVICE_ID_LEN],
+                                 uint32_t epoch);
+
+/* ---- the boot-time erase step's note (SR-33, tab 3) ----
+ *
+ * gbmaint records how far it got in one small file, replaced whole after
+ * every step, so a power cut resumes the erase where it stopped. Once the
+ * step is GBSVC_ERASE_DONE, auditd logs EV_ERASE_DONE from it at its next
+ * start, once per epoch (tab 3, "How events reach the log").
+ *
+ * One line: "GBMAINT1 <step> <epoch> <vault bytes> <keystore bytes>\n",
+ * every number decimal with no leading zero; epoch is the new keystore
+ * epoch. */
+enum gbsvc_erase_step {
+    GBSVC_ERASE_STARTED = 1, /* new epoch chosen; nothing overwritten yet */
+    GBSVC_ERASE_VAULT_ZEROED,
+    GBSVC_ERASE_KEYSTORE_ZEROED,
+    GBSVC_ERASE_VAULT_REBUILT,  /* mkqnx6fs done */
+    GBSVC_ERASE_HEADER_WRITTEN, /* new keystore header at the new epoch */
+    GBSVC_ERASE_DONE            /* identity file at the new epoch */
+};
+
+typedef struct {
+    uint32_t step; /* enum gbsvc_erase_step */
+    uint32_t epoch;
+    uint64_t vault_bytes, keystore_bytes;
+} gbsvc_erase_note_t;
+
+/* GB_ENOENT: no note (no erase ever started); GB_EINVAL: not in the form
+ * above, not a regular file, or a link; GB_EBUSY: an I/O error. */
+gb_status_t gbsvc_erase_note_load(const char *path, gbsvc_erase_note_t *n);
+/* Replaced whole, mode 0644 (auditd reads it). GB_EINVAL: a step or epoch
+ * out of range. */
+gb_status_t gbsvc_erase_note_store(const char *path, const gbsvc_erase_note_t *n);
+
 #endif /* GBSVC_H */

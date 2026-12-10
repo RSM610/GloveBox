@@ -467,3 +467,133 @@ gb_status_t gbsvc_identity_load(const char *path, uint8_t id[GBSVC_DEVICE_ID_LEN
     *epoch = ep;
     return GB_OK;
 }
+
+/* ---- small files replaced whole: the identity file and the erase note ---- */
+
+/* path is replaced by n bytes of data with the given mode: written to
+ * <path>.new (a leftover one is removed, never followed), synced, renamed
+ * over path, and the directory synced, so a crash leaves the old file or
+ * the new one, never a mix. */
+static gb_status_t replace_file(const char *path, const char *data, size_t n, mode_t mode)
+{
+    char dir[GBSVC_PATH_CAP], tmp[GBSVC_PATH_CAP];
+    const int a = snprintf(dir, sizeof dir, "%s", path);
+    const int b = snprintf(tmp, sizeof tmp, "%s.new", path);
+    if (a <= 0 || (size_t)a >= sizeof dir || b <= 0 || (size_t)b >= sizeof tmp)
+        return GB_EINVAL;
+    char *slash = strrchr(dir, '/');
+    if (slash == NULL)
+        (void)snprintf(dir, sizeof dir, ".");
+    else if (slash == dir)
+        dir[1] = '\0';
+    else
+        *slash = '\0';
+    if (unlink(tmp) != 0 && errno != ENOENT)
+        return GB_EBUSY;
+    const int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode);
+    if (fd == -1)
+        return GB_EBUSY;
+    gb_status_t st =
+        fchmod(fd, mode) == 0 ? write_all(fd, data, n) : GB_EBUSY; /* not the umask's */
+    if (st == GB_OK && fsync(fd) != 0)
+        st = GB_EBUSY;
+    if (close(fd) != 0 && st == GB_OK)
+        st = GB_EBUSY;
+    if (st == GB_OK && rename(tmp, path) != 0)
+        st = GB_EBUSY;
+    if (st == GB_OK && gb_fsync_dir(dir, path) != 0)
+        st = GB_EBUSY;
+    if (st != GB_OK)
+        (void)unlink(tmp);
+    return st;
+}
+
+gb_status_t gbsvc_identity_store(const char *path, const uint8_t id[GBSVC_DEVICE_ID_LEN],
+                                 uint32_t epoch)
+{
+    if (path == NULL || id == NULL || epoch == 0u || epoch == UINT32_MAX)
+        return GB_EINVAL;
+    static const char HEX[] = "0123456789abcdef";
+    char b[2u * GBSVC_DEVICE_ID_LEN + 1u + 11u + 1u];
+    uint8_t any = 0;
+    for (size_t i = 0; i < GBSVC_DEVICE_ID_LEN; i++) {
+        b[2u * i] = HEX[id[i] >> 4];
+        b[2u * i + 1u] = HEX[id[i] & 0xfu];
+        any |= id[i];
+    }
+    if (any == 0u)
+        return GB_EINVAL; /* the load refuses an all-zero id */
+    const size_t hex = 2u * GBSVC_DEVICE_ID_LEN;
+    const int w = snprintf(b + hex, sizeof b - hex, "\n%lu\n", (unsigned long)epoch);
+    if (w <= 0 || (size_t)w >= sizeof b - hex)
+        return GB_EINVAL;
+    return replace_file(path, b, hex + (size_t)w, 0644);
+}
+
+/* "<digits>" with no leading zero, within lo..hi; *end set past it */
+static bool take_u64(const char **p, uint64_t lo, uint64_t hi, uint64_t *out)
+{
+    const char *s = *p;
+    if (*s < '0' || *s > '9' || (s[0] == '0' && s[1] >= '0' && s[1] <= '9'))
+        return false;
+    uint64_t x = 0;
+    for (; *s >= '0' && *s <= '9'; s++) {
+        const uint64_t d = (uint64_t)(*s - '0');
+        if (x > (UINT64_MAX - d) / 10u)
+            return false;
+        x = x * 10u + d;
+    }
+    if (x < lo || x > hi)
+        return false;
+    *out = x;
+    *p = s;
+    return true;
+}
+
+#define ERASE_MAGIC "GBMAINT1 "
+
+gb_status_t gbsvc_erase_note_load(const char *path, gbsvc_erase_note_t *n)
+{
+    if (path == NULL || n == NULL)
+        return GB_EINVAL;
+    char b[96];
+    size_t len = 0;
+    const int e = read_small_at(AT_FDCWD, path, b, sizeof b - 1u, &len);
+    if (e == ENOENT)
+        return GB_ENOENT;
+    if (e == EFBIG || e == EINVAL || e == ELOOP)
+        return GB_EINVAL;
+    if (e != 0)
+        return GB_EBUSY;
+    b[len] = '\0';
+    const size_t m = sizeof ERASE_MAGIC - 1u;
+    if (len < m + 2u || memcmp(b, ERASE_MAGIC, m) != 0 || memchr(b, '\0', len) != NULL ||
+        b[len - 1u] != '\n')
+        return GB_EINVAL;
+    const char *p = b + m;
+    uint64_t step = 0, epoch = 0, vb = 0, kb = 0;
+    if (!take_u64(&p, GBSVC_ERASE_STARTED, GBSVC_ERASE_DONE, &step) || *p++ != ' ' ||
+        !take_u64(&p, 1u, UINT32_MAX - 1u, &epoch) || *p++ != ' ' ||
+        !take_u64(&p, 0u, UINT64_MAX, &vb) || *p++ != ' ' || !take_u64(&p, 0u, UINT64_MAX, &kb) ||
+        *p++ != '\n' || *p != '\0')
+        return GB_EINVAL;
+    n->step = (uint32_t)step;
+    n->epoch = (uint32_t)epoch;
+    n->vault_bytes = vb;
+    n->keystore_bytes = kb;
+    return GB_OK;
+}
+
+gb_status_t gbsvc_erase_note_store(const char *path, const gbsvc_erase_note_t *n)
+{
+    if (path == NULL || n == NULL || n->step < GBSVC_ERASE_STARTED || n->step > GBSVC_ERASE_DONE ||
+        n->epoch == 0u || n->epoch == UINT32_MAX)
+        return GB_EINVAL;
+    char b[96];
+    const int w = snprintf(b, sizeof b, ERASE_MAGIC "%lu %lu %llu %llu\n", (unsigned long)n->step,
+                           (unsigned long)n->epoch, (unsigned long long)n->vault_bytes,
+                           (unsigned long long)n->keystore_bytes);
+    if (w <= 0 || (size_t)w >= sizeof b)
+        return GB_EINVAL;
+    return replace_file(path, b, (size_t)w, 0644);
+}

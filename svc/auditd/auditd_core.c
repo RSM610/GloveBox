@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "gbfsync.h"
+#include "gbsvc.h"
 
 static uint64_t now(const auditd_t *a)
 {
@@ -397,8 +398,15 @@ static gb_status_t resume_log(auditd_t *a, uint64_t size, uint64_t anchor_seq,
         st = read_all_at(a->fd, rec, len, off, &got);
         if (st != GB_OK)
             return st;
-        if (gba_verify_record(&v, rec, got, NULL) != GBA_OK)
+        gb_event_t e;
+        if (gba_verify_record(&v, rec, got, &e) != GBA_OK)
             break;
+        if (e.type == EV_ERASE_DONE && e.source == GB_SRC_GBMAINT) {
+            const uint32_t ep = (uint32_t)e.aux[0] | (uint32_t)e.aux[1] << 8 |
+                                (uint32_t)e.aux[2] << 16 | (uint32_t)e.aux[3] << 24;
+            if (ep > a->erase_epoch)
+                a->erase_epoch = ep;
+        }
         off += len;
     }
     if (v.fault != GBA_OK && v.records >= anchor_seq && anchor_seq != 0u) {
@@ -457,6 +465,35 @@ static gb_status_t start_record(auditd_t *a, uint64_t torn)
     return st;
 }
 
+/* gbmaint's DONE note, logged once per epoch (tab 3, SR-33). Records cut off
+ * after the anchor were dropped before this, so an EV_ERASE_DONE that never
+ * became durable is written again, never lost. */
+static void erase_done(auditd_t *a)
+{
+    gbsvc_erase_note_t n;
+    if (a->env.erase_note_path == NULL ||
+        gbsvc_erase_note_load(a->env.erase_note_path, &n) != GB_OK || n.step != GBSVC_ERASE_DONE ||
+        n.epoch <= a->erase_epoch)
+        return;
+    gb_event_t e;
+    char d[GB_DETAIL_LEN];
+    (void)snprintf(d, sizeof d,
+                   "boot-time erase done: epoch %lu, vault %llu bytes, keystore %llu bytes zeroed",
+                   (unsigned long)n.epoch, (unsigned long long)n.vault_bytes,
+                   (unsigned long long)n.keystore_bytes);
+    fill_own(&e, EV_ERASE_DONE, SEV_HIGH, GB_SRC_GBMAINT, a->env.boot, now(a), d);
+    (void)snprintf(e.proc_name, sizeof e.proc_name, "gbmaint");
+    (void)snprintf(e.sec_type, sizeof e.sec_type, "gbmaint_t");
+    for (unsigned i = 0; i < 4u; i++)
+        e.aux[i] = (uint8_t)(n.epoch >> (8u * i));
+    for (unsigned i = 0; i < 8u; i++) {
+        e.aux[4u + i] = (uint8_t)(n.vault_bytes >> (8u * i));
+        e.aux[12u + i] = (uint8_t)(n.keystore_bytes >> (8u * i));
+    }
+    if (append(a, &e, true) == GB_OK)
+        a->erase_epoch = n.epoch;
+}
+
 /* A first start: there is no key file. A log holding anything past GENESIS
  * is evidence and is never written over (GB_ECRYPTO). The key is made in
  * memory; the log, its GENESIS and its anchor are written; the key file goes
@@ -485,7 +522,10 @@ static gb_status_t provision(auditd_t *a)
     if (st != GB_OK)
         return st;
     a->key_ok = true;
-    return start_record(a, 0);
+    st = start_record(a, 0);
+    if (st == GB_OK)
+        erase_done(a);
+    return st;
 }
 
 static gb_status_t start(auditd_t *a)
@@ -529,8 +569,10 @@ static gb_status_t start(auditd_t *a)
         return st;
     a->key_ok = true;
     st = start_record(a, torn);
-    if (st == GB_OK)
+    if (st == GB_OK) {
         torn_clear(a); /* reported and durable */
+        erase_done(a);
+    }
     return st;
 }
 

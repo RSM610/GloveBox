@@ -46,6 +46,10 @@ typedef struct {
     /* Writes to the log file; NULL means pwrite(). Tests pass one that stops
      * part-way, as a full disk does (QNX 8.0 refuses RLIMIT_FSIZE). */
     ssize_t (*log_pwrite)(int fd, const void *buf, size_t n, off_t off);
+    /* gbmaint's step note (SR-33, gbsvc.h); optional. A DONE note whose
+     * epoch the log does not yet hold an EV_ERASE_DONE for is logged as one
+     * at start. */
+    const char *erase_note_path;
 } auditd_env_t;
 
 typedef struct {
@@ -83,6 +87,8 @@ typedef struct {
     /* AUDIT_SELF drops of rate slots that had to be reused while the log
      * could not take their count, by source: logged at the next tick. */
     uint64_t orphan_drops[GB_SRC_LAST + 1u];
+    /* highest keystore epoch an EV_ERASE_DONE in the log names (0: none) */
+    uint32_t erase_epoch;
 } auditd_t;
 
 /* Start. The directory of each of the three paths must be auditd's own,
@@ -98,7 +104,12 @@ typedef struct {
  *    goes in the EV_AUDIT_START record; a log that ends at or before the
  *    anchor, or any fault at or before it, leaves auditd refusing appends
  *    (GB_ECRYPTO) and the log untouched.
- * Every successful start writes an EV_AUDIT_START record. */
+ * Every successful start writes an EV_AUDIT_START record, then, when
+ * gbmaint's note says an erase finished at an epoch the log has no
+ * EV_ERASE_DONE for, one EV_ERASE_DONE (source gbmaint, HIGH): aux holds
+ * the epoch (u32) and the vault and keystore bytes overwritten (u64 each),
+ * little-endian. A note that cannot be read is left for the next start and
+ * does not stop this one. */
 gb_status_t auditd_init(auditd_t *a, const auditd_env_t *env);
 
 /* client identifies the connection for the AUDIT_SELF rate limit. The
