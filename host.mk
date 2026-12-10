@@ -28,7 +28,7 @@ endif
 # are built by apps/apps.mk.
 APP_INC := -Iapps/common -Iapps/malapp -Iapps/flooder -Iapps/crasher -Iapps/gbctl
 
-CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g $(WARN) -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Isvc/sentryd -Isvc/canaryd -Isvc/gbmaint -Ihost/gbverify -Ihost/gbcarve \
+CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g $(WARN) -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Isvc/sentryd -Isvc/canaryd -Isvc/gbmaint -Ihost/gbverify -Ihost/gbcarve -Ihost/gbconsole \
            $(APP_INC) -fno-common \
            -fstack-protector-strong -D_FORTIFY_SOURCE=2
 # The same tests built with qcc for the QNX target (round 4, step 3). QNX
@@ -59,7 +59,7 @@ LIB_SRC := lib/gbproto/gbproto.c lib/gbproto/gbproto_check.c lib/gbrm/gbrm_acl.c
            svc/vaultd/vault_store.c svc/vaultd/vaultd_core.c \
            lib/gbaudit/gbaudit.c svc/auditd/auditd_core.c svc/sentryd/sentryd_core.c svc/sentryd/sentryd_health.c svc/sentryd/sentryd_glue.c svc/canaryd/canaryd_core.c \
            svc/gbmaint/gbmaint_core.c \
-           host/gbverify/gbverify.c \
+           host/gbverify/gbverify.c host/gbconsole/gbconsole.c \
            host/gbcarve/gbcarve.c \
            apps/common/gbapp.c apps/malapp/malapp.c apps/flooder/flooder.c \
            apps/crasher/crasher.c apps/gbctl/gbctl.c
@@ -75,7 +75,7 @@ UNITY_OBJ := $(BUILD)/third_party/unity/unity.o
 RESULTS ?= build/test-results
 
 # Host tools: their logic is in LIB_SRC (tested); main.c is the command line.
-TOOL_BIN := $(BUILD)/host/gbverify/gbverify $(BUILD)/host/gbcarve/gbcarve
+TOOL_BIN := $(BUILD)/host/gbverify/gbverify $(BUILD)/host/gbcarve/gbcarve $(BUILD)/host/gbconsole/gbconsole
 
 .PHONY: all lib tests tools test coverage fuzz seeds clean
 all: lib tests tools
@@ -87,6 +87,10 @@ $(BUILD)/host/gbverify/gbverify: host/gbverify/main.c $(LIB)
 	$(CC) $(CFLAGS) $< $(LIB) $(LDFLAGS) $(LDLIBS) -o $@
 
 $(BUILD)/host/gbcarve/gbcarve: host/gbcarve/main.c $(LIB)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) $< $(LIB) $(LDFLAGS) $(LDLIBS) -o $@
+
+$(BUILD)/host/gbconsole/gbconsole: host/gbconsole/main.c $(LIB)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $< $(LIB) $(LDFLAGS) $(LDLIBS) -o $@
 
@@ -128,7 +132,7 @@ coverage:
 
 FUZZ_SRC := $(wildcard tests/fuzz/fuzz_*.c)
 FUZZ_BIN := $(FUZZ_SRC:tests/fuzz/%.c=build/fuzz/%)
-FUZZ_CFLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -g -O1 -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Isvc/sentryd -Isvc/canaryd -Isvc/gbmaint -Ihost/gbverify -Ihost/gbcarve $(APP_INC) -fsanitize=fuzzer,address,undefined \
+FUZZ_CFLAGS := -std=c11 -D_POSIX_C_SOURCE=200809L -g -O1 -Iinclude -Isvc/keyd -Isvc/vaultd -Isvc/auditd -Isvc/sentryd -Isvc/canaryd -Isvc/gbmaint -Ihost/gbverify -Ihost/gbcarve -Ihost/gbconsole $(APP_INC) -fsanitize=fuzzer,address,undefined \
                -fno-sanitize-recover=all
 
 fuzz: $(FUZZ_BIN) seeds

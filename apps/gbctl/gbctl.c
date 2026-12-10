@@ -312,6 +312,58 @@ static int cmd_audit_key(const gbapp_link_t *l, FILE *out)
     return finish(&r);
 }
 
+/* SENTRY_STATUS: sentryd's health for gbconsole's monitor pane, one line. */
+static int cmd_sentry_status(const gbapp_link_t *l, FILE *out)
+{
+    static const char *const MON[] = {"healthy", "suspect", "blind", "gap"};
+    (void)gbp_init(&req, GB_MT_EMPTY_REQ);
+    const gbapp_result_t r = gbapp_call(l, GBCTL_SENTRY_PATH, GB_SUB_SENTRY_STATUS, &req, &rep);
+    (void)fputs("SENTRY_STATUS", out);
+    gbapp_put_result(out, &r);
+    if (have_body(&r) && r.st == GB_OK) {
+        const gb_sentry_status_t *p = &rep.u.sentry_status;
+        (void)fprintf(out, " state=%s drops=%llu canary_seq=%llu alerts_open=%u lockdown=%u",
+                      p->state < sizeof MON / sizeof MON[0] ? MON[p->state] : "unknown",
+                      (unsigned long long)p->drops_total, (unsigned long long)p->canary_last_seq,
+                      (unsigned)p->alerts_open, (unsigned)(p->lockdown != 0u));
+    }
+    (void)fputc('\n', out);
+    return finish(&r);
+}
+
+/* sentry-status --every SECONDS [--count N]: one line each period, from one
+ * process (gbconsole's feed; a new process for each line would fill the
+ * audit log with its start, end and abilities). count 0: until stopped. A
+ * refused call is a line too; only a failed write ends it. */
+static int cmd_sentry_watch(const gbapp_link_t *l, const gbctl_io_t *io, unsigned every,
+                            unsigned count)
+{
+    for (unsigned k = 0; count == 0u || k < count; k++) {
+        if (k > 0u)
+            io->pause(io->ctx, every);
+        (void)cmd_sentry_status(l, io->out);
+        if (fflush(io->out) != 0 || ferror(io->out))
+            return 1;
+    }
+    return 0;
+}
+
+static bool parse_count(const char *s, unsigned max, unsigned *out)
+{
+    unsigned long v = 0;
+    if (*s == '\0')
+        return false;
+    for (; *s != '\0'; s++) {
+        if (*s < '0' || *s > '9')
+            return false;
+        v = v * 10u + (unsigned long)(*s - '0');
+        if (v > max)
+            return false;
+    }
+    *out = (unsigned)v;
+    return v != 0u;
+}
+
 static int cmd_replace_phone(const gbapp_link_t *l, const gbctl_io_t *io)
 {
     FILE *out = io->out;
@@ -371,6 +423,8 @@ static void usage(FILE *err)
         "       gbctl remove-driver DRIVER --yes   (input: OWNER_PIN, FOB, OWNER_SHARE)\n"
         "       gbctl handover --yes               (input: OWNER_PIN, FOB, OWNER_SHARE)\n"
         "       gbctl audit-key                    (the audit key's fingerprint, for gbverify -f)\n"
+        "       gbctl sentry-status [--every SECONDS [--count N]]\n"
+        "                                          (sentryd's health, one line, for gbconsole)\n"
         "  Secrets are read one per line from the input, never from the command line.\n",
         err);
 }
@@ -402,6 +456,14 @@ int gbctl_cli(int argc, char *const *args, const gbapp_link_t *l, const gbctl_io
         return cmd_empty(l, GB_SUB_KEYD_LIST, "DRIVERS", io->out);
     if (strcmp(cmd, "audit-key") == 0 && argc == 1)
         return cmd_audit_key(l, io->out);
+    if (strcmp(cmd, "sentry-status") == 0 && argc == 1)
+        return cmd_sentry_status(l, io->out);
+    unsigned every = 0, count = 0;
+    if (strcmp(cmd, "sentry-status") == 0 && (argc == 3 || argc == 5) &&
+        strcmp(args[1], "--every") == 0 && parse_count(args[2], 3600u, &every) &&
+        (argc == 3 || (strcmp(args[3], "--count") == 0 && parse_count(args[4], 1000000u, &count))) &&
+        io->pause != NULL)
+        return cmd_sentry_watch(l, io, every, count);
     if (strcmp(cmd, "replace-phone") == 0 && argc == 1)
         return cmd_replace_phone(l, io);
     if (strcmp(cmd, "remove-driver") == 0 && argc == 3 && parse_driver(args[1], &d) &&

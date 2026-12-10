@@ -1,0 +1,138 @@
+/*
+ * gbconsole.h - the live Glovebox console on the host (H3, tab 4).
+ *
+ * Four panes over the car's audit log: the timeline, the alerts, the vault
+ * state and the monitor's health. Every record is verified before it is
+ * shown (gbverify's code: signature, hash chain, seq, and the key pinned to
+ * the fingerprint the car reports with AUDIT_KEY_INFO). A log that fails
+ * turns the console red at the record that broke; nothing after it is
+ * shown. The monitor pane also shows sentryd's own SENTRY_STATUS, as the
+ * feed script writes it ("gbctl sentry-status").
+ *
+ * This file is the model and the screen; main.c is the terminal. The
+ * model is fed whole verified records; the screen is drawn from the model
+ * alone, so both are tested without a terminal.
+ *
+ * Exit status of the tool: 0 the log verified, 1 it failed, 2 usage or I/O.
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#ifndef GBCONSOLE_H
+#define GBCONSOLE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <time.h>
+
+#include "gbverify.h"
+#include "glovebox_msgs.h"
+
+#define GBCON_LINE    192u /* one timeline or alert line, as shown */
+#define GBCON_TL_MAX  512u /* timeline lines kept (each list) */
+#define GBCON_AL_MAX  64u  /* alert lines kept */
+#define GBCON_REASON  96u
+#define GBCON_STALE_S 5 /* a SENTRY_STATUS older than this is shown as stale */
+
+#define GBCON_MIN_ROWS 20u
+#define GBCON_MIN_COLS 80u
+#define GBCON_MAX_ROWS 200u
+#define GBCON_MAX_COLS 400u
+
+typedef struct {
+    const char *log;
+    bool have_fp;
+    uint8_t fp[GBC_SHA256_LEN];
+    bool unpinned;
+    const char *status;  /* the feed's SENTRY_STATUS file, or NULL */
+    unsigned speed;      /* replay at this many times real time; 0: follow the log */
+    unsigned poll_ms;    /* follow: wait between reads */
+    bool once;           /* verify the log as it is, print one plain frame, exit */
+    unsigned rows, cols; /* once: the frame size */
+} gbcon_opts_t;
+
+typedef struct {
+    uint32_t sev;
+    char text[GBCON_LINE];
+} gbcon_line_t;
+
+/* A ring of shown lines, oldest first from `head`. */
+typedef struct {
+    gbcon_line_t line[GBCON_TL_MAX];
+    uint32_t head, n, cap;
+} gbcon_ring_t;
+
+enum gbcon_mon {
+    GBCON_MON_UNKNOWN = 0,
+    GBCON_MON_HEALTHY,
+    GBCON_MON_SUSPECT,
+    GBCON_MON_BLIND,
+    GBCON_MON_GAP
+};
+
+typedef struct {
+    /* the log */
+    uint64_t records, first_seq, last_seq;
+    uint32_t boot; /* auditd's boot counter in the last AUDIT_START */
+    bool pinned;
+    char key_hex[GBC_SHA256_LEN * 2u + 1u]; /* the pinned fingerprint */
+    bool fault;
+    char fault_text[GBCON_REASON];
+
+    /* timeline: the records worth reading, and every record */
+    gbcon_ring_t events, all;
+    uint64_t routine; /* records left out of `events` */
+    gbcon_ring_t alerts;
+    uint64_t alerts_total;
+
+    /* vault state, from keyd's, vaultd's, gbmaint's and auditd's records */
+    bool enrolled[GB_MAX_DRIVERS + 1u];
+    uint32_t owner;  /* 0: none seen */
+    uint32_t active; /* the logged-in driver, 0: none */
+    bool lockdown;
+    char lock_reason[GBCON_REASON];
+    bool erase_pending;
+    uint32_t epoch; /* 0: not seen */
+    uint32_t erase_certs, login_fails;
+    char last_vault[GBCON_LINE];
+
+    /* the monitor, from sentryd's records */
+    enum gbcon_mon mon;
+    uint64_t dropped_total, drop_gaps, canary_misses, l3_kills, l4_lockdowns, restarts;
+
+    /* the monitor, from SENTRY_STATUS */
+    bool have_status;
+    enum gbcon_mon st_mon;
+    uint64_t st_drops, st_canary; /* st_canary: canaryd's last tick, its CLOCK_MONOTONIC ns */
+    uint32_t st_alerts, st_lockdown;
+    time_t status_at;
+    char status_err[GBCON_REASON];
+} gbcon_t;
+
+/* argv as given to main. 0 on success; GBV_USAGE (message on err) if not. */
+int gbcon_parse(int argc, char *const argv[], gbcon_opts_t *o, FILE *err);
+
+void gbcon_init(gbcon_t *c, const gbcon_opts_t *o);
+
+/* One verified record. */
+void gbcon_feed(gbcon_t *c, const gb_event_t *e);
+
+/* The verifier's verdict so far: a fault or problem turns the console red. */
+void gbcon_verdict(gbcon_t *c, const gbv_t *g);
+
+/* One line from "gbctl sentry-status", read at `now`. False if it is not
+ * one (the pane then says what it was). */
+bool gbcon_status(gbcon_t *c, const char *line, time_t now);
+
+/* Draw the whole screen into out: rows x cols cells, from the top left.
+ * all: show every record in the timeline. color: ANSI colours; without,
+ * the frame is plain text (one line per row). */
+void gbcon_render(const gbcon_t *c, FILE *out, unsigned rows, unsigned cols, bool all, time_t now,
+                  bool color);
+
+/* True if a record of this kind is routine (hidden from the timeline by
+ * default): allowed abilities, attaches, process starts and ends, canary
+ * ticks, and the record cap's counts. */
+bool gbcon_routine(const gb_event_t *e);
+
+#endif /* GBCONSOLE_H */

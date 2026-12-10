@@ -88,11 +88,17 @@ static void on_stop(int sig)
         (void)tcsetattr(STDIN_FILENO, TCSANOW, &quiet);
 }
 
+static void pause_s(void *ctx, unsigned sec)
+{
+    (void)ctx;
+    (void)sleep(sec);
+}
+
 int main(int argc, char **argv)
 {
     (void)setvbuf(stdin, NULL, _IONBF, 0);
     (void)setvbuf(stdout, NULL, _IONBF, 0);
-    gbctl_io_t io = {stdin, stdout, stderr, NULL, false, NULL, NULL};
+    gbctl_io_t io = {stdin, stdout, stderr, NULL, false, NULL, NULL, pause_s};
     if (isatty(STDOUT_FILENO) == 1)
         io.code_out = stdout;
     if (isatty(STDIN_FILENO) == 1 && tcgetattr(STDIN_FILENO, &saved) == 0) {

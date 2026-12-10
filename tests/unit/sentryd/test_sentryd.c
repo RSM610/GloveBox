@@ -614,6 +614,41 @@ static void test_monitor_pipeline_uses_not_logged(void)
     TEST_ASSERT_EQUAL_UINT32(2, f.nrecs);
 }
 
+/* A report keyd forwards is never held by the record cap of the process it
+ * is about: a new gbctl process sends more than the cap's worth of
+ * ability records in its first second, and its LOGIN_OK must still reach
+ * the log (results12 lost every enrolment and login). */
+/* UT-M8-01 */
+static void test_reports_not_capped_with_caller(void)
+{
+    for (uint32_t j = 0; j < 2u * SENTRY_LOW_PER_SEC; j++)
+        ability(1 * SEC + j, 900, "ui_t", "map_fixed", false);
+    sentry_in_t in = in_report(1 * SEC + 100u, GB_SRC_KEYD, EV_LOGIN_OK, 0, 900, "ui_t");
+    in.report.sev = SEV_INFO;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, sentry_input(&S, &in));
+    bool logged = false;
+    for (uint32_t i = 0; i < f.nrecs; i++)
+        if (f.recs[i].type == EV_LOGIN_OK && f.recs[i].source == GB_SRC_KEYD)
+            logged = true;
+    TEST_ASSERT_TRUE(logged);
+}
+
+/* auditd and sentryd are not counted for R11: their rate follows the rate
+ * of records being logged (results12: auditd_t named a HIGH flood). */
+/* UT-M8-01 */
+static void test_r11_skips_monitor_pipeline(void)
+{
+    for (uint64_t sec = 10; sec <= 11; sec++)
+        for (uint32_t k = 0; k < 150u; k++) {
+            ability(sec * SEC + (uint64_t)k * MS / 8u, 600, SENTRY_TYPE_AUDITD, "xprocess_query",
+                    false);
+            ability(sec * SEC + (uint64_t)k * MS / 8u + 1u, 601, SENTRY_TYPE_SELF, "xprocess_query",
+                    false);
+        }
+    sentry_tick(&S, 12 * SEC);
+    TEST_ASSERT_EQUAL_UINT32(0, count_rule(11));
+}
+
 /* R11 does not fire at exactly F, for one second over F, or when
  * a quiet second breaks the run. */
 /* UT-M8-01 */
@@ -1215,6 +1250,8 @@ int main(void)
     RUN_TEST(test_capped_processes_do_not_fill_table);
     RUN_TEST(test_r11_flood_non_app_named_only);
     RUN_TEST(test_monitor_pipeline_uses_not_logged);
+    RUN_TEST(test_reports_not_capped_with_caller);
+    RUN_TEST(test_r11_skips_monitor_pipeline);
     RUN_TEST(test_init_checks_baseline_strings);
     return UNITY_END();
 }

@@ -465,6 +465,12 @@ void sentry_rate_close(sentry_t *s, sentry_rate_t *r, uint64_t t)
 
 static void rate_count(sentry_t *s, sentry_proc_t *p, const char *sec, uint64_t t)
 {
+    /* auditd's and sentryd's event rates follow the rate of records being
+     * logged (auditd identifies each sender), so they are not counted for
+     * R11 or R12's flooder: results12 named auditd_t a HIGH flood in normal
+     * running. */
+    if (strcmp(sec, SENTRY_TYPE_AUDITD) == 0 || strcmp(sec, SENTRY_TYPE_SELF) == 0)
+        return;
     sentry_rate_t *r = rate_get(s, sec, t);
     r->last_ns = t;
     sentry_rate_close(s, r, t);
@@ -609,8 +615,13 @@ static void on_report(sentry_t *s, const sentry_in_t *in, uint64_t t)
          * LOCKDOWN, a bad field): logged as vaultd reported it */
     }
     e.rule_id = rule;
-    /* Forwarded as the reporter's record (F-10), so it keeps its source. */
-    sentry_alert_rec(s, p, &e, level, t);
+    /* Forwarded as the reporter's record (F-10), so it keeps its source. It
+     * is never held by the per-process record cap: the cap is for what
+     * sentryd sees a process do, and keyd and vaultd bound their own reports
+     * (attempt limits, lockout). Capped with the caller's own ability
+     * records, every enrolment and login by a new gbctl process was lost
+     * (results12). */
+    sentry_alert_rec(s, NULL, &e, level, t);
     if (rule != 0u)
         probe(s, p, e.proc_name, t);
 }

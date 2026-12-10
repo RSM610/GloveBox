@@ -18,7 +18,7 @@ make -f host.mk CC=clang SANITIZE=address,undefined test
 sh tests/trace.sh build/test-results              # every required test ID passed
 make -f host.mk coverage                          # line coverage of lib/, svc/, host/ and apps/, gate 80%
 make -f host.mk CC=clang fuzz                     # libFuzzer targets + seeds
-make -f host.mk tools                             # host tools: build/host-gcc-none/host/{gbverify,gbcarve}/...
+make -f host.mk tools                             # host tools: build/host-gcc-none/host/{gbverify,gbcarve,gbconsole}/...
 ```
 
 ## Build for QNX
@@ -54,6 +54,7 @@ The identity file is two lines: the device id as 32 lowercase hex digits, and th
 | `svc/sentryd/` | sentryd: rule engine (R01-R14 without R08), response ladder, monitor health, gap reconstruction, heartbeat, and its QNX side (`sentryd_main.c`, built by `sentryd.mk`) |
 | `host/gbverify/` | gbverify: checks a copy of the car's audit log, or follows it as it grows |
 | `host/gbcarve/` | gbcarve: searches a raw disk image for markers, secret bytes and nonzero blocks |
+| `host/gbconsole/` | gbconsole: the live console (vaults, monitor, timeline, alerts) over the verified audit log; `feed.sh` keeps its copy current |
 | `apps/common/` | The client the apps share: one request and its reply over a Glovebox path, and the QNX devctl transport |
 | `apps/navapp/`, `apps/phonesync/` | Benign demo apps: store, list and read the active driver's records |
 | `apps/malapp/`, `apps/crasher/`, `apps/tracegrab/`, `apps/flooder/` | Attack apps for scenarios S3, S4, S5 and S6 |

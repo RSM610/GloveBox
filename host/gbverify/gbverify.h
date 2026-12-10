@@ -105,4 +105,9 @@ int gbv_run(const gbv_opts_t *o, FILE *out, FILE *err, const volatile sig_atomic
  * from a car that may be compromised: no control bytes reach a terminal). */
 void gbv_print_event(FILE *out, const gb_event_t *e);
 
+/* The names gbv_print_event uses ("?" for an unknown value); gbconsole
+ * shows records with the same names. */
+const char *gbv_event_name(uint32_t type);
+const char *gbv_sev_name(uint32_t sev);
+
 #endif /* GBVERIFY_H */

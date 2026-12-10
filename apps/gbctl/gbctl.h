@@ -37,8 +37,9 @@
 
 #include "gbapp.h"
 
-#define GBCTL_PATH       "/dev/keyd"
-#define GBCTL_AUDIT_PATH "/dev/audit" /* audit-key only */
+#define GBCTL_PATH        "/dev/keyd"
+#define GBCTL_AUDIT_PATH  "/dev/audit"         /* audit-key only */
+#define GBCTL_SENTRY_PATH "/dev/sentry/status" /* sentry-status only */
 
 typedef struct {
     FILE *in;       /* secrets, one per line */
@@ -50,6 +51,8 @@ typedef struct {
      * read and back on (on == true) after it. */
     void (*echo)(void *ctx, bool on);
     void *ctx;
+    /* NULL, or waits sec seconds (sentry-status --every) */
+    void (*pause)(void *ctx, unsigned sec);
 } gbctl_io_t;
 
 /* args are the arguments after the program name. */

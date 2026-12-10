@@ -31,7 +31,7 @@
 /* ---- output capture: tmpfile() is plain C, so this runs on QNX too ---- */
 
 static FILE *out, *err;
-static char outbuf[65536], errbuf[8192];
+static char outbuf[65536], errbuf[32768];
 
 /* Where gbctl's enrol shows the recovery code (the terminal), and gbctl's
  * echo hook log: '-' echo off, '+' echo on. */
@@ -1030,9 +1030,18 @@ static void echo_hook(void *ctx, bool on)
         echo_log[echo_n++] = on ? '+' : '-';
 }
 
+static unsigned paused_n, paused_s;
+
+static void pause_hook(void *ctx, unsigned sec)
+{
+    (void)ctx;
+    paused_n++;
+    paused_s += sec;
+}
+
 static int gbctl_run(int argc, char **args, FILE *in, bool prompt)
 {
-    const gbctl_io_t io = {in, out, err, codef, prompt, echo_hook, NULL};
+    const gbctl_io_t io = {in, out, err, codef, prompt, echo_hook, NULL, pause_hook};
     return gbctl_cli(argc, args, &FAKE, &io);
 }
 
@@ -1237,7 +1246,7 @@ static void test_gbctl_recovery_code_never_lost_or_leaked(void)
                    fk.reply.u.enrol_rep.recovery_code);
     /* no terminal: refused before a secret is read or anything is sent */
     FILE *in = input(line);
-    const gbctl_io_t blind = {in, out, err, NULL, false, echo_hook, NULL};
+    const gbctl_io_t blind = {in, out, err, NULL, false, echo_hook, NULL, NULL};
     char *enrol[] = {"enrol"};
     TEST_ASSERT_EQUAL_INT(2, gbctl_cli(1, enrol, &FAKE, &blind));
     TEST_ASSERT_EQUAL_size_t(0, fk.calls);
@@ -1303,6 +1312,45 @@ static void test_gbctl_simple_commands(void)
     TEST_ASSERT_NOT_NULL(strstr(outbuf, "AUDIT_KEY result=ok fingerprint=a0a1a2a3"));
     TEST_ASSERT_NOT_NULL(strstr(outbuf, "bebf genesis_seq=1\n"));
 
+    (void)gbp_init(&fk.reply, GB_MT_SENTRY_STATUS);
+    fk.reply.u.sentry_status.state = GB_MON_GAP;
+    fk.reply.u.sentry_status.drops_total = 24;
+    fk.reply.u.sentry_status.canary_last_seq = 77;
+    fk.reply.u.sentry_status.alerts_open = 3;
+    fk.reply.u.sentry_status.lockdown = 1;
+    char *ss[] = {"sentry-status"};
+    in = input("");
+    TEST_ASSERT_EQUAL_INT(0, gbctl_run(1, ss, in, false));
+    (void)fclose(in);
+    TEST_ASSERT_EQUAL_STRING("/dev/sentry/status", fk.path);
+    TEST_ASSERT_EQUAL_UINT8(GB_SUB_SENTRY_STATUS, fk.sub);
+    captured();
+    TEST_ASSERT_NOT_NULL(strstr(outbuf, "SENTRY_STATUS result=ok state=gap drops=24 canary_seq=77 "
+                                        "alerts_open=3 lockdown=1\n"));
+
+    /* --every: one process, one line a period; a pause between lines */
+    const size_t calls = fk.calls;
+    paused_n = paused_s = 0;
+    char *sw[] = {"sentry-status", "--every", "2", "--count", "3"};
+    in = input("");
+    TEST_ASSERT_EQUAL_INT(0, gbctl_run(5, sw, in, false));
+    TEST_ASSERT_EQUAL_size_t(calls + 3u, fk.calls);
+    TEST_ASSERT_EQUAL_UINT(2, paused_n);
+    TEST_ASSERT_EQUAL_UINT(4, paused_s);
+    captured();
+    /* the one-shot line above, then three */
+    TEST_ASSERT_EQUAL_size_t(4, count_of(outbuf, "SENTRY_STATUS result=ok state=gap"));
+    char *sbad[][5] = {{"sentry-status", "--every", "0", NULL, NULL},
+                       {"sentry-status", "--every", "3601", NULL, NULL},
+                       {"sentry-status", "--every", "1", "--count", "0"},
+                       {"sentry-status", "--every", "1", "--times", "2"},
+                       {"sentry-status", "--every", NULL, NULL, NULL}};
+    const int sn[] = {3, 3, 5, 5, 2};
+    for (size_t i = 0; i < 5; i++)
+        TEST_ASSERT_EQUAL_INT(2, gbctl_run(sn[i], sbad[i], in, false));
+    TEST_ASSERT_EQUAL_size_t(calls + 3u, fk.calls);
+    (void)fclose(in);
+
     in = input("");
     char *bad[][3] = {{"logout", "0", NULL}, {"logout", "101", NULL},    {"login", "1", "pin"},
                       {"list", "x", NULL},   {"frobnicate", NULL, NULL}, {"login", "x", "phone"}};
@@ -1318,7 +1366,7 @@ static void test_gbctl_simple_commands(void)
     TEST_ASSERT_NOT_NULL(strstr(outbuf, "DRIVERS result=ok count=2 owner=4\n"));
     TEST_ASSERT_NOT_NULL(strstr(outbuf, "DRIVER id=1 owner=0\nDRIVER id=4 owner=1\n"));
     TEST_ASSERT_NOT_NULL(strstr(outbuf, "REPLACE_PHONE result=eperm\n"));
-    TEST_ASSERT_EQUAL_size_t(8, count_of(errbuf, "usage: gbctl enrol"));
+    TEST_ASSERT_EQUAL_size_t(13, count_of(errbuf, "usage: gbctl enrol"));
 }
 
 int main(void)

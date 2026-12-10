@@ -60,6 +60,16 @@ static const char *name_of(const char *const *t, size_t n, uint32_t i)
     return i < n && t[i] != NULL ? t[i] : "?";
 }
 
+const char *gbv_event_name(uint32_t type)
+{
+    return name_of(EV_NAME, sizeof EV_NAME / sizeof EV_NAME[0], type);
+}
+
+const char *gbv_sev_name(uint32_t sev)
+{
+    return name_of(SEV_NAME, sizeof SEV_NAME / sizeof SEV_NAME[0], sev);
+}
+
 /* Stable codes for scripts; gba_fault_name gives the words. */
 static const char *fault_code(enum gba_fault f)
 {

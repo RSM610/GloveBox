@@ -24,7 +24,7 @@ The core sees only normalized inputs (`sentry_in_t`), introspection snapshots an
 | R07 exec from untrusted path | ability `untrusted_exec` or `prot_exec`, denied | HIGH | L3 |
 | R09 component died | death of a `service` type | HIGH | L1 (SLM restarts it) |
 | R10 probing burst | 5 denials from one process within 10 s (abilities, attaches, R04 and R05 reports) | HIGH | L3 |
-| R11 event flood | one type above F events/s for 2 s in a row | HIGH | L2 on that type's top emitter if it is an app type; any other type is named only (L1) |
+| R11 event flood | one type above F events/s for 2 s in a row (`auditd_t` and `sentryd_t` are not counted: their rate follows the logging rate) | HIGH | L2 on that type's top emitter if it is an app type; any other type is named only (L1) |
 | R12 drop gap | the drop counter changed | HIGH | L4, then (M9) every process started or ended in the gap, and L2 on the suspected flooder |
 | R13 canary missed | no canary event for a period | MEDIUM at 1 (SUSPECT), CRITICAL at 2 (BLIND) | L1 and a libsecpolev flush, then L4 |
 | R14 monitoring stopped | libsecpolev not running: `secpolev_init` failed (EBUSY: the trace is taken) or monitoring ended | CRITICAL | L4; `secpolev_init` retried every period |
@@ -38,7 +38,7 @@ Rules the code keeps:
 - An L3 kill that fails locks the vaults: the attacking app is still running. A process that exited before the signal is logged as "L3 kill not needed: process already gone", with no lockdown; that needs `kill(pid, 0)` to say `ESRCH`, so a pid sentryd may not inspect still counts as a failed kill.
 - vaultd refusals on the admin path from `keyd_t` or `sentryd_t` (a stale heartbeat, LOCKDOWN, a bad field) are logged as vaultd reported them and fire no rule.
 - Every response is an `EV_RESPONSE` record with the ladder level in `aux[0]`.
-- Records of MEDIUM or lower are capped at 10 per process per second; the rest are counted and logged as one `EV_REPORT_DROPPED`. HIGH and CRITICAL are never capped.
+- Records of MEDIUM or lower that sentryd makes from what it sees a process do are capped at 10 per process per second. The rest are counted and logged as one `EV_REPORT_DROPPED`. HIGH and CRITICAL are never capped. Reports forwarded from keyd and vaultd (enrolment, login, switch, denials) are never capped, because keyd and vaultd already bound them. When they shared the cap of the `gbctl` process they were about, every enrolment and login was lost (results12).
 - When auditd cannot be reached, a record waits in a queue of 4,096 and later records queue behind it, so order is kept. A record auditd refuses (`GB_EINVAL`, `GB_EPERM`) is dropped, never retried, so it cannot block the queue. Records lost to a full queue, and refused ones, are each logged as one HIGH `EV_REPORT_DROPPED` on the next tick that finds the queue empty.
 - The process table (64 entries) never quietly drops history that matters. An entry with denials inside the R10 window is kept. Only when every entry has such history does the oldest go, and a HIGH `EV_REPORT_DROPPED` names it. A count of suppressed records doesn't pin an entry: it is reported (the LOW "suppressed" record) before the entry is reused. Before this change, busy short-lived shell commands filled the table (results11: 146 drops). A dead process's entry is freed.
 - An input stamped more than 5 s after the last tick counts as stamped at last tick + 5 s, so one bad timestamp cannot stop the clock.

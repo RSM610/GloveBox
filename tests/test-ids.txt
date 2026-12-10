@@ -38,3 +38,4 @@ UT-M9-02 unit sentryd
 UT-M7-01 unit canaryd
 UT-M11-01 unit apps
 UT-M9-03 unit sentryd
+UT-H3-02 unit gbconsole
