@@ -176,11 +176,13 @@ static void flush_cap(sentry_t *s, sentry_proc_t *p)
 }
 
 /* History that must not be dropped quietly: denials still inside the R10
- * window, or records the cap has not yet reported. */
+ * window. (A count the record cap holds is not: proc_get reports it
+ * before the entry is reused, so nothing is lost. Counting it as history
+ * made every busy short-lived process pin its entry: results11 and
+ * results12 logged 146 and 96 "process table full" records for shell
+ * commands.) */
 static bool has_history(const sentry_proc_t *p, uint64_t t)
 {
-    if (p->suppressed > 0u)
-        return true;
     if (p->deny_n == 0u)
         return false;
     const uint64_t newest =
@@ -232,6 +234,7 @@ static sentry_proc_t *proc_get(sentry_t *s, int32_t pid, const char *sec, uint64
         sentry_rec_init(s, &e, EV_REPORT_DROPPED, SEV_HIGH, 0, t, p->pid, "", p->sec_type, d);
         (void)sentry_emit(s, &e);
     }
+    flush_cap(s, p); /* an idle entry's capped count is reported, not lost */
     memset(p, 0, sizeof *p);
     p->used = true;
     p->pid = pid;
@@ -431,7 +434,10 @@ static void flood(sentry_t *s, const sentry_rate_t *r, uint32_t count, uint64_t 
                    (unsigned)s->env.flood_per_sec, (unsigned)SENTRY_FLOOD_SECONDS, (unsigned)count);
     gb_event_t e;
     sentry_rec_init(s, &e, EV_FLOOD, SEV_HIGH, 11, t, pid, "", r->sec_type, d);
-    sentry_alert_rec(s, NULL, &e, SENTRY_L2_THROTTLE, t);
+    /* as in R12: an app type's top emitter gets L2, any other type is
+     * named only (no L2 "not taken" record to follow it) */
+    sentry_alert_rec(s, NULL, &e,
+                     sentry_is_app(s, r->sec_type) ? SENTRY_L2_THROTTLE : SENTRY_L1_ALERT, t);
 }
 
 /* Close every one-second bucket that ended by t. A bucket over F extends
@@ -500,9 +506,13 @@ static void on_ability(sentry_t *s, const sentry_in_t *in, uint64_t t)
         alert(s, p, EV_SECPOL_DENY, SEV_HIGH, 7, SENTRY_L3_CONTAIN, t, in, d); /* R07 */
     } else if (in->denied) {
         alert(s, p, EV_SECPOL_DENY, SEV_MEDIUM, 1, SENTRY_L1_ALERT, t, in, d); /* R01 */
-    } else {
+    } else if (strcmp(in->sec_type, SENTRY_TYPE_AUDITD) != 0 &&
+               strcmp(in->sec_type, SENTRY_TYPE_SELF) != 0) {
         alert(s, p, EV_SECPOL_ABILITY, SEV_INFO, 0, SENTRY_L0_LOG, t, in, d);
     }
+    /* (auditd's and sentryd's own allowed uses are counted, not logged:
+     * each record makes auditd identify its sender and sentryd scan, so
+     * logging those uses logs itself; results11 saw 2,000 a second.) */
     if (in->denied)
         probe(s, p, in->proc_name, t);
 }

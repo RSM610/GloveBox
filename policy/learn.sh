@@ -120,6 +120,7 @@ phase_run() {
     done
     printf '%s\n%s\n%s\n' $PIN $FOB $SHARE2 | gbctl enrol --recovery-to-stdout | tee "$OUT/enrol2.txt"
     gbctl list
+    gbctl audit-key   # the fingerprint for a pinned gbverify -f
 
     step "S2: the other driver; phone lost: recovery-code login, new phone, ignition off"
     gbctl logout 1

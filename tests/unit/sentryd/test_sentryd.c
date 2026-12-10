@@ -583,6 +583,37 @@ static void test_r11_flood(void)
     TEST_ASSERT_EQUAL_INT32(801, f.act_pid[0]);
 }
 
+/* R11 on a type that is not an app (results11: the root shell, dhcpcd):
+ * the HIGH record names it, and no L2 is tried, so no "not taken" record
+ * follows. */
+/* UT-M8-01 */
+static void test_r11_flood_non_app_named_only(void)
+{
+    for (uint64_t sec = 10; sec <= 11; sec++)
+        for (uint32_t k = 0; k < 110u; k++)
+            ability(sec * SEC + (uint64_t)k * MS / 8u, 700, "user_root_t", "public_channel", false);
+    sentry_tick(&S, 12 * SEC);
+    TEST_ASSERT_EQUAL_UINT32(1, count_rule(11));
+    TEST_ASSERT_EQUAL_UINT32(0, f.nacts);
+    for (uint32_t i = 0; i < f.nrecs; i++)
+        TEST_ASSERT_NULL(strstr(f.recs[i].detail, "not taken"));
+}
+
+/* auditd's and sentryd's own allowed abilities are counted, not logged
+ * (each record makes auditd act again: results11 ran a 2,000/s loop);
+ * their denials are logged as for any type. */
+/* UT-M8-01 */
+static void test_monitor_pipeline_uses_not_logged(void)
+{
+    ability(1 * SEC, 600, SENTRY_TYPE_AUDITD, "xprocess_query", false);
+    ability(1 * SEC + 1, 601, SENTRY_TYPE_SELF, "xprocess_query", false);
+    TEST_ASSERT_EQUAL_UINT32(0, f.nrecs);
+    ability(2 * SEC, 600, SENTRY_TYPE_AUDITD, "mem_phys", true);
+    TEST_ASSERT_EQUAL_UINT32(1, count_rule(1));
+    ability(3 * SEC, 602, "navapp_t", "xprocess_query", false);
+    TEST_ASSERT_EQUAL_UINT32(2, f.nrecs);
+}
+
 /* R11 does not fire at exactly F, for one second over F, or when
  * a quiet second breaks the run. */
 /* UT-M8-01 */
@@ -919,6 +950,25 @@ static void test_table_full_of_history(void)
     TEST_ASSERT_TRUE(said);
 }
 
+/* Busy short-lived processes that hit the record cap do not fill the
+ * table, even all in one second: an entry whose only history is a capped
+ * count is reused, and the count is reported first (results11 and
+ * results12: 146 and 96 "process table full" records for shell commands). */
+/* UT-M8-01 */
+static void test_capped_processes_do_not_fill_table(void)
+{
+    for (uint32_t k = 0; k < SENTRY_PROCS + 8u; k++)
+        for (uint32_t j = 0; j <= SENTRY_LOW_PER_SEC; j++)
+            ability(1 * SEC + k * 100u + j, 4000 + (int32_t)k, SENTRY_TYPE_UNTRUSTED,
+                    "public_channel", false);
+    TEST_ASSERT_EQUAL_UINT64(0, S.evicted);
+    uint32_t reported = 0;
+    for (uint32_t i = 0; i < f.nrecs; i++)
+        if (f.recs[i].type == EV_REPORT_DROPPED && strstr(f.recs[i].detail, "suppressed") != NULL)
+            reported++;
+    TEST_ASSERT_TRUE(reported >= 8u);
+}
+
 /* A record auditd refuses is dropped and reported, never left blocking the
  * queue; records behind it still reach the log. */
 /* UT-M8-01 */
@@ -1162,6 +1212,9 @@ int main(void)
     RUN_TEST(test_future_stamp_bounded);
     RUN_TEST(test_failed_kill_locks);
     RUN_TEST(test_kill_of_gone_process);
+    RUN_TEST(test_capped_processes_do_not_fill_table);
+    RUN_TEST(test_r11_flood_non_app_named_only);
+    RUN_TEST(test_monitor_pipeline_uses_not_logged);
     RUN_TEST(test_init_checks_baseline_strings);
     return UNITY_END();
 }

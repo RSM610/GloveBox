@@ -1,6 +1,6 @@
     #~30.builtin
 #if defined(OPT_SLM_yes)
-    START_P(slm_t) slm -Vvv -R 5/min -b 2 __IFS_PATH__/slm.cfg &
+    START_P(slm_t) slm -V -R 5/min -b 2 __IFS_PATH__/slm.cfg &
 #else
     __IFS_PATH__/startup.sh
 #endif

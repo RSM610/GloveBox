@@ -294,6 +294,24 @@ static int cmd_empty(const gbapp_link_t *l, uint8_t sub, const char *name, FILE 
     return finish(&r);
 }
 
+/* AUDIT_KEY_INFO: the audit key's SHA-256 fingerprint, for a pinned
+ * "gbverify -f" on the host (the owner reads it off the car once). */
+static int cmd_audit_key(const gbapp_link_t *l, FILE *out)
+{
+    (void)gbp_init(&req, GB_MT_EMPTY_REQ);
+    const gbapp_result_t r = gbapp_call(l, GBCTL_AUDIT_PATH, GB_SUB_AUDIT_KEY_INFO, &req, &rep);
+    (void)fputs("AUDIT_KEY", out);
+    gbapp_put_result(out, &r);
+    if (have_body(&r) && r.st == GB_OK) {
+        (void)fputs(" fingerprint=", out);
+        for (size_t i = 0; i < sizeof rep.u.keyinfo.fingerprint; i++)
+            (void)fprintf(out, "%02x", (unsigned)rep.u.keyinfo.fingerprint[i]);
+        (void)fprintf(out, " genesis_seq=%llu", (unsigned long long)rep.u.keyinfo.genesis_seq);
+    }
+    (void)fputc('\n', out);
+    return finish(&r);
+}
+
 static int cmd_replace_phone(const gbapp_link_t *l, const gbctl_io_t *io)
 {
     FILE *out = io->out;
@@ -352,6 +370,7 @@ static void usage(FILE *err)
         "       gbctl replace-phone                (input: NEW_PHONE_SHARE)\n"
         "       gbctl remove-driver DRIVER --yes   (input: OWNER_PIN, FOB, OWNER_SHARE)\n"
         "       gbctl handover --yes               (input: OWNER_PIN, FOB, OWNER_SHARE)\n"
+        "       gbctl audit-key                    (the audit key's fingerprint, for gbverify -f)\n"
         "  Secrets are read one per line from the input, never from the command line.\n",
         err);
 }
@@ -381,6 +400,8 @@ int gbctl_cli(int argc, char *const *args, const gbapp_link_t *l, const gbctl_io
         return cmd_empty(l, GB_SUB_KEYD_IGNITION_OFF, "IGNITION_OFF", io->out);
     if (strcmp(cmd, "list") == 0 && argc == 1)
         return cmd_empty(l, GB_SUB_KEYD_LIST, "DRIVERS", io->out);
+    if (strcmp(cmd, "audit-key") == 0 && argc == 1)
+        return cmd_audit_key(l, io->out);
     if (strcmp(cmd, "replace-phone") == 0 && argc == 1)
         return cmd_replace_phone(l, io);
     if (strcmp(cmd, "remove-driver") == 0 && argc == 3 && parse_driver(args[1], &d) &&

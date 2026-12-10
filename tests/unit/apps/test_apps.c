@@ -1289,6 +1289,20 @@ static void test_gbctl_simple_commands(void)
     TEST_ASSERT_EQUAL_INT(2, gbctl_run(1, rp, in, false));
     (void)fclose(in);
 
+    (void)gbp_init(&fk.reply, GB_MT_KEYINFO);
+    for (unsigned i = 0; i < sizeof fk.reply.u.keyinfo.fingerprint; i++)
+        fk.reply.u.keyinfo.fingerprint[i] = (uint8_t)(0xA0u + i);
+    fk.reply.u.keyinfo.genesis_seq = 1;
+    char *ak[] = {"audit-key"};
+    in = input("");
+    TEST_ASSERT_EQUAL_INT(0, gbctl_run(1, ak, in, false));
+    (void)fclose(in);
+    TEST_ASSERT_EQUAL_STRING("/dev/audit", fk.path);
+    TEST_ASSERT_EQUAL_UINT8(GB_SUB_AUDIT_KEY_INFO, fk.sub);
+    captured();
+    TEST_ASSERT_NOT_NULL(strstr(outbuf, "AUDIT_KEY result=ok fingerprint=a0a1a2a3"));
+    TEST_ASSERT_NOT_NULL(strstr(outbuf, "bebf genesis_seq=1\n"));
+
     in = input("");
     char *bad[][3] = {{"logout", "0", NULL}, {"logout", "101", NULL},    {"login", "1", "pin"},
                       {"list", "x", NULL},   {"frobnicate", NULL, NULL}, {"login", "x", "phone"}};

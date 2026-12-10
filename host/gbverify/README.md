@@ -13,7 +13,7 @@ gbverify (-f FINGERPRINT | -u) [-a ANCHOR] [-s STATE] [-F] [-v] LOG
 
 | Option | Meaning |
 | --- | --- |
-| `-f` | SHA-256 fingerprint of the audit key (64 hex digits), as `AUDIT_KEY_INFO` reports it. The key in GENESIS must match. |
+| `-f` | SHA-256 fingerprint of the audit key (64 hex digits), as `AUDIT_KEY_INFO` reports it. On the car, `on -T ui_t -u 122:122 gbctl audit-key` prints it. The key in GENESIS must match. |
 | `-u` | No fingerprint: the key is taken from GENESIS and printed. This only shows the log is consistent with itself; compare the printed key with the car's. |
 | `-a` | A copy of auditd's anchor file. It must be signed by the log's key, and the log must reach the record it names with the same hash. A missing anchor file is `BAD_ANCHOR_FILE` (exit 1): removing it is what cutting the log back would need. |
 | `-s` | This host's state file: the last record a clean run saw (seq and hash, with the key's fingerprint). The log must reach that record unchanged; after a clean run the file moves forward. A file that does not exist yet is created. |

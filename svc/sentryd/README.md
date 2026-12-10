@@ -24,14 +24,14 @@ The core sees only normalized inputs (`sentry_in_t`), introspection snapshots an
 | R07 exec from untrusted path | ability `untrusted_exec` or `prot_exec`, denied | HIGH | L3 |
 | R09 component died | death of a `service` type | HIGH | L1 (SLM restarts it) |
 | R10 probing burst | 5 denials from one process within 10 s (abilities, attaches, R04 and R05 reports) | HIGH | L3 |
-| R11 event flood | one type above F events/s for 2 s in a row | HIGH | L2 on that type's top emitter |
+| R11 event flood | one type above F events/s for 2 s in a row | HIGH | L2 on that type's top emitter if it is an app type; any other type is named only (L1) |
 | R12 drop gap | the drop counter changed | HIGH | L4, then (M9) every process started or ended in the gap, and L2 on the suspected flooder |
 | R13 canary missed | no canary event for a period | MEDIUM at 1 (SUSPECT), CRITICAL at 2 (BLIND) | L1 and a libsecpolev flush, then L4 |
 | R14 monitoring stopped | libsecpolev not running: `secpolev_init` failed (EBUSY: the trace is taken) or monitoring ended | CRITICAL | L4; `secpolev_init` retried every period |
 
 Rules the code keeps:
 
-- Each input fires at most one of R01-R07; R10 and R11 are counted on top. Inputs that fire nothing are logged at L0.
+- Each input fires at most one of R01-R07; R10 and R11 are counted on top. Inputs that fire nothing are logged at L0, except an ability that `auditd_t` or `sentryd_t` used and was allowed. Those are counted for R11 but not logged, because each record makes auditd identify its sender, and logging that use would log itself. On QNX that loop ran at up to 2,000 records a second (results11). Their denials are logged as for any type.
 - R10 counts sentryd's own refused devctls with the other denials (`SENTRY_IN_REFUSED`). keyd and vaultd report their refusals to sentryd (tab 3); sentryd's own go straight to its rules.
 - L2 and L3 act only on app processes (`untrusted_app_t` or an `app` type in the baseline), never on a service, a platform process, an unknown type or sentryd itself. A response that is not taken is logged as `EV_RESPONSE` saying so.
 - L4 sends `VAULT_LOCKDOWN` before the alert is logged (so with event_seq 0), then logs the alert, an `EV_RESPONSE` naming the alert's seq, and L3 on the culprit. A lockdown vaultd does not take is retried on every tick, with the first reason.
@@ -40,7 +40,7 @@ Rules the code keeps:
 - Every response is an `EV_RESPONSE` record with the ladder level in `aux[0]`.
 - Records of MEDIUM or lower are capped at 10 per process per second; the rest are counted and logged as one `EV_REPORT_DROPPED`. HIGH and CRITICAL are never capped.
 - When auditd cannot be reached, a record waits in a queue of 4,096 and later records queue behind it, so order is kept. A record auditd refuses (`GB_EINVAL`, `GB_EPERM`) is dropped, never retried, so it cannot block the queue. Records lost to a full queue, and refused ones, are each logged as one HIGH `EV_REPORT_DROPPED` on the next tick that finds the queue empty.
-- The process table (64 entries) never quietly drops history that matters: an entry with denials inside the R10 window, or with suppressed records, is kept. Only when every entry has such history does the oldest go, and a HIGH `EV_REPORT_DROPPED` names it. A dead process's entry is freed.
+- The process table (64 entries) never quietly drops history that matters. An entry with denials inside the R10 window is kept. Only when every entry has such history does the oldest go, and a HIGH `EV_REPORT_DROPPED` names it. A count of suppressed records doesn't pin an entry: it is reported (the LOW "suppressed" record) before the entry is reused. Before this change, busy short-lived shell commands filled the table (results11: 146 drops). A dead process's entry is freed.
 - An input stamped more than 5 s after the last tick counts as stamped at last tick + 5 s, so one bad timestamp cannot stop the clock.
 - Reports from keyd and vaultd are forwarded under their own source (F-10); sentryd only sets the rule and, when a rule fires, the severity. A report must be a type auditd accepts for that source.
 - A drop counter that goes back fires R12 too: within one monitoring session it can only grow.

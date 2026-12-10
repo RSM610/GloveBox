@@ -1,11 +1,11 @@
 # glovebox-learned.secpol - the rules secpolgenerate learned in stage 1
-# (learn.sh, learn-tests.sh; results11, Dec 10), after the review in
+# (learn.sh, learn-tests.sh; results12, Dec 10), after the review in
 # README.md. Compiled after glovebox.secpol into the secure image.
 # Do not edit by hand: learn again.
 #
-# secpolgenerate did not keep its state across the stage 1 reboots, so this
-# is the union of the policy read after each boot (provision, run, after and
-# tests), then reviewed.
+# secpolgenerate kept its state across the stage 1 boots (learn-host.sh
+# saves it before each one), so this is the last read (after the tests),
+# reviewed by review.py (results12/stage1).
 
 type console_t;
 type devb_t;
@@ -37,6 +37,8 @@ type ssh_t__privsep;
 type user_root_t;
 type default;
 
+ability iofunc/chown allow { root };
+ability iofunc/read allow { root };
 ability iofunc/dup allow { root };
 ability vfs/mount-blk allow { root };
 ability vfs/pregrow allow { root };
@@ -49,13 +51,11 @@ ability network/reuseport allow { root };
 ability network/ipsec allow { root };
 ability network/admin allow { root };
 ability network/jailroot allow { root nonroot };
-ability iofunc/chown allow { root };
-ability iofunc/read allow { root };
 
 # === Rules for type auditd_t ============
 allow auditd_t self:ability {
     nonroot
-    xprocess_query:111,114
+    xprocess_query:111,114,122
     channel_connect:slogger2_t,devb_t,random_t
 };
 
@@ -210,11 +210,11 @@ allow dumper_t self:ability {
     dumper
     map_fixed
     public_channel
+    xprocess_query:123
     channel_connect:slogger2_t,devb_t
     settypeid:dumper_t__run
-    untrusted_exec
-    xprocess_query:123
     xprocess_mem_read:123
+    untrusted_exec
 };
 derive_type dumper_t run dumper_t__run;
 
@@ -362,6 +362,10 @@ allow_attach pipe_t {
     /dev/pipe
 };
 allow pipe_t self:ability {
+    nonroot
+    signal:13
+};
+allow pipe_t self:ability {
     setuid:24
     setgid:24
     pathspace
@@ -374,6 +378,10 @@ allow pipe_t self:ability {
 derive_type pipe_t run pipe_t__run;
 
 # === Rules for type pipe_t__run ============
+allow pipe_t__run self:ability {
+    nonroot
+    signal:13
+};
 allow pipe_t__run self:ability {
     setuid:24
     setgid:24
@@ -391,7 +399,7 @@ allow qconn_t self:ability {
     public_channel
     channel_connect:devb_t,io_sock_t
     xprocess_debug:29
-    xprocess_mem_read:29
+    xprocess_mem_read:0,29
     untrusted_exec
     network/jailroot
 };
@@ -429,9 +437,9 @@ allow random_t__run self:ability {
 # === Rules for type sentryd_t ============
 allow sentryd_t self:ability {
     nonroot
+    signal:9
     xprocess_query:0,20-22,24-25,29-30,33-34,37-38,43-44,48,110-114,120-123
     channel_connect:devb_t
-    signal:9
 };
 
 # === Rules for type slm ============
@@ -449,15 +457,15 @@ allow slm_t self:ability {
     spawn_setgid:21,25,29-30,33-34,37-38,43-44,48,110-114
     pathspace
     confset:2,206-207
+    signal:15
     child_newapp
     xprocess_query:20-22,24-25,29-30,33-34,37-38,43-44,48,110-114
-    channel_connect:slogger2_t,pci_server_t,devb_t,random_t,devc_con_t,pipe_t,io_sock_t,mqueue_t,io_usb_t,slm_t,dumper_t,devc_pty_t,fsevmgr_t
+    channel_connect:slm_t,slogger2_t,pci_server_t,devb_t,random_t,devc_con_t,pipe_t,dumper_t,devc_pty_t,io_sock_t,mqueue_t,io_usb_t,fsevmgr_t
     settypeid:slm_t,console_t,slogger2_t,pci_server_t,devb_t,random_t,devc_con_t,pipe_t,dumper_t,devc_pty_t,io_sock_t,mqueue_t,io_usb_t,fsevmgr_t,dhcpcd_t,ssh_t,qconn_t
+    iofunc/chown
     vfs/mount-blk
     network/admin
     network/jailroot
-    iofunc/chown
-    signal:15
 };
 
 # === Rules for type slogger2_t ============
@@ -525,27 +533,21 @@ allow user_root_t self:ability {
     pgrp
     map_fixed
     xprocess_query:20-22,24-25,29-30,33-34,37-38,43-44,48,110-114
-    channel_connect:slm_t,slogger2_t,devb_t,random_t,pipe_t,io_sock_t
+    channel_connect:slm_t,slogger2_t,pci_server_t,devb_t,random_t,devc_con_t,pipe_t,dumper_t,devc_pty_t,io_sock_t,mqueue_t,io_usb_t,fsevmgr_t,qconn_t
     untrusted_exec
+    vfs/mount-blk
     network/jailroot
 };
-# added in the review (results11): gb-provision.sh's umount of /data/vault
-# and mkqnx6fs need vfs/mount-blk. Stage 1 missed it: the vault was not
-# mounted when it provisioned (README.md, Dec 10).
-allow user_root_t self:ability {
-    vfs/mount-blk
+allow user_root_t slm_t:slm {
+    control
 };
-# added in the review (results11): "shutdown -S reboot" (the reboot after a
-# handover, and after gb-provision.sh) locks its memory, signals every
-# process and reboots. Stage 1 cannot learn it: shutdown is the last thing
-# a boot does, after secpolgenerate has stopped.
+# added in the review: "shutdown -S reboot" (after a handover, and after
+# gb-provision.sh) locks its memory, signals every process and reboots.
+# Stage 1 cannot learn it: shutdown runs after secpolgenerate has stopped.
 allow user_root_t self:ability {
     mem_lock
     signal
     reboot
-};
-allow user_root_t slm_t:slm {
-    control
 };
 
 # === Rules for type vaultd_t ============

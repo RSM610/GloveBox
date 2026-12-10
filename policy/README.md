@@ -64,6 +64,16 @@ Kept:
 - **`untrusted_exec` for the platform daemons that run from `/system/bin`** (`dhcpcd`, `dumper`, `io-sock`, `io-usb-otg`, `mqueue`, `pipe`, `qconn`, `random`, `devc-pty`), as well as the login shell and sshd. Pathtrust trusts only the boot image, so without it they don't start. No Glovebox type has it.
 - **`dumper`'s `xprocess_query` and `xprocess_mem_read`:** only for UID 123, from crasher's core dump. It may not read the services' memory, so a crashed keyd leaves no key in a core file.
 
+## Relearn (Dec 10, results12)
+Stage 1 was run again after the sentryd, SLM and `gbctl audit-key` changes.
+- **secpolgenerate kept its state this time.** `learn-host.sh` stops it with SIGTERM, which is when it saves, then syncs and power-cycles the guest. A plain `shutdown` hangs on the open image once secpolgenerate has stopped. The state file grew from 7,263 to 8,505 bytes across the boots, so the last read (`policy-tests`) holds everything.
+- **The review is now `review.py`** (kept in `results12/stage1/`). It applies the Dec 10 review below to that read and writes `glovebox-learned.secpol` whole. It also keeps `pipe`'s `signal:13` while leaving its FIFO grant to the test-launch file, and it adds `shutdown`'s grant.
+- **Changes from results11:**
+  - auditd's `xprocess_query` now includes 122, so it can answer `gbctl audit-key` from the UI.
+  - The root shell's `vfs/mount-blk` is now learned, because the vault was mounted when stage 1 provisioned.
+  - The root shell connects to more platform servers.
+  - qconn gets `xprocess_mem_read:0`. qconn is test-only, and the release image leaves it out.
+
 ## test_t and named FIFOs (Dec 9, results9)
 
 Stage 1 was run again with `learn-tests.sh` after `learn.sh`. Once the review above was applied, the service rules came out as in `glovebox-learned.secpol`, which is unchanged. A few rules this run didn't use were kept (for example `pipe_t`'s `signal:13`). The new rules all went into `glovebox-test-launch.secpol`:

@@ -6,7 +6,7 @@ How the QEMU (mkqnximage) image runs Glovebox: started at boot by SLM, each serv
 | --- | --- |
 | `apply.sh` | Writes this configuration into a mkqnximage folder's `local/snippets` and prints the build command. `test` or `release`. |
 | `snippets/slm.custom` | The SLM components: `gb-gbmaint`, `gb-mount`, `gb-auditd`, `gb-vaultd`, `gb-keyd`, `gb-canaryd`, `gb-sentryd` (module `glovebox`) |
-| `snippets/ifs_start.~30.builtin` | Replaces mkqnximage's own: starts SLM with `-R 5/min -b 2` |
+| `snippets/ifs_start.~30.builtin` | Replaces mkqnximage's own: starts SLM with `-R 5/min -b 2`, and with `-V` instead of mkqnximage's `-Vvv` |
 | `snippets/uids.custom`, `passwd_file.custom`, `group_file.custom` | One user and group per service and app |
 | `snippets/data_files.custom` | `/data/glovebox`: each service's private state directory, the gbmaint note, the logs; the `/data/vault` mountpoint |
 | `snippets/profile.custom` | `umask 022` for logins |
@@ -32,7 +32,7 @@ root-fs -> gb-gbmaint -> gb-mount  -> gb-vaultd -> gb-keyd -> gb-canaryd -> gb-s
 | `gb-canaryd` | `canaryd_t` | `gb-canaryd` (113) | — | restart |
 | `gb-sentryd` | `sentryd_t` | `gb-sentryd` (114) | `/dev/sentry/status` | restart |
 
-- **Restarts:** a service that ends abnormally (a crash, a SIGKILL) is restarted after 2 s, then 4 s, 6 s and so on; after 5 restarts in a minute it stays stopped. A service that exits normally (SIGTERM) is not restarted. These limits are SLM's `-b 2 -R 5/min`, given for the whole of SLM; the Glovebox components also set `repair backoff="2"` themselves.
+- **Restarts:** a service that ends abnormally (a crash, a SIGKILL) is restarted after 2 s, then 4 s, 6 s and so on; after 5 restarts in a minute it stays stopped. A service that exits normally (SIGTERM) is not restarted. These limits are SLM's `-b 2 -R 5/min`, given for the whole of SLM; the Glovebox components also set `repair backoff="2"` themselves. A component at its limit is logged as `terminated unexpectedly`, at high severity. SLM runs at its default slog2 level (`-V`, not mkqnximage's `-Vvv`): at `-Vvv` it logged a `Retry start action` line every 100 ms for as long as the component stayed stopped, which wrapped the slog2 buffer (results11).
 - **Order:** gbmaint first, so an erase is finished before any service can see the partitions. auditd starts after it so the erase is logged in the same boot (`auditd -e`). canaryd starts before sentryd, so sentryd sees a canary within 2P + grace and raises no R13. vaultd and keyd wait for the vault mount.
 - **Dependencies are stateless:** a restarted service doesn't take the others down. Each reconnects on its own: keyd waits for vaultd, vaultd stays locked until sentryd is HEALTHY again.
 - **Logs:** each component's stdout and stderr go to `/data/glovebox/log/<name>.log`.

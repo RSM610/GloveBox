@@ -5,7 +5,8 @@
 #
 #   policy/learn-host.sh <guest folder> <out folder> [target test folder]
 #
-# <guest folder> holds ssh.sh (ssh as root to the guest). The optional
+# <guest folder> holds ssh.sh (ssh as root to the guest) and start.sh
+# (starts its QEMU, pid in output/qemu.pid: stage 1 power-cycles it). The optional
 # test folder holds the target unit tests (test_codec ... test_export),
 # run as test_t by learn-tests.sh after the last phase. Everything the run
 # prints goes to <out folder>/learn-*.txt; after each phase the guest's
@@ -38,9 +39,11 @@ wait_up() {
 reboot_guest() {
     # secpolgenerate writes its state file (-s) only on SIGTERM, and
     # shutdown does not give it that chance (results11 lost each boot's
-    # rules). On a stage 1 image, stop it first and wait for the save.
-    "$SSH" 'S=/data/var/secpol/saved-state
-        pidin ar 2>/dev/null | grep -q "[s]ecpolgenerate" || exit 0
+    # rules). On a stage 1 image, stop it, wait for the save, sync, and
+    # power the guest off and on from the host: with secpolgenerate gone,
+    # shutdown hangs on the open image (results12).
+    gen=$("$SSH" 'S=/data/var/secpol/saved-state
+        pidin ar 2>/dev/null | grep -q "[s]ecpolgenerate" || { echo none; exit 0; }
         before=$(wc -c < $S 2>/dev/null)
         slay -s TERM secpolgenerate >/dev/null 2>&1
         i=0
@@ -48,11 +51,24 @@ reboot_guest() {
             i=$((i + 1)); [ $i -gt 30 ] && { echo "secpolgenerate did not exit"; exit 1; }
             sleep 1
         done
-        echo "secpolgenerate saved its state: $S $before -> $(wc -c < $S) bytes"' ||
+        sync; sleep 2; sync
+        echo "secpolgenerate saved its state: $S $before -> $(wc -c < $S) bytes"') ||
         { echo "$0: secpolgenerate's state was not saved; stopping" >&2; exit 1; }
     boot0=$("$SSH" 'pidin info | sed -n 1p' 2>/dev/null)
-    "$SSH" 'shutdown -S reboot' >/dev/null 2>&1
-    sleep 10   # let it go down before probing again
+    if [ "$gen" = none ]; then
+        "$SSH" 'shutdown -S reboot' >/dev/null 2>&1
+        sleep 10   # let it go down before probing again
+    else
+        echo "   $gen; power-cycling the guest"
+        pid=$(cat "$VM/output/qemu.pid" 2>/dev/null)
+        [ -n "$pid" ] && kill "$pid" 2>/dev/null
+        i=0
+        while [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; do
+            i=$((i + 1)); [ $i -gt 30 ] && { echo "$0: QEMU did not stop" >&2; exit 1; }
+            sleep 1
+        done
+        "$VM/start.sh" >/dev/null 2>&1 || { echo "$0: $VM/start.sh failed" >&2; exit 1; }
+    fi
     wait_up
     # a refused shutdown leaves the guest up and the next phase on the same
     # boot (results11: the secure policy refused it at first)

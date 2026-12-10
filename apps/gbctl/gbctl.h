@@ -37,7 +37,8 @@
 
 #include "gbapp.h"
 
-#define GBCTL_PATH "/dev/keyd"
+#define GBCTL_PATH       "/dev/keyd"
+#define GBCTL_AUDIT_PATH "/dev/audit" /* audit-key only */
 
 typedef struct {
     FILE *in;       /* secrets, one per line */

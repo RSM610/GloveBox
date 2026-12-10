@@ -99,6 +99,7 @@ _Static_assert((uint64_t)SENTRY_SECPOLEV_FLUSH_MS * 1000000u <
  * as tab 6 writes it and is not yet seen (no pathtrust in the S2 image). */
 #define SENTRY_TYPE_SELF      "sentryd_t"
 #define SENTRY_TYPE_KEYD      "keyd_t"
+#define SENTRY_TYPE_AUDITD    "auditd_t"
 #define SENTRY_TYPE_CANARY    "canaryd_t"
 #define SENTRY_TYPE_UNTRUSTED "untrusted_app_t"
 #define SENTRY_ABILITY_TRACE  "trace"

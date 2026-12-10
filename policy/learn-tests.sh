@@ -27,15 +27,22 @@ if pidin ar 2>/dev/null | grep -qE '(^|[ /])(auditd|vaultd|keyd|canaryd|sentryd)
     exit 1
 fi
 
+failed=0
 for t in test_codec test_acl test_crypto test_keyd test_vaultd test_store \
          test_auditd test_canaryd test_sentryd test_health test_glue test_apps \
          test_gbmaint test_export; do
     [ -x ./$t ] || { echo "== $t not built"; continue; }
     echo "== $t"
     time on -T test_t ./$t
-    echo "exit $?"
+    rc=$?
+    echo "exit $rc"
+    [ $rc -eq 0 ] || failed=$((failed + 1))
 done 2>&1
 
 if [ $SLM = 1 ]; then
     for c in auditd vaultd keyd canaryd sentryd; do slmctl "start gb-$c" >/dev/null 2>&1; done
 fi
+
+# a failed suite fails the run (results11: one did, and the run said exit 0)
+[ $failed -eq 0 ] || { echo "learn-tests.sh: $failed suite(s) failed"; exit 1; }
+exit 0
