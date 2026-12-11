@@ -1,0 +1,11 @@
+# The strings the demo's driver data holds, on the plain head unit
+# (baseline.sh) and in Glovebox's vaults (demo.sh): navapp and phonesync
+# store records named <marker>-0001, -0002, ... holding their own name.
+GBDEMO-NAV-A
+GBDEMO-PH-A
+GBDEMO-NAV-B
+GBDEMO-PH-B
+# crasher's memory fill under the nav app's identity (S4): must never
+# reach a disk. (The downloaded app's crash in S4 uses GBDEMO-APPMEM,
+# which is not listed here: its core dump is the control.)
+GBDEMO-CRASH

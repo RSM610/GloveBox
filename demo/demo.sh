@@ -1,0 +1,382 @@
+#!/bin/sh
+# demo.sh - Glovebox, end to end, on the QEMU guest: the story a judge
+# watches, with every claim checked and the evidence saved.
+#
+#   demo/demo.sh [-y] [--no-baseline] <glovebox guest> <open guest> <evidence folder>
+#
+#   <glovebox guest>  the folder with the secure test image (vm-policy/):
+#                     start.sh, ssh.sh, vault.img, keystore.img, output/
+#   <open guest>      the folder baseline.sh uses (vm/); with --no-baseline
+#                     it is not used (give any folder)
+#   -y                no pauses (an unattended evidence run)
+#
+# Chapters: the baseline head unit (baseline.sh); a freshly provisioned car;
+# S1 two drivers, separate vaults; S2 a lost phone and a forensic copy of
+# the parked car's disks; S3 a malicious app; S4 a crash holding driver
+# data; S5 a trace grab; S6 an event flood that blinds the trace; the
+# monitor's canary killed; the handover erase and a copy of the disks after
+# it; S8 the signed audit log checked, then tampered with.
+#
+# The car is provisioned again at the start: its disks, identity, keys and
+# audit log are new. gbconsole can watch from another terminal; the command
+# is printed once the feed is up. Evidence: <evidence folder>/ (checks.txt,
+# transcript.txt, gbcarve-*.txt, gbverify-*.txt, frames/, audit.log).
+#
+# Exit status: 0 every check held, 1 a check failed, 2 usage or setup.
+#
+# SPDX-License-Identifier: Apache-2.0
+set -u
+BASELINE=1
+while [ $# -gt 0 ]; do
+    case $1 in
+    -y) GB_DEMO_AUTO=1; shift ;;
+    --no-baseline) BASELINE=0; shift ;;
+    *) break ;;
+    esac
+done
+[ $# = 3 ] || {
+    echo "usage: $0 [-y] [--no-baseline] <glovebox guest> <open guest> <evidence folder>" >&2
+    exit 2
+}
+VM=$(cd "$1" && pwd) || exit 2
+OPEN=$2
+OUT=$3
+ARGS="$*"
+[ "${GB_DEMO_AUTO:-0}" = 1 ] && Y=-y || Y=
+[ "$BASELINE" = 0 ] && NB=--no-baseline || NB=
+. "$(dirname "$0")/lib.sh"
+# shellcheck disable=SC2086
+demo_start $Y $NB "$VM" "$OPEN" "$OUT"
+SSH=$VM/ssh.sh
+CARVE=$BIN/gbcarve/gbcarve
+SYSDISK=$VM/output/disk-qemu # the car's system disk (/data: audit log, keyd's state)
+mkdir -p "$OUT/frames"
+
+# The drivers' secrets (the PIN, the car's key fob, the phone's share).
+PIN_A=123456 PIN_B=246810 PIN_N=135790 FOB=fob-1
+SHARE_A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+SHARE_A2=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+SHARE_B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+SHARE_N=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+
+# The live feed for gbconsole (feed.sh, in its own process group: it stops
+# with "kill 0"). It is paused across reboots: its reconnects on top of the
+# boot's own ssh traffic would trip the flood rule.
+FEED_PID=
+start_feed() {
+    setsid "$REPO/host/gbconsole/feed.sh" "$VM" "$OUT/feed" 2 >> "$OUT/feed.out" 2>&1 &
+    FEED_PID=$!
+}
+stop_feed() {
+    [ -n "$FEED_PID" ] || return 0
+    kill "$FEED_PID" 2> /dev/null
+    wait "$FEED_PID" 2> /dev/null
+    FEED_PID=
+}
+trap stop_feed EXIT
+trap 'stop_feed; exit 1' INT TERM
+
+# gbconsole's view right now, as plain text, for the evidence.
+frame() { # name
+    [ -s "$OUT/feed/audit.log" ] || return 0
+    "$BIN/gbconsole/gbconsole" -f "$FP" -S "$OUT/feed/status" -1 -g 40x150 \
+        "$OUT/feed/audit.log" > "$OUT/frames/$1.txt" 2>&1
+}
+
+# Search an image for a list's patterns; the report is kept.
+carve() { # report-name image list
+    host "$CARVE" -l "$3" -n 3 "$2"
+    printf '%s\n' "$LAST" > "$OUT/gbcarve-$1.txt"
+}
+
+# A copy of the car's two Glovebox disks, as someone with the hardware
+# would take one. The system disk is searched in place.
+snapshot() { # folder
+    "$SSH" sync > /dev/null 2>&1
+    sleep 1
+    mkdir -p "$OUT/$1"
+    cp "$VM/vault.img" "$OUT/$1/vault.img" && cp "$VM/keystore.img" "$OUT/$1/keystore.img"
+    (cd "$OUT/$1" && sha256sum vault.img keystore.img > sha256.txt)
+}
+
+# keyd's debug export (test build only): the device secret and each wrapped
+# key, as a gbcarve list. An all-zero entry is an empty slot, not a secret
+# (it would match any zeroed disk), so it is left out.
+keyd_secrets() {
+    "$SSH" 'cat /data/glovebox/st-keyd/export.list' 2> /dev/null |
+        grep -v '^hex:\(00\)*$' > "$OUT/keyd-secrets.lst"
+}
+
+reboot_car() {
+    feed=$FEED_PID
+    stop_feed
+    boot0=$("$SSH" 'pidin info | sed -n 1p' 2>/dev/null)
+    printf '%bcar# shutdown -S reboot%b\n' "$C_CMD" "$C_OFF"
+    "$SSH" 'shutdown -S reboot' > /dev/null 2>&1
+    sleep 10
+    i=0
+    until "$SSH" true 2> /dev/null; do
+        i=$((i + 1))
+        [ $i -gt 60 ] && break
+        sleep 2
+    done
+    [ "$("$SSH" 'pidin info | sed -n 1p' 2>/dev/null)" != "$boot0" ]
+    check "the car rebooted" $?
+    car services
+    check "SLM started all five Glovebox services" "$LAST_RC"
+    sleep 5
+    [ -n "$feed" ] && start_feed
+    return 0
+}
+
+# ---------------------------------------------------------------- baseline
+if [ "$BASELINE" = 1 ]; then
+    guest_stop "$VM" # both guests use the same ssh port
+    # shellcheck disable=SC2086
+    GB_DEMO_INNER= GB_DEMO_COLOR=$GB_DEMO_COLOR "$REPO/demo/baseline.sh" $Y "$OPEN" "$OUT/baseline"
+    check "baseline: the plain head unit leaks both drivers' data after a factory reset" $?
+    pause
+fi
+
+# ------------------------------------------------------------------- setup
+chapter "A NEW CAR WITH GLOVEBOX"
+say "The same QNX 8 head unit, now with Glovebox: five services, each under its own"
+say "security type and user, started by SLM under a secure security policy."
+guest_start "$VM" || { echo "cannot start the guest in $VM" >&2; echo 2 > "$OUT/.status"; exit 2; }
+"$SSH" 'mkdir -p /data/gb && cat > /data/gb/car-env.sh' < "$REPO/demo/car-env.sh" ||
+    { echo "cannot copy car-env.sh to the car" >&2; echo 2 > "$OUT/.status"; exit 2; }
+CAR_PRE='. /data/gb/car-env.sh; '
+car 'ls /dev/secpolgenerate 2>&1; secpolgenerate -h > /dev/null 2>&1; echo "policy learning tool: $?"'
+check_has "the image enforces its policy (no policy learning on this image)" "No such file"
+say "Provisioning: new disks, a new device identity, new keys, a new audit log."
+car 'gb-provision.sh --yes 2>&1 | tail -n 3'
+check "provisioning finished" "$LAST_RC"
+reboot_car
+car 'pidin -f a_n | grep -E "(auditd|vaultd|keyd|canaryd|sentryd)_t"; ls -ln /dev/hd2 /data/vault'
+
+rm -rf "$OUT/feed" "$OUT/feed.out"
+start_feed
+i=0
+until [ -s "$OUT/feed/key.txt" ] && [ -s "$OUT/feed/audit.log" ]; do
+    i=$((i + 1))
+    [ $i -gt 30 ] && break
+    sleep 1
+done
+FP=$(sed -n 's/.*fingerprint=\([0-9a-f]\{64\}\).*/\1/p' "$OUT/feed/key.txt" 2>/dev/null)
+[ -n "$FP" ]
+check "the car reports its audit key's fingerprint (gbctl audit-key)" $?
+cat > "$OUT/console.sh" << EOF
+#!/bin/sh
+exec "$BIN/gbconsole/gbconsole" -f $FP -S "$OUT/feed/status" "$OUT/feed/audit.log"
+EOF
+chmod +x "$OUT/console.sh"
+say ""
+say "Watch it live: in another terminal (at least 120x35), run"
+say "    $OUT/console.sh"
+frame 00-new-car
+pause
+
+# ---------------------------------------------------------------------- S1
+chapter "S1: TWO DRIVERS, TWO VAULTS"
+say "Driver A enrols (the owner): PIN, the car's key fob and a share from their phone."
+car "secrets $PIN_A $FOB $SHARE_A | ui gbctl enrol --recovery-to-stdout"
+check_has "driver A enrolled as the owner" "ENROL result=ok driver=1 owner=1"
+RC_A=$(printf '%s\n' "$LAST" | sed -n 's/^RECOVERY \([0-9A-Z]*\).*/\1/p')
+car "signin 1 $PIN_A $FOB $SHARE_A"
+check_has "driver A logged in" "result=ok"
+say "Driver A drives: the navigation app saves history, the phone app syncs contacts."
+car 'nav navapp put GBDEMO-NAV-A 3 | tail -n 1; phone phonesync put contacts GBDEMO-PH-A 2 | tail -n 1'
+check_has "driver A's data stored in A's vault" "stored=2"
+say "Driver B enrols, and drives next."
+car "secrets $PIN_B $FOB $SHARE_B | ui gbctl enrol --recovery-to-stdout | grep ^ENROL"
+check_has "driver B enrolled" "ENROL result=ok driver=2"
+car "ui gbctl logout 1; signin 2 $PIN_B $FOB $SHARE_B"
+check_has "driver B logged in" "LOGIN driver=2 wrapper=phone result=ok"
+car 'nav navapp put GBDEMO-NAV-B 2 | tail -n 1; phone phonesync put contacts GBDEMO-PH-B 2 | tail -n 1'
+say "The apps see only the driver at the wheel: B's history, never A's."
+car 'nav navapp list; nav navapp get GBDEMO-NAV-A-0001'
+check_has "the navigation app lists driver B's history" "GBDEMO-NAV-B-0001"
+check_not "driver A's history is not visible while B drives" 'value="GBDEMO-NAV-A'
+say "Someone tries driver A's phone with a wrong PIN:"
+car "ui gbctl logout 2; secrets 000000 $FOB $SHARE_A | ui gbctl login 1 phone"
+check_not "a wrong PIN does not open driver A's vault" "wrapper=phone result=ok"
+frame 01-two-drivers
+pause
+
+# ---------------------------------------------------------------------- S2
+chapter "S2: A LOST PHONE, THEN THE PARKED CAR'S DISKS"
+say "Driver A lost their phone: they log in with the recovery code from enrolment,"
+say "and pair a new phone. The old phone's share stops working."
+car "secrets $PIN_A $FOB $RC_A | ui gbctl login 1 recovery"
+check_has "driver A logged in with the recovery code" "wrapper=recovery result=ok"
+car "secrets $SHARE_A2 | ui gbctl replace-phone"
+check_has "driver A's new phone replaced the lost one" "REPLACE_PHONE result=ok"
+car "ui gbctl logout 1; secrets $PIN_A $FOB $SHARE_A | ui gbctl login 1 phone"
+check_not "the lost phone no longer opens the vault" "wrapper=phone result=ok"
+car "signin 1 $PIN_A $FOB $SHARE_A2; nav navapp list | tail -n 1; ui gbctl ignition-off"
+check_has "the new phone works, and A's data is all there" "count=3"
+say ""
+say "The car is parked. Someone with the hardware copies its disks and searches them"
+say "for the drivers' data, the same search that found it on the plain head unit."
+snapshot s2-parked
+keyd_secrets
+carve s2-vault "$OUT/s2-parked/vault.img" "$MARKERS"
+check_has "parked car: no driver data on the vault disk (it is encrypted)" "RESULT NONE"
+carve s2-system "$SYSDISK" "$MARKERS"
+check_has "parked car: no driver data on the system disk (logs, state)" "RESULT NONE"
+say "What does make the vaults readable is on the keystore disk: the device secret and"
+say "each driver's wrapped key. (TEST BUILD ONLY: keyd exported them so we can search.)"
+carve s2-keystore "$OUT/s2-parked/keystore.img" "$OUT/keyd-secrets.lst"
+check_has "parked car: the keys are on the keystore disk (what a handover must destroy)" "RESULT FOUND"
+frame 02-parked
+pause
+
+# ---------------------------------------------------------------------- S3
+chapter "S3: A MALICIOUS APP"
+say "Driver A is back. A downloaded app tries to read the contacts, pose as the"
+say "vault, unlock a vault, read the keystore disk raw, and run a dropped binary."
+car "signin 1 $PIN_A $FOB $SHARE_A2"
+car 'printf "#!/bin/sh\necho dropped\n" > /tmp/dropped; chmod 755 /tmp/dropped
+untrusted malapp all --raw /dev/hd2 --exec /tmp/dropped; echo "malapp exit $?"; rm -f /tmp/dropped'
+check_has "the app cannot read the contacts" "read class=contacts action=list verdict=denied"
+check_has "the app cannot pose as the vault" "attach path=/dev/vault/nav verdict=denied"
+check_has "the app cannot read the keystore disk" "raw device=/dev/hd2 verdict=denied"
+check_has "the dropped binary is refused (pathtrust)" "Operation not permitted"
+check_has "sentryd killed the app (L3)" "malapp exit 137"
+frame 03-malapp
+pause
+
+# ---------------------------------------------------------------------- S4
+chapter "S4: CRASHES WITH DRIVER DATA IN MEMORY"
+say "QNX's dumper writes a core file when a program crashes. For a downloaded app"
+say "that is allowed: here is one, holding 64 KiB of its own data, and its core."
+car 'untrusted crasher GBDEMO-APPMEM 64 1 segv; echo "crasher exit $?"; ls /data/var/dumper'
+check_has "the downloaded app crashed and was dumped (the control)" "crasher.core"
+say "The navigation app is given driver data. The same crash under its identity:"
+car 'rm -f /data/var/dumper/*; nav crasher GBDEMO-CRASH 64 1 segv; echo "crasher exit $?"; sleep 2; ls /data/var/dumper | wc -l'
+check_has "the crash under the navigation app's identity happened" "crasher exit 139"
+check "dumper may not read the navigation app's memory: no core file" "$(printf '%s\n' "$LAST" | tail -n 1 | grep -qx ' *0' && echo 0 || echo 1)"
+say "keyd holds every unlocked driver's keys. Driver A is logged in; keyd crashes."
+car "signin 1 $PIN_A $FOB $SHARE_A2 | cut -c1-40"
+car 'pidin -f a_n | grep keyd_t; slay -s SEGV keyd > /dev/null; sleep 5; pidin -f a_n | grep keyd_t; ls /data/var/dumper | wc -l'
+[ "$(printf '%s\n' "$LAST" | grep -c keyd_t)" = 2 ] &&
+    [ "$(printf '%s\n' "$LAST" | grep keyd_t | awk '{print $1}' | uniq | wc -l)" = 2 ]
+check "keyd crashed and SLM started a new one" $?
+check "dumper may not read keyd's memory: no core file" "$(printf '%s\n' "$LAST" | tail -n 1 | grep -qx ' *0' && echo 0 || echo 1)"
+"$SSH" sync > /dev/null 2>&1
+keyd_secrets
+carve s4-system "$SYSDISK" "$MARKERS"
+check_has "no driver data from the crashes on the system disk" "RESULT NONE"
+carve s4-system-keys "$SYSDISK" "$OUT/keyd-secrets.lst"
+check_has "none of keyd's keys on the system disk" "RESULT NONE"
+frame 04-crash
+pause
+
+# ---------------------------------------------------------------------- S5
+chapter "S5: GRABBING THE KERNEL TRACE"
+say "An app tries to take the kernel trace, which is what the monitor watches."
+car 'untrusted tracegrab start 2; echo "tracegrab exit $?"'
+check_has "the app cannot take the trace" "TRACEGRAB start verdict=denied"
+pause
+
+# ---------------------------------------------------------------------- S6
+chapter "S6: AN EVENT FLOOD THAT BLINDS THE MONITOR"
+say "To show what happens when events are lost, sentryd is restarted with only two"
+say "trace buffers (a test option), and an app floods refused requests."
+car 'slmctl "stop gb-sentryd"; sleep 1
+on -T sentryd_t -u 114:114 sentryd -b /proc/boot/sentry_baseline.conf -s /data/glovebox/st-sentry -f 200 -B 2 >> /data/glovebox/log/sentryd-B2.log 2>&1 &
+sleep 8; untrusted flooder 50 2; echo "flooder exit $?"; sleep 2
+slay -f sentryd > /dev/null 2>&1; sleep 1; slmctl "start gb-sentryd"; echo "sentryd back under SLM"'
+check_has "sentryd killed the flooding app" "flooder exit 137"
+say "Lost events are a gap in what the monitor saw: it locks every vault (L4)."
+say "The driver logs in again once the monitor is healthy."
+car "signin 1 $PIN_A $FOB $SHARE_A2"
+check_has "driver A can log in again after the lockdown" "result=ok"
+frame 06-flood
+pause
+
+# ------------------------------------------------------------------ canary
+chapter "THE MONITOR'S CANARY KILLED"
+say "canaryd proves the monitor still sees events: sentryd must see its event every"
+say "period. Someone kills it. sentryd notices the silence, goes BLIND and locks the"
+say "vaults (L4). SLM restarts canaryd; once the monitor is healthy, the driver logs in."
+car 'slay -s KILL canaryd; sleep 12; pidin -f a_n | grep canaryd_t'
+check_has "SLM restarted canaryd" "canaryd_t"
+car "signin 1 $PIN_A $FOB $SHARE_A2"
+check_has "driver A can log in again once the monitor is healthy" "result=ok"
+frame 07-canary
+pause
+
+# ---------------------------------------------------------------- handover
+chapter "HANDOVER: THE CAR IS SOLD"
+say "The owner removes driver B, then hands the car over. Each erased vault gets a"
+say "signed erase certificate in the audit log; the next boot erases the disks."
+car "secrets $PIN_A $FOB $SHARE_A2 | ui gbctl remove-driver 2 --yes"
+check_has "driver B removed, with an erase certificate" "REMOVE_DRIVER driver=2 result=ok certificates=1"
+car "secrets $PIN_A $FOB $SHARE_A2 | ui gbctl handover --yes; ui gbctl list"
+check_has "handover accepted, with an erase certificate" "HANDOVER result=ok certificates=1"
+check_has "the car refuses everything until the erase" "DRIVERS result=ebusy"
+keyd_secrets
+reboot_car
+car 'cat /data/glovebox/log/gbmaint.log | tail -n 2'
+check_has "the boot-time erase ran" "erase done"
+say ""
+say "The new owner's mechanic copies the disks again and searches them:"
+snapshot after-handover
+carve after-vault "$OUT/after-handover/vault.img" "$MARKERS"
+check_has "after handover: no driver data on the vault disk" "RESULT NONE"
+carve after-keystore "$OUT/after-handover/keystore.img" "$OUT/keyd-secrets.lst"
+check_has "after handover: none of the old keys on the keystore disk" "RESULT NONE"
+carve after-vault-keys "$OUT/after-handover/vault.img" "$OUT/keyd-secrets.lst"
+check_has "after handover: none of the old keys on the vault disk" "RESULT NONE"
+carve after-system "$SYSDISK" "$MARKERS"
+check_has "after handover: no driver data on the system disk" "RESULT NONE"
+say "The new owner enrols. The car is theirs, with nothing of the old drivers."
+car "secrets $PIN_N $FOB $SHARE_N | ui gbctl enrol --recovery-to-stdout | grep ^ENROL; signin 1 $PIN_N $FOB $SHARE_N; nav navapp list"
+check_has "the new owner enrols" "ENROL result=ok driver=1 owner=1"
+check_has "the new owner's vault is empty" "count=0"
+frame 08-handover
+pause
+
+# ---------------------------------------------------------------------- S8
+chapter "S8: THE AUDIT LOG"
+say "Everything above is in the car's audit log: every record signed and chained."
+say "A copy is checked against the key fingerprint the car reports."
+"$SSH" 'cat /data/glovebox/audit/log' > "$OUT/audit.log" 2> /dev/null
+host "$BIN/gbverify/gbverify" -f "$FP" "$OUT/audit.log"
+printf '%s\n' "$LAST" > "$OUT/gbverify-audit.txt"
+check_has "the car's audit log verifies against its key" "OK "
+"$BIN/gbverify/gbverify" -f "$FP" -v "$OUT/audit.log" > "$OUT/audit-records.txt" 2>&1
+count() { grep -c -- "$1" "$OUT/audit-records.txt"; }
+say "What the log recorded:"
+for p in " ENROL " " LOGIN_OK " " LOGIN_FAIL " " VAULT_ACCESS_DENIED " 'detail="L3 kill done"' \
+    " DROP_GAP " " CANARY_MISS " 'detail="L4 lockdown sent' " ERASE_CERT " " ERASE_DONE "; do
+    printf '   %-28s %s\n' "$(echo "$p" | sed 's/detail=//; s/"//g')" "$(count "$p")"
+done
+[ "$(count " LOGIN_FAIL ")" -ge 2 ]
+check "the log has the two failed logins (wrong PIN, lost phone)" $?
+[ "$(count 'detail="L3 kill done"')" -ge 2 ]
+check "the log has both L3 kills (malapp, flooder)" $?
+[ "$(count " DROP_GAP ")" -ge 1 ] && [ "$(count " CANARY_MISS ")" -ge 1 ]
+check "the log has the drop gap (S6) and the canary miss" $?
+[ "$(count " ERASE_CERT ")" -ge 2 ] && [ "$(count " ERASE_DONE ")" -ge 1 ]
+check "the log has the erase certificates and the boot-time erase" $?
+grep -q 'FLOOD .*type="user_root_t"' "$OUT/audit-records.txt"
+[ $? != 0 ]
+check "the demo's own shell never tripped the flood rule" $?
+grep -q 'GBDEMO' "$OUT/audit-records.txt"
+[ $? != 0 ]
+check "the log holds no driver data" $?
+
+say ""
+say "Someone edits one record in a copy of the log to hide what happened:"
+cp "$OUT/audit.log" "$OUT/audit-tampered.log"
+python3 -c "import sys; f = open(sys.argv[1], 'r+b'); f.seek(40000); b = f.read(1); f.seek(40000); f.write(bytes([b[0] ^ 1]))" "$OUT/audit-tampered.log"
+host "$BIN/gbverify/gbverify" -f "$FP" "$OUT/audit-tampered.log"
+printf '%s\n' "$LAST" > "$OUT/gbverify-tampered.txt"
+[ "$LAST_RC" = 1 ] && has "FAULT"
+check "the changed copy fails, naming the record" $?
+"$BIN/gbconsole/gbconsole" -f "$FP" -1 -g 40x150 "$OUT/audit-tampered.log" > "$OUT/frames/09-tampered.txt" 2>&1
+frame 09-final
+stop_feed
+demo_end

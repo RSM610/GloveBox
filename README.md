@@ -55,6 +55,7 @@ The identity file is two lines: the device id as 32 lowercase hex digits, and th
 | `host/gbverify/` | gbverify: checks a copy of the car's audit log, or follows it as it grows |
 | `host/gbcarve/` | gbcarve: searches a raw disk image for markers, secret bytes and nonzero blocks |
 | `host/gbconsole/` | gbconsole: the live console (vaults, monitor, timeline, alerts) over the verified audit log; `feed.sh` keeps its copy current |
+| `demo/` | The end-to-end demo on the QEMU guests: `baseline.sh` (a plain head unit leaks after a factory reset) and `demo.sh` (Glovebox, every chapter checked, evidence saved) |
 | `apps/common/` | The client the apps share: one request and its reply over a Glovebox path, and the QNX devctl transport |
 | `apps/navapp/`, `apps/phonesync/` | Benign demo apps: store, list and read the active driver's records |
 | `apps/malapp/`, `apps/crasher/`, `apps/tracegrab/`, `apps/flooder/` | Attack apps for scenarios S3, S4, S5 and S6 |

@@ -202,7 +202,9 @@ int main(int argc, char *argv[])
     struct timespec status_seen = {0, 0};
 
     if (o.once) {
-        gb_status_t st = gbv_step(&g, fd, false, feed, c);
+        /* a record still being written at the end (a live copy) is left
+         * out, as when following; gbverify checks a finished copy whole */
+        gb_status_t st = gbv_step(&g, fd, true, feed, c);
         (void)close(fd);
         if (st != GB_OK) {
             (void)fprintf(stderr, "gbconsole: read error on %s\n", o.log);
