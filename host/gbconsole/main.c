@@ -125,6 +125,20 @@ static bool same_file(const char *path, dev_t dev, ino_t ino)
     return lstat(path, &sb) == 0 && sb.st_dev == dev && sb.st_ino == ino;
 }
 
+/* Line-drawing borders only for a UTF-8 terminal: the first of LC_ALL,
+ * LC_CTYPE and LANG that is set says what the terminal takes. */
+static bool utf8_locale(void)
+{
+    static const char *const vars[] = {"LC_ALL", "LC_CTYPE", "LANG"};
+    for (size_t i = 0; i < sizeof vars / sizeof vars[0]; i++) {
+        const char *v = getenv(vars[i]);
+        if (v != NULL && v[0] != '\0')
+            return strstr(v, "UTF-8") != NULL || strstr(v, "utf8") != NULL ||
+                   strstr(v, "utf-8") != NULL || strstr(v, "UTF8") != NULL;
+    }
+    return false;
+}
+
 static uint64_t mono_ms(void)
 {
     struct timespec ts;
@@ -198,7 +212,7 @@ int main(int argc, char *argv[])
         gbv_end(&g);
         gbcon_verdict(c, &g);
         read_status(c, o.status, &status_seen);
-        gbcon_render(c, stdout, o.rows, o.cols, false, time(NULL), false);
+        gbcon_render(c, stdout, o.rows, o.cols, false, time(NULL), 0u);
         rc = gbv_clean(&g) ? GBV_OK : GBV_FAULT;
         free(c);
         return fflush(stdout) == 0 ? rc : GBV_USAGE;
@@ -242,6 +256,7 @@ int main(int argc, char *argv[])
 
     unsigned rows, cols;
     term_size(&rows, &cols);
+    const unsigned style = GBCON_COLOR | (utf8_locale() ? GBCON_UTF8 : 0u);
     bool all = false, dirty = true, verdict_shown = false;
     uint64_t last_draw = 0, due = mono_ms();
     for (;;) {
@@ -283,7 +298,7 @@ int main(int argc, char *argv[])
         }
         const uint64_t now = mono_ms();
         if (dirty || now - last_draw >= 1000u) { /* ages on the screen move each second */
-            gbcon_render(c, stdout, rows, cols, all, time(NULL), true);
+            gbcon_render(c, stdout, rows, cols, all, time(NULL), style);
             (void)fflush(stdout);
             last_draw = now;
             dirty = false;

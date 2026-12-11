@@ -39,6 +39,11 @@
 #define GBCON_MAX_ROWS 200u
 #define GBCON_MAX_COLS 400u
 
+/* gbcon_render's style: ANSI colours, and line-drawing borders in UTF-8.
+ * With neither, the frame is plain ASCII text, one line per row. */
+#define GBCON_COLOR 1u
+#define GBCON_UTF8  2u
+
 typedef struct {
     const char *log;
     bool have_fp;
@@ -51,8 +56,11 @@ typedef struct {
     unsigned rows, cols; /* once: the frame size */
 } gbcon_opts_t;
 
+#define GBCON_SEP 0xffu /* a line's sev: the separator a boot starts with */
+
 typedef struct {
     uint32_t sev;
+    uint32_t boot; /* auditd's boot when the record came: older boots are dimmed */
     char text[GBCON_LINE];
 } gbcon_line_t;
 
@@ -70,6 +78,12 @@ enum gbcon_mon {
     GBCON_MON_GAP
 };
 
+/* What the monitor and the vaults counted. */
+typedef struct {
+    uint64_t dropped; /* events lost to the trace: sentryd's dropped_total */
+    uint64_t gaps, misses, l3, l4, restarts, alerts, fails;
+} gbcon_counts_t;
+
 typedef struct {
     /* the log */
     uint64_t records, first_seq, last_seq;
@@ -83,7 +97,11 @@ typedef struct {
     gbcon_ring_t events, all;
     uint64_t routine; /* records left out of `events` */
     gbcon_ring_t alerts;
-    uint64_t alerts_total;
+
+    /* counts since auditd's last start (this boot), and over the whole log;
+     * the log's drops are the sum of each boot's highest dropped_total */
+    gbcon_counts_t now, log;
+    uint64_t dropped_before; /* drops of the boots before this one */
 
     /* vault state, from keyd's, vaultd's, gbmaint's and auditd's records */
     bool enrolled[GB_MAX_DRIVERS + 1u];
@@ -93,12 +111,11 @@ typedef struct {
     char lock_reason[GBCON_REASON];
     bool erase_pending;
     uint32_t epoch; /* 0: not seen */
-    uint32_t erase_certs, login_fails;
+    uint32_t erase_certs;
     char last_vault[GBCON_LINE];
 
     /* the monitor, from sentryd's records */
     enum gbcon_mon mon;
-    uint64_t dropped_total, drop_gaps, canary_misses, l3_kills, l4_lockdowns, restarts;
 
     /* the monitor, from SENTRY_STATUS */
     bool have_status;
@@ -125,10 +142,10 @@ void gbcon_verdict(gbcon_t *c, const gbv_t *g);
 bool gbcon_status(gbcon_t *c, const char *line, time_t now);
 
 /* Draw the whole screen into out: rows x cols cells, from the top left.
- * all: show every record in the timeline. color: ANSI colours; without,
- * the frame is plain text (one line per row). */
+ * all: show every record in the timeline. style: GBCON_COLOR and
+ * GBCON_UTF8, or 0 for plain text (one line per row). */
 void gbcon_render(const gbcon_t *c, FILE *out, unsigned rows, unsigned cols, bool all, time_t now,
-                  bool color);
+                  unsigned style);
 
 /* True if a record of this kind is routine (hidden from the timeline by
  * default): allowed abilities, attaches, process starts and ends, canary

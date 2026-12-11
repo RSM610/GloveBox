@@ -148,7 +148,7 @@ static void ring_init(gbcon_ring_t *r, uint32_t cap)
     r->cap = cap;
 }
 
-static void ring_push(gbcon_ring_t *r, uint32_t sev, const char *text)
+static void ring_push(gbcon_ring_t *r, uint32_t sev, uint32_t boot, const char *text)
 {
     const uint32_t i = (r->head + r->n) % r->cap;
     if (r->n < r->cap)
@@ -156,6 +156,7 @@ static void ring_push(gbcon_ring_t *r, uint32_t sev, const char *text)
     else
         r->head = (r->head + 1u) % r->cap;
     r->line[i].sev = sev;
+    r->line[i].boot = boot;
     (void)snprintf(r->line[i].text, sizeof r->line[i].text, "%s", text);
 }
 
@@ -296,6 +297,9 @@ static void set_reason(gbcon_t *c, const gb_event_t *e)
     sb_escaped(&b, e->detail, sizeof e->detail);
 }
 
+/* Counted for this boot and for the whole log. */
+#define BUMP(c, f) ((c)->now.f++, (c)->log.f++)
+
 /* What a record says about the vaults. True if it was about them. */
 static bool vault_state(gbcon_t *c, const gb_event_t *e)
 {
@@ -325,7 +329,7 @@ static bool vault_state(gbcon_t *c, const gb_event_t *e)
             c->active = d;
         return true;
     case EV_LOGIN_FAIL:
-        c->login_fails++;
+        BUMP(c, fails);
         return true;
     case EV_IGNITION_OFF:
         c->active = 0u;
@@ -380,11 +384,12 @@ static bool vault_state(gbcon_t *c, const gb_event_t *e)
 /* What a record says about the monitor. */
 static void monitor_state(gbcon_t *c, const gb_event_t *e)
 {
-    if (e->dropped_total > c->dropped_total)
-        c->dropped_total = e->dropped_total;
+    if (e->dropped_total > c->now.dropped) {
+        c->now.dropped = e->dropped_total; /* sentryd's count since it started */
+        c->log.dropped = c->dropped_before + c->now.dropped;
+    }
     switch (e->type) {
     case EV_AUDIT_START:
-        c->boot = e->boot;
         c->mon = GBCON_MON_HEALTHY; /* until sentryd says otherwise */
         break;
     case EV_MONITOR_SUSPECT:
@@ -394,7 +399,7 @@ static void monitor_state(gbcon_t *c, const gb_event_t *e)
         c->mon = GBCON_MON_HEALTHY;
         break;
     case EV_CANARY_MISS:
-        c->canary_misses++;
+        BUMP(c, misses);
         if (e->sev >= SEV_HIGH)
             c->mon = GBCON_MON_BLIND;
         break;
@@ -402,18 +407,18 @@ static void monitor_state(gbcon_t *c, const gb_event_t *e)
         c->mon = GBCON_MON_BLIND;
         break;
     case EV_DROP_GAP:
-        c->drop_gaps++;
+        BUMP(c, gaps);
         c->mon = GBCON_MON_GAP;
         break;
     case EV_RESTART_LIMIT:
-        c->restarts++;
+        BUMP(c, restarts);
         break;
     case EV_RESPONSE:
         if (e->source == GB_SRC_SENTRYD && e->aux[SENTRY_AUX_LEVEL] == SENTRY_L3_CONTAIN &&
             e->sev >= SEV_HIGH)
-            c->l3_kills++;
+            BUMP(c, l3);
         else if (e->source == GB_SRC_SENTRYD && starts(e, "L4 lockdown sent")) {
-            c->l4_lockdowns++;
+            BUMP(c, l4);
             c->lockdown = true; /* vaultd's own LOCKDOWN record follows, if it is up */
             c->active = 0u;
             set_reason(c, e);
@@ -424,28 +429,43 @@ static void monitor_state(gbcon_t *c, const gb_event_t *e)
     }
 }
 
+/* auditd started: a boot (or auditd's restart). Counts start again; the
+ * timeline gets a separator, and what came before is shown dimmed. */
+static void new_boot(gbcon_t *c, const gb_event_t *e)
+{
+    c->boot = e->boot;
+    c->dropped_before += c->now.dropped;
+    memset(&c->now, 0, sizeof c->now);
+    char sep[GBCON_LINE];
+    (void)snprintf(sep, sizeof sep, " boot %u ", (unsigned)e->boot);
+    ring_push(&c->events, GBCON_SEP, c->boot, sep);
+    ring_push(&c->all, GBCON_SEP, c->boot, sep);
+}
+
 void gbcon_feed(gbcon_t *c, const gb_event_t *e)
 {
     if (c->records == 0u)
         c->first_seq = e->seq;
     c->records++;
     c->last_seq = e->seq;
+    if (e->type == EV_AUDIT_START)
+        new_boot(c, e);
 
     char line[GBCON_LINE];
     event_line(e, line, sizeof line);
-    ring_push(&c->all, e->sev, line);
+    ring_push(&c->all, e->sev, c->boot, line);
     if (gbcon_routine(e))
         c->routine++;
     else
-        ring_push(&c->events, e->sev, line);
+        ring_push(&c->events, e->sev, c->boot, line);
+    char al[GBCON_LINE];
+    alert_line(e, al, sizeof al); /* the short form */
     if (is_alert(e)) {
-        char al[GBCON_LINE];
-        alert_line(e, al, sizeof al);
-        ring_push(&c->alerts, e->sev, al);
-        c->alerts_total++;
+        ring_push(&c->alerts, e->sev, c->boot, al);
+        BUMP(c, alerts);
     }
     if (vault_state(c, e))
-        (void)snprintf(c->last_vault, sizeof c->last_vault, "%s", line);
+        (void)snprintf(c->last_vault, sizeof c->last_vault, "%s", al);
     monitor_state(c, e);
 }
 
@@ -593,6 +613,20 @@ static const char *const SGR[] = {
     "\x1b[0;30;43m", "\x1b[0;1m",       "\x1b[0;32m",
 };
 
+/* Border cells hold these codes (record text, escaped, never has bytes
+ * below 0x20); emit draws them as UTF-8 line drawing or as ASCII. */
+enum glyph { G_H = 1, G_V, G_TL, G_TR, G_BL, G_BR, G_LAST = G_BR };
+
+/* U+2500, U+2502, U+250C, U+2510, U+2514, U+2518 */
+static const char *const GLYPH_UTF8[] = {"",
+                                         "\xe2\x94\x80",
+                                         "\xe2\x94\x82",
+                                         "\xe2\x94\x8c",
+                                         "\xe2\x94\x90",
+                                         "\xe2\x94\x94",
+                                         "\xe2\x94\x98"};
+static const char GLYPH_ASCII[] = {' ', '-', '|', '+', '+', '+', '+'};
+
 typedef struct {
     unsigned rows, cols;
     char *ch;
@@ -634,12 +668,16 @@ static void putf(grid_t *g, unsigned r, unsigned c, unsigned width, enum attr a,
 /* A box with a title; its inside is rows r+1..r+h-2, columns c+2..c+w-3. */
 static void box(grid_t *g, unsigned r, unsigned c, unsigned h, unsigned w, const char *title)
 {
-    fill(g, r, c, w, '-', A_DIM);
-    fill(g, r + h - 1u, c, w, '-', A_DIM);
-    for (unsigned i = r; i < r + h; i++) {
-        fill(g, i, c, 1u, i == r || i == r + h - 1u ? '+' : '|', A_DIM);
-        fill(g, i, c + w - 1u, 1u, i == r || i == r + h - 1u ? '+' : '|', A_DIM);
+    fill(g, r, c, w, G_H, A_DIM);
+    fill(g, r + h - 1u, c, w, G_H, A_DIM);
+    for (unsigned i = r + 1u; i < r + h - 1u; i++) {
+        fill(g, i, c, 1u, G_V, A_DIM);
+        fill(g, i, c + w - 1u, 1u, G_V, A_DIM);
     }
+    fill(g, r, c, 1u, G_TL, A_DIM);
+    fill(g, r, c + w - 1u, 1u, G_TR, A_DIM);
+    fill(g, r + h - 1u, c, 1u, G_BL, A_DIM);
+    fill(g, r + h - 1u, c + w - 1u, 1u, G_BR, A_DIM);
     putf(g, r, c + 2u, w - 4u, A_BOLD, " %s ", title);
 }
 
@@ -659,9 +697,10 @@ static enum attr sev_attr(uint32_t sev)
     }
 }
 
-/* The newest lines of a ring that fit in h rows. */
-static void lines(grid_t *g, const gbcon_ring_t *rg, unsigned r, unsigned c, unsigned h, unsigned w,
-                  const char *none)
+/* The newest lines of a ring that fit in h rows. Lines from before this
+ * boot are dimmed: history, not what is happening now. */
+static void lines(const gbcon_t *cn, grid_t *g, const gbcon_ring_t *rg, unsigned r, unsigned c,
+                  unsigned h, unsigned w, const char *none)
 {
     if (rg->n == 0u) {
         put(g, r, c, none, w, A_DIM);
@@ -670,7 +709,13 @@ static void lines(grid_t *g, const gbcon_ring_t *rg, unsigned r, unsigned c, uns
     const uint32_t shown = rg->n < h ? rg->n : h;
     for (uint32_t k = 0; k < shown; k++) {
         const gbcon_line_t *l = ring_at(rg, rg->n - shown + k);
-        put(g, r + k, c, l->text, w, sev_attr(l->sev));
+        const bool old = l->boot != cn->boot;
+        if (l->sev == GBCON_SEP) {
+            fill(g, r + k, c, w, G_H, old ? A_DIM : A_BOLD);
+            put(g, r + k, c + 4u, l->text, w > 4u ? w - 4u : 0u, old ? A_DIM : A_BOLD);
+        } else {
+            put(g, r + k, c, l->text, w, old ? A_DIM : sev_attr(l->sev));
+        }
     }
 }
 
@@ -745,9 +790,13 @@ static void vault_pane(const gbcon_t *c, grid_t *g, unsigned r, unsigned col, un
         putf(g, y++, x, iw, A_NONE, "Owner     driver %u", (unsigned)c->owner);
     else
         putf(g, y++, x, iw, A_DIM, "Owner     none seen in this log");
-    putf(g, y++, x, iw, n == 0u ? A_DIM : A_NONE, "Enrolled  %u%s%s", n, n == 0u ? "" : ": ", list);
-    putf(g, y++, x, iw, c->login_fails == 0u ? A_DIM : A_YELLOW, "Failed    %u logins",
-         (unsigned)c->login_fails);
+    if (n == 0u)
+        putf(g, y++, x, iw, A_DIM, "Enrolled  none");
+    else
+        putf(g, y++, x, iw, A_NONE, "Enrolled  %u driver%s (%s)", n, n == 1u ? "" : "s", list);
+    putf(g, y++, x, iw, c->now.fails == 0u ? A_DIM : A_YELLOW,
+         "Failed    %llu logins this boot (%llu in the log)", (unsigned long long)c->now.fails,
+         (unsigned long long)c->log.fails);
     if (c->erase_pending)
         putf(g, y++, x, iw, A_YELLOW, "Erase     handover: erase pending the next boot");
     else if (c->epoch != 0u)
@@ -755,10 +804,17 @@ static void vault_pane(const gbcon_t *c, grid_t *g, unsigned r, unsigned col, un
              (unsigned)c->epoch, (unsigned)c->erase_certs);
     else
         putf(g, y++, x, iw, A_DIM, "Erase     none in this log");
-    if (y < r + h - 1u)
-        put(g, y++, x, c->last_vault[0] != '\0' ? "Last record:" : "", iw, A_DIM);
-    if (y < r + h - 1u)
-        put(g, y, x, c->last_vault, iw, A_DIM);
+    if (y < r + h - 1u && c->last_vault[0] != '\0')
+        putf(g, y, x, iw, A_DIM, "Last      %s", c->last_vault);
+}
+
+/* One counter row: its name and this boot's count in `hot`, the log's in grey. */
+static void counter(grid_t *g, unsigned y, unsigned x, unsigned w, const char *name,
+                    const char *now, const char *log, enum attr hot)
+{
+    putf(g, y, x, w, hot, "%-16s%11s", name, now);
+    if (w > 27u)
+        putf(g, y, x + 27u, w - 27u, A_DIM, "%11s", log);
 }
 
 static void monitor_pane(const gbcon_t *c, grid_t *g, unsigned r, unsigned col, unsigned h,
@@ -786,27 +842,53 @@ static void monitor_pane(const gbcon_t *c, grid_t *g, unsigned r, unsigned col, 
              (unsigned long long)c->st_drops);
     }
     putf(g, y++, x, iw, mon_attr(c->mon), "From log  %s", mon_text(c->mon));
-    putf(g, y++, x, iw, c->drop_gaps == 0u ? A_DIM : A_RED,
-         "Drops     %llu events lost to the trace, %llu gaps", (unsigned long long)c->dropped_total,
-         (unsigned long long)c->drop_gaps);
-    putf(g, y++, x, iw, c->canary_misses == 0u ? A_DIM : A_RED, "Canary    %llu misses",
-         (unsigned long long)c->canary_misses);
-    putf(g, y++, x, iw, c->l3_kills + c->l4_lockdowns == 0u ? A_DIM : A_RED,
-         "Responses %llu L3 kills, %llu L4 lockdowns", (unsigned long long)c->l3_kills,
-         (unsigned long long)c->l4_lockdowns);
-    if (y < r + h - 1u)
-        putf(g, y, x, iw, c->restarts == 0u ? A_DIM : A_YELLOW, "Restarts  %llu at the limit",
-             (unsigned long long)c->restarts);
+    /* this boot in colour, the whole log beside it in grey */
+    putf(g, y++, x, iw, A_DIM, "%-16s%11s%11s", "", "this boot", "whole log");
+    char a[24], b[24];
+    (void)snprintf(a, sizeof a, "%llu/%llu", (unsigned long long)c->now.dropped,
+                   (unsigned long long)c->now.gaps);
+    (void)snprintf(b, sizeof b, "%llu/%llu", (unsigned long long)c->log.dropped,
+                   (unsigned long long)c->log.gaps);
+    counter(g, y++, x, iw, "Lost/gaps", a, b,
+            c->now.gaps != 0u      ? A_RED
+            : c->now.dropped != 0u ? A_YELLOW
+                                   : A_DIM);
+    const struct {
+        const char *name;
+        uint64_t now, log;
+        enum attr hot;
+    } rows[] = {{"Canary misses", c->now.misses, c->log.misses, A_RED},
+                {"L3 kills", c->now.l3, c->log.l3, A_RED},
+                {"L4 lockdowns", c->now.l4, c->log.l4, A_RED},
+                {"Restart limits", c->now.restarts, c->log.restarts, A_YELLOW}};
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0] && y < r + h - 1u; i++) {
+        (void)snprintf(a, sizeof a, "%llu", (unsigned long long)rows[i].now);
+        (void)snprintf(b, sizeof b, "%llu", (unsigned long long)rows[i].log);
+        counter(g, y++, x, iw, rows[i].name, a, b, rows[i].now != 0u ? rows[i].hot : A_DIM);
+    }
 }
 
-static void emit(const grid_t *g, FILE *out, bool color)
+static void emit_cell(FILE *out, char ch, bool utf8)
 {
-    if (!color) {
+    const unsigned char u = (unsigned char)ch;
+    if (u == 0u || u > G_LAST)
+        (void)fputc(ch, out);
+    else if (utf8)
+        (void)fputs(GLYPH_UTF8[u], out);
+    else
+        (void)fputc(GLYPH_ASCII[u], out);
+}
+
+static void emit(const grid_t *g, FILE *out, unsigned style)
+{
+    const bool utf8 = (style & GBCON_UTF8) != 0u;
+    if ((style & GBCON_COLOR) == 0u) {
         for (unsigned r = 0; r < g->rows; r++) {
             unsigned end = g->cols;
             while (end > 0u && g->ch[r * g->cols + end - 1u] == ' ')
                 end--;
-            (void)fwrite(g->ch + (size_t)r * g->cols, 1u, end, out);
+            for (unsigned k = 0; k < end; k++)
+                emit_cell(out, g->ch[r * g->cols + k], utf8);
             (void)fputc('\n', out);
         }
         return;
@@ -820,17 +902,17 @@ static void emit(const grid_t *g, FILE *out, bool color)
                 (void)fputs(SGR[a], out);
                 cur = a;
             }
-            (void)fputc(g->ch[r * g->cols + k], out);
+            emit_cell(out, g->ch[r * g->cols + k], utf8);
         }
     }
     (void)fputs(SGR[A_NONE], out);
 }
 
 void gbcon_render(const gbcon_t *c, FILE *out, unsigned rows, unsigned cols, bool all, time_t now,
-                  bool color)
+                  unsigned style)
 {
     if (rows < GBCON_MIN_ROWS || cols < GBCON_MIN_COLS) {
-        if (color)
+        if ((style & GBCON_COLOR) != 0u)
             (void)fputs("\x1b[H\x1b[2J", out);
         (void)fprintf(out, "gbconsole: the terminal is %ux%u; it needs at least %ux%u\n", cols,
                       rows, GBCON_MIN_COLS, GBCON_MIN_ROWS);
@@ -850,7 +932,7 @@ void gbcon_render(const gbcon_t *c, FILE *out, unsigned rows, unsigned cols, boo
     memset(g.at, A_NONE, (size_t)rows * cols);
 
     header(c, &g, all);
-    const unsigned top = 1u, top_h = 10u;
+    const unsigned top = 1u, top_h = 11u;
     const unsigned left_w = cols / 2u;
     vault_pane(c, &g, top, 0u, top_h, left_w);
     monitor_pane(c, &g, top, left_w, top_h, cols - left_w, now);
@@ -860,10 +942,11 @@ void gbcon_render(const gbcon_t *c, FILE *out, unsigned rows, unsigned cols, boo
     char title[64];
     (void)snprintf(title, sizeof title, "Timeline (%s)", all ? "every record" : "worth reading");
     box(&g, bot, 0u, bot_h, tl_w, title);
-    lines(&g, all ? &c->all : &c->events, bot + 1u, 2u, bot_h - 2u, tl_w - 4u, "no records yet");
-    (void)snprintf(title, sizeof title, "Alerts (%llu)", (unsigned long long)c->alerts_total);
+    lines(c, &g, all ? &c->all : &c->events, bot + 1u, 2u, bot_h - 2u, tl_w - 4u, "no records yet");
+    (void)snprintf(title, sizeof title, "Alerts (%llu this boot, %llu in the log)",
+                   (unsigned long long)c->now.alerts, (unsigned long long)c->log.alerts);
     box(&g, bot, tl_w, bot_h, cols - tl_w, title);
-    lines(&g, &c->alerts, bot + 1u, tl_w + 2u, bot_h - 2u, cols - tl_w - 4u, "no alerts");
+    lines(c, &g, &c->alerts, bot + 1u, tl_w + 2u, bot_h - 2u, cols - tl_w - 4u, "no alerts");
 
     if (c->fault) {
         /* the fault again, where the eye is: across the timeline */
@@ -873,7 +956,7 @@ void gbcon_render(const gbcon_t *c, FILE *out, unsigned rows, unsigned cols, boo
         const unsigned w = len < tl_w - 4u ? (unsigned)len : tl_w - 4u;
         put(&g, bot + bot_h - 2u, 2u, msg, w, A_CRIT);
     }
-    emit(&g, out, color);
+    emit(&g, out, style);
     free(g.ch);
     free(g.at);
 }

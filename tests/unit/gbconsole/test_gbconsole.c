@@ -76,11 +76,11 @@ static void feed(uint32_t type, uint32_t sev, uint32_t src, uint32_t driver, con
 /* The screen as plain text, or with colour. */
 static char screen[65536];
 
-static const char *draw(unsigned rows, unsigned cols, bool all, time_t now, bool color)
+static const char *draw(unsigned rows, unsigned cols, bool all, time_t now, unsigned style)
 {
     FILE *f = tmpfile(); /* not fmemopen: QNX has none */
     TEST_ASSERT_NOT_NULL(f);
-    gbcon_render(&con, f, rows, cols, all, now, color);
+    gbcon_render(&con, f, rows, cols, all, now, style);
     TEST_ASSERT_EQUAL_INT(0, fseek(f, 0L, SEEK_SET));
     const size_t n = fread(screen, 1, sizeof screen - 1u, f);
     screen[n] = '\0';
@@ -104,19 +104,21 @@ static void test_vault_state(void)
     TEST_ASSERT_EQUAL_UINT32(1, con.owner);
     feed(EV_LOGIN_OK, SEV_INFO, GB_SRC_KEYD, 2, "phone");
     TEST_ASSERT_EQUAL_UINT32(2, con.active);
-    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 0, false), "OPEN for driver 2"));
+    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 0, 0u), "OPEN for driver 2"));
     feed(EV_DRIVER_SWITCH, SEV_INFO, GB_SRC_KEYD, 1, "switched");
     TEST_ASSERT_EQUAL_UINT32(1, con.active);
     feed(EV_DRIVER_SWITCH, SEV_HIGH, GB_SRC_KEYD, 2, "lock of previous driver failed");
     TEST_ASSERT_EQUAL_UINT32(1, con.active);
     feed(EV_LOGIN_FAIL, SEV_MEDIUM, GB_SRC_KEYD, 2, "wrong PIN");
     feed(EV_LOGIN_FAIL, SEV_HIGH, GB_SRC_KEYD, 2, "wrong PIN");
-    TEST_ASSERT_EQUAL_UINT32(2, con.login_fails);
+    TEST_ASSERT_EQUAL_UINT64(2, con.log.fails);
+    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 0, 0u), "Enrolled  2 drivers (1 2)"));
+    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 0, 0u), "Failed    2 logins this boot (2 in"));
 
     feed(EV_LOCKDOWN, SEV_HIGH, GB_SRC_VAULTD, 0, "ordered by sentryd: reason 4, event 9");
     TEST_ASSERT_TRUE(con.lockdown);
     TEST_ASSERT_EQUAL_UINT32(0, con.active);
-    const char *s = draw(24, 100, false, 0, false);
+    const char *s = draw(24, 100, false, 0, 0u);
     TEST_ASSERT_NOT_NULL(strstr(s, "LOCKDOWN"));
     TEST_ASSERT_NOT_NULL(strstr(s, "vaultd: ordered by sentryd"));
     feed(EV_LOCKDOWN, SEV_INFO, GB_SRC_VAULTD, 1, "cleared by a fresh login");
@@ -136,10 +138,10 @@ static void test_vault_state(void)
     e.rule_id = 13;
     gbcon_feed(&con, &e);
     TEST_ASSERT_TRUE(con.lockdown);
-    TEST_ASSERT_EQUAL_UINT64(1, con.l4_lockdowns);
+    TEST_ASSERT_EQUAL_UINT64(1, con.log.l4);
     feed(EV_SELF_LOCK, SEV_INFO, GB_SRC_VAULTD, 0, "start: every vault locked");
     TEST_ASSERT_FALSE(con.lockdown);
-    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 0, false), "locked, no driver logged in"));
+    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 0, 0u), "locked, no driver logged in"));
     feed(EV_SELF_LOCK, SEV_HIGH, GB_SRC_VAULTD, 0, "sentryd heartbeat missing");
     TEST_ASSERT_TRUE(con.lockdown);
 
@@ -148,7 +150,7 @@ static void test_vault_state(void)
     feed(EV_ENROL, SEV_LOW, GB_SRC_KEYD, 200, "driver"); /* not a driver id */
     feed(EV_HANDOVER, SEV_HIGH, GB_SRC_KEYD, 0, "erase pending reboot");
     TEST_ASSERT_TRUE(con.erase_pending);
-    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 0, false), "erase pending"));
+    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 0, 0u), "erase pending"));
     feed(EV_ERASE_CERT, SEV_HIGH, GB_SRC_VAULTD, 1, "erase certificate");
     feed(EV_ERASE_DONE, SEV_HIGH, GB_SRC_GBMAINT, 0,
          "boot-time erase done: epoch 2, vault 268435456 bytes, keystore 1048576 bytes zeroed");
@@ -158,7 +160,7 @@ static void test_vault_state(void)
     TEST_ASSERT_EQUAL_UINT32(0, con.owner);
     for (uint32_t d = 0; d <= GB_MAX_DRIVERS; d++)
         TEST_ASSERT_FALSE(con.enrolled[d]);
-    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 0, false), "now epoch 2; 1 certificates"));
+    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 0, 0u), "now epoch 2; 1 certificates"));
 }
 
 /* UT-H3-02: routine records hidden unless asked for; alerts; text escaped */
@@ -172,10 +174,10 @@ static void test_timeline_and_alerts(void)
     TEST_ASSERT_EQUAL_UINT64(3, con.routine);
     TEST_ASSERT_EQUAL_UINT32(2, con.events.n);
     TEST_ASSERT_EQUAL_UINT32(5, con.all.n);
-    const char *s = draw(30, 120, false, 0, false);
+    const char *s = draw(30, 120, false, 0, 0u);
     TEST_ASSERT_NULL(strstr(s, "map_fixed"));
     TEST_ASSERT_NOT_NULL(strstr(s, "3 routine records hidden"));
-    TEST_ASSERT_NOT_NULL(strstr(draw(30, 120, true, 0, false), "map_fixed"));
+    TEST_ASSERT_NOT_NULL(strstr(draw(30, 120, true, 0, 0u), "map_fixed"));
 
     /* alerts: a rule at HIGH, a response at HIGH, anything CRITICAL */
     gb_event_t e = ev(EV_SECPOL_DENY, SEV_HIGH, GB_SRC_SENTRYD, 0, "abilities refused");
@@ -191,12 +193,12 @@ static void test_timeline_and_alerts(void)
     feed(EV_CANARY_MISS, SEV_CRITICAL, GB_SRC_SENTRYD, 0, "canaryd is silent");
     feed(EV_SECPOL_DENY, SEV_MEDIUM, GB_SRC_SENTRYD, 0, "one denial"); /* no rule */
     feed(EV_LOCKDOWN, SEV_HIGH, GB_SRC_VAULTD, 0, "sentryd blind");    /* no rule */
-    TEST_ASSERT_EQUAL_UINT64(3, con.alerts_total);
+    TEST_ASSERT_EQUAL_UINT64(3, con.log.alerts);
     TEST_ASSERT_EQUAL_STRING("6 HIGH SECPOL_DENY R10 malapp[untrusted_app_t]: abilities refused",
                              line_of(&con.alerts, 0));
-    TEST_ASSERT_EQUAL_UINT64(1, con.l3_kills);
-    s = draw(30, 200, false, 0, false);
-    TEST_ASSERT_NOT_NULL(strstr(s, "Alerts (3)"));
+    TEST_ASSERT_EQUAL_UINT64(1, con.log.l3);
+    s = draw(30, 200, false, 0, 0u);
+    TEST_ASSERT_NOT_NULL(strstr(s, "Alerts (3 this boot, 3 in the log)"));
     TEST_ASSERT_NOT_NULL(strstr(s, "malapp[untrusted_app_t] pid 77: abilities refused (R10)"));
 
     /* the car may be compromised: its strings never reach the terminal raw */
@@ -205,7 +207,7 @@ static void test_timeline_and_alerts(void)
     gbcon_feed(&con, &e);
     TEST_ASSERT_NOT_NULL(
         strstr(line_of(&con.events, con.events.n - 1u), "a\\x0ab: x\\x1b[2J\\x07y\\x5cz"));
-    s = draw(30, 140, false, 0, true);
+    s = draw(30, 140, false, 0, GBCON_COLOR);
     TEST_ASSERT_NULL(strstr(s, "\x1b[2J"));
     TEST_ASSERT_NULL(strchr(s, '\x07'));
     TEST_ASSERT_NULL(strchr(s, '\n')); /* colour mode places each row */
@@ -229,7 +231,7 @@ static void test_timeline_and_alerts(void)
 /* UT-H3-02: the monitor pane, from records and from SENTRY_STATUS */
 static void test_monitor_and_status(void)
 {
-    const char *s = draw(24, 100, false, 100, false);
+    const char *s = draw(24, 100, false, 100, 0u);
     TEST_ASSERT_NOT_NULL(strstr(s, "no sentry-status yet"));
     TEST_ASSERT_NOT_NULL(strstr(s, "From log  UNKNOWN"));
     feed(EV_AUDIT_START, SEV_INFO, GB_SRC_AUDITD, 0, "start: boot 1");
@@ -242,14 +244,15 @@ static void test_monitor_and_status(void)
     e.dropped_total = 8;
     gbcon_feed(&con, &e);
     TEST_ASSERT_EQUAL_INT(GBCON_MON_GAP, con.mon);
-    TEST_ASSERT_EQUAL_UINT64(8, con.dropped_total);
+    TEST_ASSERT_EQUAL_UINT64(8, con.now.dropped);
     feed(EV_CANARY_MISS, SEV_CRITICAL, GB_SRC_SENTRYD, 0, "canaryd is silent");
     TEST_ASSERT_EQUAL_INT(GBCON_MON_BLIND, con.mon);
     feed(EV_RESTART_LIMIT, SEV_HIGH, GB_SRC_SENTRYD, 0, "keyd");
-    s = draw(24, 100, false, 100, false);
+    s = draw(24, 100, false, 100, 0u);
     TEST_ASSERT_NOT_NULL(strstr(s, "From log  BLIND"));
-    TEST_ASSERT_NOT_NULL(strstr(s, "8 events lost to the trace, 1 gaps"));
-    TEST_ASSERT_NOT_NULL(strstr(s, "Restarts  1 at the limit"));
+    TEST_ASSERT_NOT_NULL(strstr(s, "Lost/gaps               8/1        8/1"));
+    TEST_ASSERT_NOT_NULL(strstr(s, "Canary misses             1          1"));
+    TEST_ASSERT_NOT_NULL(strstr(s, "Restart limits            1          1"));
 
     TEST_ASSERT_TRUE(
         gbcon_status(&con,
@@ -258,10 +261,10 @@ static void test_monitor_and_status(void)
                      100));
     TEST_ASSERT_EQUAL_INT(GBCON_MON_SUSPECT, con.st_mon);
     TEST_ASSERT_EQUAL_UINT64(137076134887ull, con.st_canary);
-    s = draw(24, 140, false, 102, false);
+    s = draw(24, 140, false, 102, 0u);
     TEST_ASSERT_NOT_NULL(strstr(s, "Live      SUSPECT, 2 s ago"));
     TEST_ASSERT_NOT_NULL(strstr(s, "lockdown ON  alerts 2  canary 137.0s  drops 3"));
-    s = draw(24, 120, false, 100 + GBCON_STALE_S + 1, false);
+    s = draw(24, 120, false, 100 + GBCON_STALE_S + 1, 0u);
     TEST_ASSERT_NOT_NULL(strstr(s, "STALE: last status 6s ago (was SUSPECT)"));
 
     static const char *const bad[] = {
@@ -277,11 +280,64 @@ static void test_monitor_and_status(void)
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
         TEST_ASSERT_FALSE(gbcon_status(&con, bad[i], 103));
     TEST_ASSERT_EQUAL_UINT64(137076134887ull, con.st_canary); /* the last good one stays */
-    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 103, false), "not a status: \"\""));
+    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 103, 0u), "not a status: \"\""));
     TEST_ASSERT_TRUE(gbcon_status(
         &con, "SENTRY_STATUS result=ok state=healthy drops=0 canary_seq=9 alerts_open=0 lockdown=0",
         104));
-    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 104, false), "Live      HEALTHY, 0 s ago"));
+    TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 104, 0u), "Live      HEALTHY, 0 s ago"));
+}
+
+/* UT-H3-02: a boot starts the counts again; what came before is dimmed */
+static void test_boots(void)
+{
+    feed(EV_AUDIT_START, SEV_INFO, GB_SRC_AUDITD, 0, "start: boot 1");
+    gb_event_t e = ev(EV_DROP_GAP, SEV_HIGH, GB_SRC_SENTRYD, 0, "drop counter rose by 8");
+    e.dropped_total = 8;
+    e.rule_id = 12;
+    gbcon_feed(&con, &e);
+    feed(EV_LOGIN_FAIL, SEV_MEDIUM, GB_SRC_KEYD, 1, "wrong PIN");
+    feed(EV_CANARY_MISS, SEV_CRITICAL, GB_SRC_SENTRYD, 0, "canaryd is silent");
+    TEST_ASSERT_EQUAL_UINT64(2, con.now.alerts);
+
+    e = ev(EV_AUDIT_START, SEV_INFO, GB_SRC_AUDITD, 0, "start: boot 2");
+    e.boot = 2;
+    gbcon_feed(&con, &e);
+    TEST_ASSERT_EQUAL_UINT32(2, con.boot);
+    TEST_ASSERT_EQUAL_UINT64(0, con.now.alerts);
+    TEST_ASSERT_EQUAL_UINT64(0, con.now.gaps);
+    TEST_ASSERT_EQUAL_UINT64(0, con.now.fails);
+    TEST_ASSERT_EQUAL_UINT64(2, con.log.alerts);
+    TEST_ASSERT_EQUAL_UINT64(1, con.log.misses);
+    e = ev(EV_REPORT_DROPPED, SEV_HIGH, GB_SRC_SENTRYD, 0, "table full");
+    e.dropped_total = 3; /* sentryd's count starts again with it */
+    gbcon_feed(&con, &e);
+    TEST_ASSERT_EQUAL_UINT64(3, con.now.dropped);
+    TEST_ASSERT_EQUAL_UINT64(11, con.log.dropped);
+
+    const char *s = draw(30, 140, false, 0, 0u);
+    TEST_ASSERT_NOT_NULL(strstr(s, "Alerts (0 this boot, 2 in the log)"));
+    TEST_ASSERT_NOT_NULL(strstr(s, "Lost/gaps               3/0       11/1"));
+    TEST_ASSERT_NOT_NULL(strstr(s, "Canary misses             0          1"));
+    TEST_ASSERT_NOT_NULL(strstr(s, "Failed    0 logins this boot (1 in the log)"));
+    TEST_ASSERT_NOT_NULL(strstr(s, "---- boot 1 ----"));
+    TEST_ASSERT_NOT_NULL(strstr(s, "---- boot 2 ----"));
+    TEST_ASSERT_NULL(strchr(s, '\x01')); /* border codes are drawn, never sent raw */
+    for (const char *p = s; *p != '\0'; p++)
+        TEST_ASSERT_TRUE((unsigned char)*p < 0x80u); /* plain: ASCII only */
+
+    /* colour: boot 1's CRITICAL alert is dimmed, not white on red */
+    s = draw(30, 140, false, 0, GBCON_COLOR);
+    TEST_ASSERT_NOT_NULL(strstr(s, "\x1b[0;2m4 CRITICAL CANARY_MISS"));
+    TEST_ASSERT_NULL(strstr(s, "\x1b[0;1;37;41m4 CRITICAL"));
+    feed(EV_CANARY_MISS, SEV_CRITICAL, GB_SRC_SENTRYD, 0, "canaryd is silent again");
+    s = draw(30, 140, false, 0, GBCON_COLOR);
+    TEST_ASSERT_NOT_NULL(strstr(s, "\x1b[0;1;37;41m7 CRITICAL CANARY_MISS"));
+
+    /* UTF-8: line-drawing borders */
+    s = draw(30, 140, false, 0, GBCON_COLOR | GBCON_UTF8);
+    TEST_ASSERT_NOT_NULL(strstr(s, "\xe2\x94\x8c")); /* U+250C */
+    TEST_ASSERT_NOT_NULL(strstr(s, "\xe2\x94\x82")); /* U+2502 */
+    TEST_ASSERT_NULL(strchr(s, '\x01'));
 }
 
 /* ---- logs written by the real auditd ---- */
@@ -359,13 +415,13 @@ static void test_real_log(void)
     for (size_t i = 0; i < sizeof fp; i++)
         (void)snprintf(hex + 2u * i, 3u, "%02x", fp[i]);
     TEST_ASSERT_EQUAL_STRING(hex, con.key_hex);
-    const char *s = draw(24, 120, false, 0, false);
+    const char *s = draw(24, 120, false, 0, 0u);
     TEST_ASSERT_NOT_NULL(strstr(s, "VERIFIED 8 records, seq 1-8"));
     TEST_ASSERT_NOT_NULL(strstr(s, "pinned"));
     TEST_ASSERT_NULL(strstr(s, "UNPINNED"));
 
     TEST_ASSERT_TRUE(verify(NULL));
-    TEST_ASSERT_NOT_NULL(strstr(draw(24, 120, false, 0, false), "UNPINNED"));
+    TEST_ASSERT_NOT_NULL(strstr(draw(24, 120, false, 0, 0u), "UNPINNED"));
 
     uint8_t other[GBC_SHA256_LEN];
     memcpy(other, fp, sizeof other);
@@ -387,7 +443,7 @@ static void test_real_log(void)
     TEST_ASSERT_TRUE(con.fault);
     TEST_ASSERT_EQUAL_UINT64(4, con.records);
     TEST_ASSERT_NOT_NULL(strstr(con.fault_text, "record 5:"));
-    s = draw(24, 120, false, 0, false);
+    s = draw(24, 120, false, 0, 0u);
     TEST_ASSERT_NOT_NULL(strstr(s, "LOG FAILED VERIFICATION at record 5"));
     TEST_ASSERT_NOT_NULL(strstr(s, "TAMPERED OR BROKEN"));
     TEST_ASSERT_NULL(strstr(s, "VERIFIED"));
@@ -436,9 +492,9 @@ static void test_arguments_and_size(void)
         TEST_ASSERT_EQUAL_INT(GBV_USAGE, gbcon_parse(n[i], bad[i], &o, err));
     TEST_ASSERT_EQUAL_INT(0, fclose(err));
 
-    TEST_ASSERT_NOT_NULL(strstr(draw(19, 80, false, 0, false), "needs at least 80x20"));
-    TEST_ASSERT_NOT_NULL(strstr(draw(20, 79, false, 0, false), "needs at least 80x20"));
-    const char *s = draw(20, 80, false, 0, false);
+    TEST_ASSERT_NOT_NULL(strstr(draw(19, 80, false, 0, 0u), "needs at least 80x20"));
+    TEST_ASSERT_NOT_NULL(strstr(draw(20, 79, false, 0, 0u), "needs at least 80x20"));
+    const char *s = draw(20, 80, false, 0, 0u);
     TEST_ASSERT_NOT_NULL(strstr(s, "waiting for the log's first record"));
     size_t rows = 0;
     for (const char *p = s; *p != '\0'; p++)
@@ -452,6 +508,7 @@ int main(void)
     RUN_TEST(test_vault_state);
     RUN_TEST(test_timeline_and_alerts);
     RUN_TEST(test_monitor_and_status);
+    RUN_TEST(test_boots);
     RUN_TEST(test_real_log);
     RUN_TEST(test_arguments_and_size);
     return UNITY_END();

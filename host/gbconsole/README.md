@@ -37,15 +37,22 @@ build/host-cc-none/host/gbconsole/gbconsole -f <fingerprint> -S /tmp/gbfeed/stat
 - **Header.** Green when the log verified and the key is pinned, yellow when unpinned, red on a fault. It shows the record count, the seq range, auditd's boot and the key.
 - **Vaults.**
   - **State:** open for a driver, locked, or LOCKDOWN with its reason.
-  - **Drivers and logins:** the owner and enrolled drivers, and failed logins.
+  - **Drivers and logins:** the owner and enrolled drivers, and failed logins this boot (with the whole log's count).
   - **Erase:** pending after a handover, or done with its epoch and certificates.
-  - **Last record:** the last record about the vaults.
+  - **Last:** the last record about the vaults, in short form.
   - **Where it comes from:** keyd's ENROL, LOGIN_OK, DRIVER_SWITCH, DRIVER_REMOVED, LOGIN_FAIL, IGNITION_OFF and LOCKDOWN records; vaultd's LOCKDOWN, SELF_LOCK and ERASE_CERT; gbmaint's ERASE_DONE; sentryd's L4 `lockdown sent`. vaultd's start record (`SELF_LOCK`, INFO) means every vault is locked until a fresh login; it shows as locked, not as a lockdown.
-- **Monitor.** The live state from SENTRY_STATUS: healthy, suspect, blind or event gap, plus lockdown, open alerts, the canary seq and drops. The log's own view comes from MONITOR_SUSPECT and MONITOR_RECOVERED, CANARY_MISS, TRACE_BUSY and DROP_GAP. Also shown: drops lost to the trace, canary misses, L3 kills, L4 lockdowns, and services at the restart limit.
+- **Monitor.**
+  - **Live:** the state from SENTRY_STATUS (healthy, suspect, blind or event gap), plus lockdown, open alerts, the time of canaryd's last tick and drops.
+  - **From log:** the log's own view, from MONITOR_SUSPECT and MONITOR_RECOVERED, CANARY_MISS, TRACE_BUSY and DROP_GAP.
+  - **Counters, this boot and whole log side by side:** events lost to the trace and drop gaps, canary misses, L3 kills, L4 lockdowns, services at the restart limit. Only this boot's counts are coloured.
 - **Timeline.** One line per record: seq, time since that service started, severity, type, source, process, and detail with the rule. Routine records are hidden unless `a` is pressed; the footer counts them. Routine means:
   - INFO allowed abilities, process starts and ends, attaches and canary ticks;
   - LOW record-cap counts.
-- **Alerts.** HIGH records with a rule, HIGH responses, and anything CRITICAL.
+- **Alerts.** HIGH records with a rule, HIGH responses, and anything CRITICAL. The title counts this boot's and the whole log's.
+
+**Boots.** A boot starts at auditd's AUDIT_START record. The timeline gets a `boot N` separator, the counts for this boot start again from zero, and every line from an earlier boot (timeline and alerts) is shown dimmed: it is history, not what is happening now. Record times are each service's own clock, so they also start again at a boot.
+
+**Borders.** Line-drawing characters when the locale is UTF-8 (the first of `LC_ALL`, `LC_CTYPE`, `LANG` that is set), ASCII otherwise. The `-1` frame is always plain ASCII.
 
 Rules the code keeps:
 
