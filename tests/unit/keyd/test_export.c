@@ -5,7 +5,8 @@
  * Tab 7: UT-SR33-03 (the export lists the device secret and every wrapper;
  * gbcarve finds them in the keystore before the erase and none after;
  * patterns survive the handover; a file the export did not write is never
- * overwritten).
+ * overwritten; an all-zero value, such as a wiped header's secret, is
+ * never listed).
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -169,11 +170,34 @@ static void test_export_empty_keystore(void)
     TEST_ASSERT_EQUAL_size_t(0, patterns());
 }
 
+/* UT-SR33-03 */
+static void test_export_skips_blank_secret(void)
+{
+    ks_header_t h;
+    memset(&h, 0, sizeof h); /* a wiped header: the secret is all zero */
+    h.epoch = 3;
+    h.state = KS_ERASE_PENDING;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_store_header(&b, &h));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, keyd_export(&b, list_path));
+    TEST_ASSERT_EQUAL_size_t(0, patterns());
+    FILE *l = fopen(list_path, "r");
+    TEST_ASSERT_NOT_NULL(l);
+    char line[512];
+    while (fgets(line, sizeof line, l) != NULL)
+        TEST_ASSERT_TRUE(strncmp(line, "hex:00", 6) != 0);
+    TEST_ASSERT_EQUAL_INT(0, fclose(l));
+
+    store_header(KS_NORMAL, 0x5A); /* a real one is still listed */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, keyd_export(&b, list_path));
+    TEST_ASSERT_EQUAL_size_t(1, patterns());
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_export_found_before_and_gone_after);
     RUN_TEST(test_export_refuses_foreign_file);
     RUN_TEST(test_export_empty_keystore);
+    RUN_TEST(test_export_skips_blank_secret);
     return UNITY_END();
 }

@@ -30,7 +30,8 @@
 #define KEYD_EXPORT_BANNER "# KEYD-DEBUG-EXPORT: test build only, never in a release image"
 
 /* Add the keystore's device secret and wrappers to the list at path
- * (created mode 0600 if missing). Slots that do not load are skipped.
+ * (created mode 0600 if missing). Slots that do not load are skipped, and
+ * so is an all-zero value (a wiped header's secret is blank, not secret).
  * GB_EBUSY on an I/O error, GB_EINVAL on a bad argument or a list file
  * that is not one this wrote. */
 gb_status_t keyd_export(const ks_backend_t *ks, const char *path);

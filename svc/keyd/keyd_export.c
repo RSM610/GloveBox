@@ -24,9 +24,19 @@ typedef struct {
     unsigned long dropped;
 } export_set_t;
 
+/* An all-zero value is a blank field (the secret of a wiped header), never
+ * a secret: as a pattern it would match every zeroed block. */
+static bool blank(const uint8_t *b, size_t len)
+{
+    uint8_t any = 0;
+    for (size_t i = 0; i < len; i++)
+        any |= b[i];
+    return any == 0u;
+}
+
 static void add(export_set_t *s, const uint8_t *b, size_t len)
 {
-    if (len == 0u || 2u * len > LINE_MAX_HEX)
+    if (len == 0u || 2u * len > LINE_MAX_HEX || blank(b, len))
         return;
     char l[LINE_CAP];
     memcpy(l, "hex:", 4);
