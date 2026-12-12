@@ -4,25 +4,26 @@
 #
 #   demo/demo.sh [-y] [--no-baseline] <glovebox guest> <open guest> <evidence folder>
 #
-#   <glovebox guest>  the folder with the secure test image (vm-policy/):
-#                     start.sh, ssh.sh, vault.img, keystore.img, output/
-#   <open guest>      the folder baseline.sh uses (vm/); with --no-baseline
-#                     it is not used (give any folder)
+#   <glovebox guest>  the folder with the secure test image (vm-test/ in
+#                     CODELAB.md): start.sh, ssh.sh, vault.img, keystore.img,
+#                     output/
+#   <open guest>      the folder baseline.sh uses (vm-plain/); with
+#                     --no-baseline it is not used (give any folder)
 #   -y                no pauses (an unattended evidence run)
 #
 # Chapters: the baseline head unit (baseline.sh); a freshly provisioned car;
 # S1 two drivers, separate vaults; S2 a lost phone and a forensic copy of
 # the parked car's disks; S3 a malicious app; S4 a crash holding driver
-# data; S5 a trace grab; S6 an event flood that blinds the trace; the
-# monitor's canary killed; the handover erase and a copy of the disks after
-# it; S8 the signed audit log checked, then tampered with.
+# data; S5 a trace grab; S6 the monitor stopped, then losing events, and a
+# flooding app killed; the monitor's canary killed; the handover erase and
+# a copy of the disks after it; S8 the signed audit log checked, then
+# tampered with.
 #
 # The car is provisioned again at the start: its disks, identity, keys and
 # audit log are new. gbconsole can watch from another terminal; the command
-# is printed once the feed is up. Evidence: <evidence folder>/ (checks.txt,
-# transcript.txt, gbcarve-*.txt, gbverify-*.txt, frames/, audit.log).
-#
-# Exit status: 0 every check held, 1 a check failed, 2 usage or setup.
+# is printed once the feed is up. The guest is left running at the end.
+# Evidence: <evidence folder>/ (checks.txt, transcript.txt, gbcarve-*.txt,
+# gbverify-*.txt, frames/, audit.log).
 #
 # SPDX-License-Identifier: Apache-2.0
 set -u
@@ -45,6 +46,12 @@ ARGS="$*"
 [ "${GB_DEMO_AUTO:-0}" = 1 ] && Y=-y || Y=
 [ "$BASELINE" = 0 ] && NB=--no-baseline || NB=
 . "$(dirname "$0")/lib.sh"
+for t in gbcarve gbverify gbconsole; do
+    [ -x "$BIN/$t/$t" ] || {
+        echo "$0: $BIN/$t/$t is missing: build the host tools first (make -f host.mk tools)" >&2
+        exit 2
+    }
+done
 # shellcheck disable=SC2086
 demo_start $Y $NB "$VM" "$OPEN" "$OUT"
 SSH=$VM/ssh.sh
@@ -164,7 +171,9 @@ until [ -s "$OUT/feed/key.txt" ] && [ -s "$OUT/feed/audit.log" ]; do
 done
 FP=$(sed -n 's/.*fingerprint=\([0-9a-f]\{64\}\).*/\1/p' "$OUT/feed/key.txt" 2>/dev/null)
 [ -n "$FP" ]
-check "the car reports its audit key's fingerprint (gbctl audit-key)" $?
+check "the live feed has the audit key's fingerprint" $?
+car 'ui gbctl audit-key'
+check_has "the car reports the same audit key fingerprint (gbctl audit-key)" "${FP:-none}"
 cat > "$OUT/console.sh" << EOF
 #!/bin/sh
 exec "$BIN/gbconsole/gbconsole" -f $FP -S "$OUT/feed/status" "$OUT/feed/audit.log"
@@ -186,7 +195,8 @@ car "signin 1 $PIN_A $FOB $SHARE_A"
 check_has "driver A logged in" "result=ok"
 say "Driver A drives: the navigation app saves history, the phone app syncs contacts."
 car 'nav navapp put GBDEMO-NAV-A 3 | tail -n 1; phone phonesync put contacts GBDEMO-PH-A 2 | tail -n 1'
-check_has "driver A's data stored in A's vault" "stored=2"
+check_has "driver A's navigation history stored in A's vault" "class=nav stored=3"
+check_has "driver A's contacts stored in A's vault" "class=contacts stored=2"
 say "Driver B enrols, and drives next."
 car "secrets $PIN_B $FOB $SHARE_B | ui gbctl enrol --recovery-to-stdout | grep ^ENROL"
 check_has "driver B enrolled" "ENROL result=ok driver=2"
@@ -213,13 +223,17 @@ car "secrets $SHARE_A2 | ui gbctl replace-phone"
 check_has "driver A's new phone replaced the lost one" "REPLACE_PHONE result=ok"
 car "ui gbctl logout 1; secrets $PIN_A $FOB $SHARE_A | ui gbctl login 1 phone"
 check_not "the lost phone no longer opens the vault" "wrapper=phone result=ok"
-car "signin 1 $PIN_A $FOB $SHARE_A2; nav navapp list | tail -n 1; ui gbctl ignition-off"
+car "signin 1 $PIN_A $FOB $SHARE_A2; nav navapp list; ui gbctl ignition-off"
 check_has "the new phone works, and A's data is all there" "count=3"
+check_not "driver B's history is not visible to driver A" "GBDEMO-NAV-B"
 say ""
 say "The car is parked. Someone with the hardware copies its disks and searches them"
 say "for the drivers' data, the same search that found it on the plain head unit."
 snapshot s2-parked
 keyd_secrets
+host "$CARVE" -z "$OUT/s2-parked/vault.img"
+printf '%s\n' "$LAST" > "$OUT/gbcarve-s2-vault-nonzero.txt"
+check_not "the vault disk holds written data (not a blank disk)" "RESULT NONE"
 carve s2-vault "$OUT/s2-parked/vault.img" "$MARKERS"
 check_has "parked car: no driver data on the vault disk (it is encrypted)" "RESULT NONE"
 carve s2-system "$SYSDISK" "$MARKERS"
@@ -228,6 +242,10 @@ say "What does make the vaults readable is on the keystore disk: the device secr
 say "each driver's wrapped key. (TEST BUILD ONLY: keyd exported them so we can search.)"
 carve s2-keystore "$OUT/s2-parked/keystore.img" "$OUT/keyd-secrets.lst"
 check_has "parked car: the keys are on the keystore disk (what a handover must destroy)" "RESULT FOUND"
+carve s2-vault-keys "$OUT/s2-parked/vault.img" "$OUT/keyd-secrets.lst"
+check_has "parked car: none of the keys on the vault disk" "RESULT NONE"
+carve s2-system-keys "$SYSDISK" "$OUT/keyd-secrets.lst"
+check_has "parked car: none of the keys on the system disk" "RESULT NONE"
 frame 02-parked
 pause
 
@@ -236,12 +254,14 @@ chapter "S3: A MALICIOUS APP"
 say "Driver A is back. A downloaded app tries to read the contacts, pose as the"
 say "vault, unlock a vault, read the keystore disk raw, and run a dropped binary."
 car "signin 1 $PIN_A $FOB $SHARE_A2"
-car 'printf "#!/bin/sh\necho dropped\n" > /tmp/dropped; chmod 755 /tmp/dropped
-untrusted malapp all --raw /dev/hd2 --exec /tmp/dropped; echo "malapp exit $?"; rm -f /tmp/dropped'
+car 'printf "#!/bin/sh\necho DROPPED-BINARY-RAN\n" > /tmp/dropped; chmod 755 /tmp/dropped
+untrusted /tmp/dropped; echo "dropped exit $?"; rm -f /tmp/dropped'
+check_has "the dropped binary is refused (pathtrust)" "Operation not permitted"
+check_not "the dropped binary never ran" "DROPPED-BINARY-RAN"
+car 'untrusted malapp all --raw /dev/hd2 --hold 5; echo "malapp exit $?"'
 check_has "the app cannot read the contacts" "read class=contacts action=list verdict=denied"
 check_has "the app cannot pose as the vault" "attach path=/dev/vault/nav verdict=denied"
 check_has "the app cannot read the keystore disk" "raw device=/dev/hd2 verdict=denied"
-check_has "the dropped binary is refused (pathtrust)" "Operation not permitted"
 check_has "sentryd killed the app (L3)" "malapp exit 137"
 frame 03-malapp
 pause
@@ -277,18 +297,34 @@ chapter "S5: GRABBING THE KERNEL TRACE"
 say "An app tries to take the kernel trace, which is what the monitor watches."
 car 'untrusted tracegrab start 2; echo "tracegrab exit $?"'
 check_has "the app cannot take the trace" "TRACEGRAB start verdict=denied"
+say "Trying to take the monitor's trace is critical (R02): sentryd locks every vault (L4)."
+car 'sleep 1; nav navapp list'
+check_has "the vaults are locked after the trace grab (L4)" "result=elocked"
+say "The driver logs in again to open their vault."
+car "signin 1 $PIN_A $FOB $SHARE_A2 | cut -c1-40; nav navapp list | tail -n 1"
+check_has "driver A's vault opens again after a fresh login" "count=3"
+frame 05-trace
 pause
 
 # ---------------------------------------------------------------------- S6
-chapter "S6: AN EVENT FLOOD THAT BLINDS THE MONITOR"
-say "To show what happens when events are lost, sentryd is restarted with only two"
-say "trace buffers (a test option), and an app floods refused requests."
-car 'slmctl "stop gb-sentryd"; sleep 1
-on -T sentryd_t -u 114:114 sentryd -b /proc/boot/sentry_baseline.conf -s /data/glovebox/st-sentry -f 200 -B 2 >> /data/glovebox/log/sentryd-B2.log 2>&1 &
-sleep 8; untrusted flooder 50 2; echo "flooder exit $?"; sleep 2
+chapter "S6: THE MONITOR STOPS, THEN LOSES EVENTS"
+say "First, the monitor itself is stopped. vaultd hears no heartbeat from it, and"
+say "locks every vault on its own within 3 periods."
+car 'slmctl "stop gb-sentryd"; sleep 3; nav navapp list'
+check_has "with the monitor stopped, vaultd locks every vault by itself" "result=elocked"
+say "Then a monitor that cannot keep up: sentryd restarted with only two trace"
+say "buffers (a test option). It loses events even with the car's normal activity,"
+say "reports the drop gap (R12), orders every vault locked (L4), and lists every"
+say "process that started or ended while it could not see."
+car 'on -T sentryd_t -u 114:114 sentryd -b /proc/boot/sentry_baseline.conf -s /data/glovebox/st-sentry -f 200 -B 2 >> /data/glovebox/log/sentryd-B2.log 2>&1 &
+sleep 8; ui gbctl sentry-status'
+printf '%s\n' "$LAST" | grep -q 'drops=[1-9]'
+check "the two-buffer monitor reports lost events" $?
+say "Meanwhile an app keeps making a refused request. Five refusals in 10 s is a"
+say "probing burst (R10): sentryd kills it (L3)."
+car 'untrusted flooder 50 2; echo "flooder exit $?"; sleep 2
 slay -f sentryd > /dev/null 2>&1; sleep 1; slmctl "start gb-sentryd"; echo "sentryd back under SLM"'
-check_has "sentryd killed the flooding app" "flooder exit 137"
-say "Lost events are a gap in what the monitor saw: it locks every vault (L4)."
+check_has "sentryd killed the app making refused requests" "flooder exit 137"
 say "The driver logs in again once the monitor is healthy."
 car "signin 1 $PIN_A $FOB $SHARE_A2"
 check_has "driver A can log in again after the lockdown" "result=ok"
@@ -300,8 +336,9 @@ chapter "THE MONITOR'S CANARY KILLED"
 say "canaryd proves the monitor still sees events: sentryd must see its event every"
 say "period. Someone kills it. sentryd notices the silence, goes BLIND and locks the"
 say "vaults (L4). SLM restarts canaryd; once the monitor is healthy, the driver logs in."
-car 'slay -s KILL canaryd; sleep 12; pidin -f a_n | grep canaryd_t'
+car 'slay -s KILL canaryd; sleep 12; pidin -f a_n | grep canaryd_t; nav navapp list'
 check_has "SLM restarted canaryd" "canaryd_t"
+check_has "the vaults are locked after the canary went quiet (L4)" "result=elocked"
 car "signin 1 $PIN_A $FOB $SHARE_A2"
 check_has "driver A can log in again once the monitor is healthy" "result=ok"
 frame 07-canary
@@ -331,6 +368,8 @@ carve after-vault-keys "$OUT/after-handover/vault.img" "$OUT/keyd-secrets.lst"
 check_has "after handover: none of the old keys on the vault disk" "RESULT NONE"
 carve after-system "$SYSDISK" "$MARKERS"
 check_has "after handover: no driver data on the system disk" "RESULT NONE"
+carve after-system-keys "$SYSDISK" "$OUT/keyd-secrets.lst"
+check_has "after handover: none of the old keys on the system disk" "RESULT NONE"
 say "The new owner enrols. The car is theirs, with nothing of the old drivers."
 car "secrets $PIN_N $FOB $SHARE_N | ui gbctl enrol --recovery-to-stdout | grep ^ENROL; signin 1 $PIN_N $FOB $SHARE_N; nav navapp list"
 check_has "the new owner enrols" "ENROL result=ok driver=1 owner=1"
@@ -359,6 +398,11 @@ check "the log has the two failed logins (wrong PIN, lost phone)" $?
 check "the log has both L3 kills (malapp, flooder)" $?
 [ "$(count " DROP_GAP ")" -ge 1 ] && [ "$(count " CANARY_MISS ")" -ge 1 ]
 check "the log has the drop gap (S6) and the canary miss" $?
+[ "$(count 'L4 lockdown sent .* rule=R02')" -ge 1 ] && [ "$(count 'L4 lockdown sent .* rule=R12')" -ge 1 ]
+check "the log has sentryd's lockdown orders for the trace grab (R02) and the drop gap (R12)" $?
+[ "$(count 'LOCKDOWN src=vaultd .*ordered by sentryd: reason 2,')" -ge 1 ] &&
+    [ "$(count 'LOCKDOWN src=vaultd .*ordered by sentryd: reason 13,')" -ge 1 ]
+check "the log shows vaultd took the trace-grab and canary lockdowns" $?
 [ "$(count " ERASE_CERT ")" -ge 2 ] && [ "$(count " ERASE_DONE ")" -ge 1 ]
 check "the log has the erase certificates and the boot-time erase" $?
 grep -q 'FLOOD .*type="user_root_t"' "$OUT/audit-records.txt"

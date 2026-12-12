@@ -18,22 +18,26 @@ You need gcc or clang, make and the OpenSSL 3 headers (`libssl-dev` on Debian or
 make -f host.mk test                              # gcc, warnings are errors (objects in build/host-cc-none/)
 make -f host.mk CC=clang SANITIZE=address,undefined test
 sh tests/trace.sh build/test-results              # every required test ID passed
-make -f host.mk coverage                          # line coverage of lib/, svc/, host/ and apps/, gate 80%
+make -f host.mk coverage                          # line coverage of the portable code in lib/, svc/, host/, apps/ (not the QNX-only *_main.c, main.c, *_qnx.c), gate 80%
 make -f host.mk CC=clang fuzz                     # libFuzzer targets + seeds
 make -f host.mk tools                             # host tools: build/host-cc-none/host/{gbverify,gbcarve,gbconsole}/...
 ```
 
 ## Build for QNX
 
-`apps/apps.mk` builds the demo and attack apps and `gbctl` with qcc (QNX SDP 8.0); see `apps/README.md`. Each server has its own makefile, run from the top of the repository: `make -f svc/<name>/<name>.mk [ARCH=x86_64|aarch64le]` for keyd, vaultd, auditd, canaryd and sentryd. vaultd needs the Encrypted Filesystem package (libfscrypto). Command lines:
+`apps/apps.mk` builds the demo and attack apps and `gbctl` with qcc (QNX SDP 8.0); see `apps/README.md`. Each server has its own makefile, run from the top of the repository: `make -f svc/<name>/<name>.mk [ARCH=x86_64|aarch64le]` for keyd, vaultd, auditd, canaryd, sentryd and gbmaint. vaultd needs the Encrypted Filesystem package (libfscrypto). Command lines:
 
 ```
-keyd    -k <keystore partition> -i <identity file> -s <state dir>
+keyd    -k <keystore partition> -i <identity file> -s <state dir> [-X <export file>]
 vaultd  -r <vault dir> -m <vault mountpoint> -s <state dir> -i <identity file>
-auditd  -l <log file> -k <key file> -a <anchor file> -s <state dir>
+auditd  -l <log file> -k <key file> -a <anchor file> -s <state dir> [-e <gbmaint note>]
 canaryd
-sentryd -b <baseline file> -s <state dir> -f <F events/s>
+sentryd -b <baseline file> -s <state dir> -f <F events/s> [-B <buffers>]
+gbmaint -k <keystore partition> -V <vault partition> -m <vault mountpoint> -i <identity file>
+        -n <note file> [-M <mkqnx6fs>]
 ```
+
+`keyd -X` exists only in test builds (`keyd.mk DEBUG_EXPORT=1`), and `sentryd -B` is for testing only. The exact arguments the image uses are in `image/snippets/slm.custom`.
 
 The identity file is two lines: the device id as 32 lowercase hex digits, and the keystore epoch in decimal. keyd and vaultd both refuse to start without it, and keyd also when its keystore's epoch differs.
 
@@ -68,6 +72,12 @@ The identity file is two lines: the device id as 32 lowercase hex digits, and th
 | `tests/fuzz/` | libFuzzer targets and the seed generator |
 | `tests/test-ids.txt` | Tab 7 test IDs that must be covered; checked by `tests/trace.sh` |
 | `third_party/unity/` | Unity v2.6.1 (MIT), unchanged |
+
+## References in these documents
+
+- **"tab N"** (tab 0 to 9) names a section of the team's design document: requirements, threat model, interfaces, policy, tests. That document is not published here; each README repeats what it relies on.
+- **"results N"**, **"stage 1"**, **"spike S1/S2"** name test runs and early experiments on the QEMU guests (Dec 6 to 12). Their logs are not in the repository; what they found is written where it matters. One full demo run is saved in `evidence/`.
+- **Test IDs** (`UT-…`) are listed in `tests/test-ids.txt`, and the comment above each test names its ID.
 
 ## Rules the code follows
 

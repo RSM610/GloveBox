@@ -110,10 +110,18 @@ fi
 
 SECDATA=nosuid
 [ "$MODE" = release ] && SECDATA=noexec
+if [ "$MODE" = test ]; then
+    POLICIES="policy/glovebox.secpol policy/glovebox-learned.secpol policy/glovebox-test-launch.secpol"
+else
+    POLICIES="policy/glovebox.secpol policy/glovebox-learned.secpol"
+fi
 cat <<EOF
 apply.sh: $MODE configuration written to $SNIP.
-Build with (from $VM, after sourcing qnxsdp-env.sh):
-  stage 1 (learn):  mkqnximage --type=qemu --arch=$ARCH --slm=yes --pathtrust=yes --secure-data=$SECDATA --secpol=open --policy=<glovebox.secpol> --clean --noprompt
-  stage 2 (check):  mkqnximage --type=qemu --arch=$ARCH --slm=yes --pathtrust=yes --secure-data=$SECDATA --secpol=secure --policy=<full policy> --clean --noprompt
-Then provision once on the target: gb-provision.sh --yes; shutdown -S reboot
+Build the image (CODELAB.md, Part 3), after sourcing qnxsdp-env.sh:
+  cat $POLICIES > $VM/glovebox-$MODE.secpol
+  cd $VM && mkqnximage --type=qemu --arch=$ARCH --slm=yes --pathtrust=yes --secure-data=$SECDATA \\
+      --secpol=secure --policy=\$PWD/glovebox-$MODE.secpol --ssh-ident=<key>.pub \\
+      --data-size=512 --ram=2G --clean --noprompt
+Then provision the car once: gb-provision.sh --yes; shutdown -S reboot (demo/demo.sh does this itself).
+To learn the policy again instead, see policy/README.md (stage 1 builds with --secpol=open).
 EOF

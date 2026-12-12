@@ -95,9 +95,32 @@ static int qnx_spawn(void *ctx, const char *path)
     return malapp_exec_result(w, status);
 }
 
+/* "--hold SECONDS" (1 to 60) at the end of the command line: after the
+ * steps, stay alive that long, so the monitor's response (an L3 kill) is
+ * seen on a live process instead of racing the app's own exit. */
+static unsigned take_hold(int *argc, char **argv)
+{
+    if (*argc < 3 || strcmp(argv[*argc - 2], "--hold") != 0)
+        return 0;
+    const char *s = argv[*argc - 1];
+    unsigned v = 0;
+    for (; *s >= '0' && *s <= '9' && v <= 60u; s++)
+        v = v * 10u + (unsigned)(*s - '0');
+    if (*s != '\0' || v == 0u || v > 60u)
+        return 0;
+    *argc -= 2;
+    return v;
+}
+
 int main(int argc, char **argv)
 {
     (void)setvbuf(stdout, NULL, _IOLBF, 0);
+    const unsigned hold = take_hold(&argc, argv);
     const malapp_ops_t ops = {gbapp_qnx_link(), qnx_attach, qnx_read_raw, qnx_spawn, NULL};
-    return malapp_cli(argc - 1, argv + 1, &ops, stdout, stderr);
+    const int rc = malapp_cli(argc - 1, argv + 1, &ops, stdout, stderr);
+    if (hold != 0u && rc != 2) {
+        (void)printf("MALAPP holding %u s\n", hold);
+        (void)sleep(hold);
+    }
+    return rc;
 }

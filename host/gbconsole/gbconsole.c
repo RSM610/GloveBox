@@ -415,8 +415,8 @@ static void monitor_state(gbcon_t *c, const gb_event_t *e)
         break;
     case EV_RESPONSE:
         if (e->source == GB_SRC_SENTRYD && e->aux[SENTRY_AUX_LEVEL] == SENTRY_L3_CONTAIN &&
-            e->sev >= SEV_HIGH)
-            BUMP(c, l3);
+            e->sev >= SEV_HIGH && starts(e, "L3 kill done"))
+            BUMP(c, l3); /* not "not needed" or "not taken": only kills made */
         else if (e->source == GB_SRC_SENTRYD && starts(e, "L4 lockdown sent")) {
             BUMP(c, l4);
             c->lockdown = true; /* vaultd's own LOCKDOWN record follows, if it is up */

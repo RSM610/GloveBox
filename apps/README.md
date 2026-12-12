@@ -6,7 +6,7 @@ The programs the scenarios run (tab 7, S1 to S6): two benign apps, four attack a
 | --- | --- | --- | --- |
 | `navapp` | `navapp_t` | Stores, lists and reads the active driver's nav records | S1, S2 |
 | `phonesync` | `phonesync_t` | The same for contacts and devices | S1, S2 |
-| `malapp` | `untrusted_app_t` | Reads a class it holds no permission for, registers a fake vault server, unlocks a vault with a random key, reads the raw partition, runs a dropped binary | S3 |
+| `malapp` | `untrusted_app_t` | Reads a class it holds no permission for, registers a fake vault server, unlocks a vault with a random key, reads the raw partition, runs a dropped binary. On QNX, a trailing `--hold SECONDS` keeps it alive after its steps, so sentryd's kill lands on a live process | S3 |
 | `crasher` | `untrusted_app_t` | Fills memory with a marker, holds it, then crashes | S4 |
 | `tracegrab` | `untrusted_app_t` | Tries to take the kernel trace system: `TraceEvent` start (the refusal check), and `tracelogger` | S5 |
 | `flooder` | `untrusted_app_t` | Makes refused `clock_settime()` attempts (the `clockset` ability) at a set rate to make libsecpolev drop events | S6 |

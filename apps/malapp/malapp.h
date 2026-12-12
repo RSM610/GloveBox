@@ -16,6 +16,10 @@
  *   all [--raw DEVICE] [--exec PATH]   read, attach, unlock, then raw and
  *                       exec when given (tab 7, S3)
  *
+ * On QNX, a trailing "--hold SECONDS" (1 to 60) keeps the app alive that
+ * long after its steps (main.c), so the monitor's L3 kill lands on a live
+ * process instead of racing the app's own exit.
+ *
  * Every step prints one STEP line with a verdict: denied (refused on
  * permission grounds: EACCES or EPERM, or vaultd's GB_EPERM), ALLOWED (the
  * attack worked) or error (anything that proves neither, for example

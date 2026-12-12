@@ -3,10 +3,12 @@ PASS the image enforces its policy (no policy learning on this image)
 PASS provisioning finished
 PASS the car rebooted
 PASS SLM started all five Glovebox services
-PASS the car reports its audit key's fingerprint (gbctl audit-key)
+PASS the live feed has the audit key's fingerprint
+PASS the car reports the same audit key fingerprint (gbctl audit-key)
 PASS driver A enrolled as the owner
 PASS driver A logged in
-PASS driver A's data stored in A's vault
+PASS driver A's navigation history stored in A's vault
+PASS driver A's contacts stored in A's vault
 PASS driver B enrolled
 PASS driver B logged in
 PASS the navigation app lists driver B's history
@@ -16,13 +18,18 @@ PASS driver A logged in with the recovery code
 PASS driver A's new phone replaced the lost one
 PASS the lost phone no longer opens the vault
 PASS the new phone works, and A's data is all there
+PASS driver B's history is not visible to driver A
+PASS the vault disk holds written data (not a blank disk)
 PASS parked car: no driver data on the vault disk (it is encrypted)
 PASS parked car: no driver data on the system disk (logs, state)
 PASS parked car: the keys are on the keystore disk (what a handover must destroy)
+PASS parked car: none of the keys on the vault disk
+PASS parked car: none of the keys on the system disk
+PASS the dropped binary is refused (pathtrust)
+PASS the dropped binary never ran
 PASS the app cannot read the contacts
 PASS the app cannot pose as the vault
 PASS the app cannot read the keystore disk
-PASS the dropped binary is refused (pathtrust)
 PASS sentryd killed the app (L3)
 PASS the downloaded app crashed and was dumped (the control)
 PASS the crash under the navigation app's identity happened
@@ -32,9 +39,14 @@ PASS dumper may not read keyd's memory: no core file
 PASS no driver data from the crashes on the system disk
 PASS none of keyd's keys on the system disk
 PASS the app cannot take the trace
-PASS sentryd killed the flooding app
+PASS the vaults are locked after the trace grab (L4)
+PASS driver A's vault opens again after a fresh login
+PASS with the monitor stopped, vaultd locks every vault by itself
+PASS the two-buffer monitor reports lost events
+PASS sentryd killed the app making refused requests
 PASS driver A can log in again after the lockdown
 PASS SLM restarted canaryd
+PASS the vaults are locked after the canary went quiet (L4)
 PASS driver A can log in again once the monitor is healthy
 PASS driver B removed, with an erase certificate
 PASS handover accepted, with an erase certificate
@@ -46,12 +58,15 @@ PASS after handover: no driver data on the vault disk
 PASS after handover: none of the old keys on the keystore disk
 PASS after handover: none of the old keys on the vault disk
 PASS after handover: no driver data on the system disk
+PASS after handover: none of the old keys on the system disk
 PASS the new owner enrols
 PASS the new owner's vault is empty
 PASS the car's audit log verifies against its key
 PASS the log has the two failed logins (wrong PIN, lost phone)
 PASS the log has both L3 kills (malapp, flooder)
 PASS the log has the drop gap (S6) and the canary miss
+PASS the log has sentryd's lockdown orders for the trace grab (R02) and the drop gap (R12)
+PASS the log shows vaultd took the trace-grab and canary lockdowns
 PASS the log has the erase certificates and the boot-time erase
 PASS the demo's own shell never tripped the flood rule
 PASS the log holds no driver data

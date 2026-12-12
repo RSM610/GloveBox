@@ -53,4 +53,5 @@ Rules the code keeps:
   - Hard-locking a domain that is already locked fails with `EINVAL`. vaultd then queries the domain and counts `LOCKED` as done; anything else stays a failure.
   - The hard-lock flag is `FS_CRYPTO_HARD_LOCK_ACTION_ENFORCE`. After it, even root gets "Permission denied" on the vault's files until the domain is unlocked with its key.
   - A hard lock of a domain that does not exist answers `NOENTRY` (13). A hard-locked domain unlocks again with its key, and a locked domain can be removed (S1-7, S1-11).
-- Still to verify: that vaultd's user is in the group that owns the mountpoint (needed once vaultd stops running as root); the receive buffer's size field; that `devctl()` makes `MsgSendv()` its first kernel call, so the timeout applies; that every domain comes back locked after a reboot (vaultd hard-locks every domain at start either way).
+- vaultd runs as `gb-vaultd` (111) and `gb-mount.sh` gives it the mountpoint's group each boot, so its domain calls work without root (image/README.md).
+- Still to verify: the receive buffer's size field; that `devctl()` makes `MsgSendv()` its first kernel call, so the timeout applies; that every domain comes back locked after a reboot (vaultd hard-locks every domain at start either way).

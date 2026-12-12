@@ -1,0 +1,40 @@
+ GLOVEBOX  VERIFIED 7738 records, seq 1-7738, auditd boot 1   key 007ea4c898771870... pinned
++- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
+| State     OPEN for driver 1                                             || Live      HEALTHY, 1 s ago                                              |
+| Owner     driver 1                                                      ||           lockdown ON  alerts 3  canary 107.1s  drops 0                 |
+| Enrolled  2 drivers (1 2)                                               || From log  HEALTHY                                                       |
+| Failed    2 logins this boot (2 in the log)                             ||                   this boot  whole log                                  |
+| Erase     none in this log                                              || Lost/gaps               0/0        0/0                                  |
+| Last      7656 INFO LOGIN_OK gbctl[ui_t]: phone                         || Canary misses             0          0                                  |
+|                                                                         || L3 kills                  1          1                                  |
+|                                                                         || L4 lockdowns              1          1                                  |
+|                                                                         || Restart limits            0          0                                  |
++-------------------------------------------------------------------------++-------------------------------------------------------------------------+
++- Timeline (worth reading) -------------------------------------------------------------++- Alerts (6 this boot, 6 in the log) ---------------------+
+|   2389    21.9s LOW      ENROL             keyd    gbctl[ui_t] pid 905255: owner       || 5658 HIGH VAULT_ACCESS_DENIED R04 malapp[untrusted_app_t |
+|   2573    23.3s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 962598: phone       || 5659 HIGH RESPONSE R04 malapp[untrusted_app_t]: L3 kill  |
+|   2574    23.3s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 213012: cleared by || 6482 HIGH PROC_DEATH R09 keyd[keyd_t]: Glovebox service  |
+|   3024    26.1s LOW      ENROL             keyd    gbctl[ui_t] pid 1097768: driver     || 7271 CRITICAL SECPOL_ABILITY R02 proc/boot/tracegrab[unt |
+|   3251    27.5s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1175591: phone      || 7272 CRITICAL RESPONSE R02 L4 lockdown sent (alert seq 7 |
+|   3915    31.1s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1376294: phone wrap || 7273 CRITICAL RESPONSE R02 proc/boot/tracegrab[untrusted |
+|   4108    34.9s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1433638: recovery c ||                                                          |
+|   4289    36.3s MEDIUM   WRAPPER_REPLACED  keyd    gbctl[ui_t] pid 1490983: phone wrap ||                                                          |
+|   4509    37.7s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1560614: phone wrap ||                                                          |
+|   4688    39.1s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1617959: phone      ||                                                          |
+|   4696    39.1s INFO     IGNITION_OFF      keyd    gbctl[ui_t] pid 1658915: vault lock ||                                                          |
+|   5365    66.5s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1773606: phone      ||                                                          |
+|   5565    67.7s MEDIUM   SECPOL_DENY       sentryd bin/sh[untrusted_app_t] pid 1847331 ||                                                          |
+|   5658    68.8s HIGH     VAULT_ACCESS_DENIED vaultd  malapp[untrusted_app_t] pid 18964 ||                                                          |
+|   5659    68.8s HIGH     RESPONSE          sentryd malapp[untrusted_app_t] pid 1896483 ||                                                          |
+|   6104    75.6s MEDIUM   SECPOL_DENY       sentryd system/bin/dumper[dumper_t__run] pi ||                                                          |
+|   6398    78.9s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2064424: phone      ||                                                          |
+|   6482    80.1s HIGH     PROC_DEATH        sentryd keyd[keyd_t] pid 213012: Glovebox s ||                                                          |
+|   6575    80.1s MEDIUM   SECPOL_DENY       sentryd system/bin/dumper[dumper_t__run] pi ||                                                          |
+|   7271   103.9s CRITICAL SECPOL_ABILITY    sentryd proc/boot/tracegrab[untrusted_app_t ||                                                          |
+|   7272   103.9s CRITICAL RESPONSE          sentryd L4 lockdown sent (alert seq 7271) ( ||                                                          |
+|   7273   103.9s CRITICAL RESPONSE          sentryd proc/boot/tracegrab[untrusted_app_t ||                                                          |
+|   7276   103.9s HIGH     LOCKDOWN          vaultd  sentryd[sentryd_t] pid 213014: orde ||                                                          |
+|   7655   107.4s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 2162723: cleared b ||                                                          |
+|   7656   107.4s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2396201: phone      ||                                                          |
++----------------------------------------------------------------------------------------++----------------------------------------------------------+
+ q quit   a show every record   timeline: 7709 routine records hidden

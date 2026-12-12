@@ -51,7 +51,7 @@ root-fs -> gb-gbmaint -> gb-mount  -> gb-vaultd -> gb-keyd -> gb-canaryd -> gb-s
 Each service refuses a state directory or device that isn't its own with no group or other access, so these owners are required, not cosmetic.
 
 - **vaultd needs no root:** every `fs_crypto_domain_*()` call needs the caller to be in the group that owns the filesystem's mountpoint (QNX `fs_crypto` reference). `gb-mount.sh` gives the mountpoint to `gb-vaultd:gb-vaultd` each boot. That includes the boot after gbmaint has rebuilt the filesystem, because mkqnx6fs has no owner option.
-- **sentryd** reads other processes' `/proc` entries, sends L2 and L3 signals, and runs threads at FIFO 30 to 40. As non-root, each of these is an ability its type must hold (`xprocess_query`, `signal`, `priority`). Stage 1 learns them with sentryd running as `gb-sentryd`; the review checks they cover only the app UIDs.
+- **sentryd** reads other processes' `/proc` entries and sends L2 and L3 signals. As non-root, each is an ability its type must hold: `xprocess_query` (for root, sshd's UID 15, the platform UIDs, the services and the apps: `policy/README.md` has the list) and `signal` (9 alone). Its threads run at FIFO 30 to 40 without a `priority` ability (`pidin` shows `40f` and `30f`).
 - **gbmaint** stays root: it overwrites both raw partitions and runs mkqnx6fs, once, before anything else runs.
 
 ## Hardening (C8, SR-12)
@@ -89,19 +89,20 @@ cd <folder> && mkqnximage --type=qemu --arch=x86_64 --slm=yes --pathtrust=yes --
     --data-size=512 --ram=2G --clean --noprompt
 ```
 
-Checked on the booted guest:
+Checked on the booted guest. `demo/release-check.sh <folder> <evidence folder>` runs these checks (19 of them; last run in `evidence/release-image/`, all passed after a rebuild for the sshd user, see `policy/README.md`):
 
 - **Before `gb-provision.sh`:** only auditd runs. gb-mount refuses the blank vault partition, so vaultd, keyd, canaryd and sentryd never start (fail closed).
 - **After `gb-provision.sh` and a reboot:** all five services run under their own types, the vault is mounted, and gbmaint logs `no erase pending`.
 - **Absent:** qconn is not running (mkqnximage's `startup.sh` still has a qconn line, but the SLM configuration from `apply.sh` does not start it). There is no `/dev/secpolgenerate`, none of the attack apps or `fsencrypt`, and keyd writes no `export.list`.
 - **The root shell cannot act as the UI or an app.** `on -T ui_t …` gets "Operation not permitted", and gbctl run as root gets `eperm`. Enrolment and login therefore cannot be driven over ssh on a release image; the scenarios run on the test image, whose binaries differ only by keyd's export code.
-- **Nothing on `/data` or `/tmp` runs** ("cannot execute").
-- **The audit log** copied off the car verifies whole with gbverify (1,890 records). No Glovebox service type was refused anything. The only denials were the root shell's own `mount` listing, which sentryd reported as R10 without a kill (`not an app process`).
+- **Nothing on `/data` or `/tmp` runs.** A copy of `ls` put on either gets "cannot execute - Permission denied".
+- **The audit log** copied off the car verifies whole with gbverify (2,547 records in the last run). No Glovebox service type was refused anything. The only denials were the root shell's own `mount` listing, which sentryd reported as R10 without a kill (`not an app process`).
 
-## To check on the target (stage III)
+## Checked on the target
 
-These are written from the QNX documentation, not yet run:
-- that a file in `local/snippets` replaces the builtin snippet of the same name (`ifs_start.~30.builtin`, `slm.builtin` for release): look in `output/option_files` after the build;
-- that devb keeps `chown`/`chmod` on `/dev/hd2` until it restarts;
-- that `mount -o crypto=enable,nosuid,noexec` is accepted for qnx6;
-- that SLM opens a component's `stdout`/`stderr` files before or after switching user. The log directory is world-writable and sticky, like `/tmp`, so either works.
+These were written from the QNX documentation before the first run. Each now holds on the QEMU guests:
+
+- **A file in `local/snippets` replaces mkqnximage's builtin snippet of the same name.** SLM runs at `-V` from `ifs_start.~30.builtin`, and the release image, built with its own `slm.builtin`, runs no qconn.
+- **devb keeps `chown`/`chmod` on `/dev/hd2`.** keyd, running as `gb-keyd`, opens the keystore partition on every boot (the demo lists `/dev/hd2` owned by 112, mode 0600).
+- **`mount -o crypto=enable,nosuid,noexec` is accepted for qnx6.** `gb-mount.sh` stops the boot if that mount fails, and vaultd refuses to start on a vault filesystem without encryption. Both start on every demo boot.
+- **SLM opens each component's log file.** Every component writes its `/data/glovebox/log/<name>.log`.

@@ -23,6 +23,10 @@ set -u
 VM=$(cd "$1" && pwd) || exit 2
 OUT=$2
 . "$(dirname "$0")/lib.sh"
+[ -x "$BIN/gbcarve/gbcarve" ] || {
+    echo "$0: $BIN/gbcarve/gbcarve is missing: build the host tools first (make -f host.mk tools)" >&2
+    exit 2
+}
 demo_start "$@"
 SSH=$VM/ssh.sh
 DISK=/dev/hd2 # the guest's plain data disk: $VM/plain.img

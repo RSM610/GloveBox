@@ -49,7 +49,7 @@ Rules the code keeps:
 
 Baseline file (`policy/sentry_baseline.conf`, written with P1): one entry per line, `start <type>`, `app <type>` or `service <type>`, one space, `#` comment lines. Anything else, a duplicate, a type in two lists, `sentryd_t` or `untrusted_app_t` as a start or app type, or a file without a service is refused with its line number.
 
-Depends on vaultd's resource manager (not written yet): R04 and R05 need vaultd's reports to carry the caller's pid and security type, the refused subtype in `aux[0]` and the path in `aux[1]`. vaultd's core report callback does not carry them today. This layout is proposed for tab 3.
+R04 and R05 read vaultd's reports: each carries the caller's pid and security type, the refused devctl in `aux[0]`, the path in `aux[1]` and the driver in `aux[2]` (filled by `lib/gbsvc`, see vaultd's README).
 
 ## Monitor health (M9, tab 4)
 

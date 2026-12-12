@@ -1,8 +1,0 @@
-image "<work>/vm-policy/output/disk-qemu", bytes 0 to 632570368 (632570368 bytes)
-none  hex pattern on list line 3 (32 bytes)
-none  hex pattern on list line 4 (60 bytes)
-none  hex pattern on list line 5 (60 bytes)
-none  hex pattern on list line 6 (60 bytes)
-none  hex pattern on list line 7 (60 bytes)
-none  hex pattern on list line 8 (60 bytes)
-RESULT NONE: nothing found

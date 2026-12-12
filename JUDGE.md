@@ -30,21 +30,21 @@ Host tools (Linux, no QNX needed): **gbverify** checks a copy of the audit log, 
 
 ## What the demo proves
 
-`demo/demo.sh` runs the whole story on the QEMU test image. Every claim is a scripted check, and the evidence is saved. In the run in [evidence/demo-run/](evidence/demo-run/checks.txt), **58 of 58 checks passed**.
+`demo/demo.sh` runs the whole story on the QEMU test image. What each chapter claims is a scripted PASS/FAIL check, and the evidence is saved. In the run in [evidence/demo-run/](evidence/demo-run/checks.txt), **73 of 73 checks passed**.
 
 | Chapter | What happens | Shown by |
 |---|---|---|
 | Baseline | A plain head unit leaks both drivers' data after a factory reset | `baseline/` |
 | A new car | Provisioning, then all five services start under their types; the policy-learning tool is absent | `checks.txt` |
-| S1 Two drivers | Each driver sees only their own vault; a wrong PIN is refused | `transcript.txt` |
-| S2 Lost phone, parked car | Recovery code, new phone, old phone refused. The parked car's vault and system disks hold no driver data; the keys are on the keystore disk only | `gbcarve-s2-*.txt` |
-| S3 Malicious app | Its contacts read, fake vault, raw disk read and dropped binary are all refused, and sentryd kills it | `transcript.txt` |
+| S1 Two drivers | Each driver sees only their own data (checked both ways); a wrong PIN is refused | `transcript.txt` |
+| S2 Lost phone, parked car | Recovery code, new phone, old phone refused. The parked car's vault and system disks hold no driver data and none of the keys; the keys are on the keystore disk | `gbcarve-s2-*.txt` |
+| S3 Malicious app | A dropped binary is refused (pathtrust); the app's contacts read, fake vault, unlock and raw disk read are refused, and sentryd kills it | `transcript.txt` |
 | S4 Crashes | A downloaded app's crash is core-dumped (the control); the nav app's identity and keyd leave no core; no data or keys reach the disk | `gbcarve-s4-*.txt` |
-| S5 Trace grab | Taking the kernel trace is refused | `transcript.txt` |
-| S6 Event flood | Lost events make the monitor lock every vault; the flooding app is killed | `audit-records.txt` |
-| Canary killed | sentryd notices the silence and locks the vaults; SLM restarts canaryd | `audit-records.txt` |
+| S5 Trace grab | Taking the kernel trace is refused and sentryd locks every vault (L4); a fresh login opens the driver's vault again | `transcript.txt` |
+| S6 Monitor stopped, then losing events | With sentryd stopped, vaultd locks every vault by itself. A sentryd given too few trace buffers loses events, reports the drop gap (R12) and orders a lockdown. An app making refused requests is killed for the burst (R10) | `transcript.txt`, `audit-records.txt` |
+| Canary killed | sentryd notices the silence and the vaults lock; SLM restarts canaryd | `transcript.txt`, `audit-records.txt` |
 | Handover | Erase certificates, a boot-time erase, then no driver data and none of the old keys on any disk; the new owner starts empty | `gbcarve-after-*.txt` |
-| S8 Audit log | The log verifies against the key the car reported; a one-byte change is caught | `gbverify-*.txt` |
+| S8 Audit log | The log verifies against the key the car reported (`gbctl audit-key`, in the transcript); every lockdown above is in it; a one-byte change is caught | `gbverify-*.txt` |
 
 ## Check it yourself
 
@@ -54,17 +54,17 @@ Host tools (Linux, no QNX needed): **gbverify** checks a copy of the audit log, 
 make -f host.mk test        # every unit test, warnings as errors
 make -f host.mk tools       # gbverify, gbcarve, gbconsole
 build/host-cc-none/host/gbverify/gbverify \
-    -f d062d1afc6e4474390234abe15c61c72319c326d51905ec5a4256e3dbbc0e6d7 evidence/demo-run/audit.log
+    -f 007ea4c8987718704fd9195b18c7a1a0a5be2fd1df067735853fe279f427866a evidence/demo-run/audit.log
 ```
 
-The last command verifies the demo car's audit log, all 12,107 records. To see the same log in the console, run gbconsole with the same `-f` fingerprint:
+The last command verifies the demo car's audit log, all 12,667 records. To see the same log in the console, run gbconsole with the same `-f` fingerprint:
 
 ```sh
 build/host-cc-none/host/gbconsole/gbconsole \
-    -f d062d1afc6e4474390234abe15c61c72319c326d51905ec5a4256e3dbbc0e6d7 evidence/demo-run/audit.log
+    -f 007ea4c8987718704fd9195b18c7a1a0a5be2fd1df067735853fe279f427866a evidence/demo-run/audit.log
 ```
 
-**The full demo (QNX SDP 8.0 needed).** No prebuilt image is published. [CODELAB.md](CODELAB.md) builds both guests step by step; then run (about 10 minutes unattended):
+**The full demo (QNX SDP 8.0 needed).** No prebuilt image is published. [CODELAB.md](CODELAB.md) builds both guests step by step; then run (about 5 minutes unattended):
 
 ```sh
 GloveBox/demo/demo.sh -y <test image folder> <plain guest folder> <evidence folder>
@@ -75,19 +75,19 @@ Leave out `-y` to step through it with Enter. `demo/README.md` has the details.
 **Quality gates, from the repository:**
 
 - Host unit tests under gcc (warnings as errors) and clang with AddressSanitizer and UBSan.
-- Line coverage of 93.75% (gate 80%).
+- Line coverage of 93.75% of the portable code (gate 80%). The QNX-only files (`*_main.c`, `main.c`, `*_qnx.c`, about 3,450 of 15,600 lines) are not in it; they are exercised by the demo on QNX.
 - libFuzzer targets for the wire codec, the access checks, the audit log format and the crypto layer.
 - A trace check that every required test ID has a passing test.
-- The same unit tests on the QNX target.
+- 14 of the 18 unit-test suites also run on the QNX target, under the secure test policy (`policy/learn-tests.sh`; the other 4 are the host tools and a host-only library). The last run, 354 tests and 0 failures, is in `evidence/qnx-unit-tests.txt`.
 
 ## Test image and release image
 
 The demo runs on a **test image**. Two things make it a test image, and both exist only so the story can be shown and checked:
 
-- The root shell may start programs as the UI and the apps (`on -T`), so the script can drive logins and attacks over ssh.
+- The root shell may start programs under any Glovebox type (the services', the UI's and the apps') and as sentryd's and the apps' users (`on -T … -u …`). The script uses this to drive logins and attacks over ssh, and to restart sentryd with a test option in S6.
 - keyd writes its keys to a debug list, so gbcarve can show the keys on the keystore disk before a handover and gone after it. This code is compiled only into test builds.
 
-The **release image** has neither. Its keyd contains no export code, it has no attack apps, no qconn and no policy-learning tool, and nothing on `/data` can run. It was built and booted, and is checked in `image/README.md` ("Release build"). On it, the root shell cannot act as the UI or an app. That is why the scenarios are not driven on it.
+The **release image** has neither. Its keyd contains no export code, it has no attack apps, no qconn and no policy-learning tool, and nothing on `/data` can run. It was built and booted, and `demo/release-check.sh` checks it: **19 of 19 checks passed** (`evidence/release-image/`, build notes in `image/README.md`, "Release build"). On it, the root shell cannot act as the UI or an app. That is why the scenarios are not driven on it.
 
 ## Limits, stated plainly
 

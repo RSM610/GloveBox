@@ -461,7 +461,8 @@ int gbctl_cli(int argc, char *const *args, const gbapp_link_t *l, const gbctl_io
     unsigned every = 0, count = 0;
     if (strcmp(cmd, "sentry-status") == 0 && (argc == 3 || argc == 5) &&
         strcmp(args[1], "--every") == 0 && parse_count(args[2], 3600u, &every) &&
-        (argc == 3 || (strcmp(args[3], "--count") == 0 && parse_count(args[4], 1000000u, &count))) &&
+        (argc == 3 ||
+         (strcmp(args[3], "--count") == 0 && parse_count(args[4], 1000000u, &count))) &&
         io->pause != NULL)
         return cmd_sentry_watch(l, io, every, count);
     if (strcmp(cmd, "replace-phone") == 0 && argc == 1)

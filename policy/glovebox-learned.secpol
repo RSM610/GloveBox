@@ -55,7 +55,7 @@ ability network/jailroot allow { root nonroot };
 # === Rules for type auditd_t ============
 allow auditd_t self:ability {
     nonroot
-    xprocess_query:111,114,122
+    xprocess_query:111,112,114,122
     channel_connect:slogger2_t,devb_t,random_t
 };
 
@@ -438,7 +438,7 @@ allow random_t__run self:ability {
 allow sentryd_t self:ability {
     nonroot
     signal:9
-    xprocess_query:0,20-22,24-25,29-30,33-34,37-38,43-44,48,110-114,120-123
+    xprocess_query:0,15,20-22,24-25,29-30,33-34,37-38,43-44,48,110-114,120-123
     channel_connect:devb_t
 };
 

@@ -201,6 +201,13 @@ static void test_timeline_and_alerts(void)
     TEST_ASSERT_NOT_NULL(strstr(s, "Alerts (3 this boot, 3 in the log)"));
     TEST_ASSERT_NOT_NULL(strstr(s, "malapp[untrusted_app_t] pid 77: abilities refused (R10)"));
 
+    /* an L3 that was not made (the app had already gone) is not a kill */
+    e = ev(EV_RESPONSE, SEV_CRITICAL, GB_SRC_SENTRYD, 0,
+           "L3 kill not needed: process already gone");
+    e.aux[SENTRY_AUX_LEVEL] = SENTRY_L3_CONTAIN;
+    gbcon_feed(&con, &e);
+    TEST_ASSERT_EQUAL_UINT64(1, con.log.l3);
+
     /* the car may be compromised: its strings never reach the terminal raw */
     e = ev(EV_SECPOL_DENY, SEV_CRITICAL, GB_SRC_SENTRYD, 0, "x\x1b[2J\x07y\\z");
     (void)snprintf(e.proc_name, sizeof e.proc_name, "a\nb");

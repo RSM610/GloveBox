@@ -34,5 +34,5 @@ Tested on the host (UT-SR33-01, `tests/unit/gbmaint`): nothing pending in each h
 
 `gbmaint -k <keystore partition> -V <vault partition> -m <vault mountpoint> -i <identity file> -n <note file> [-M <mkqnx6fs>]`, built by `gbmaint.mk`.
 
-- Runs from the boot script before SLM and before the vault mount. Exit 0: no erase pending, or the erase finished (one summary line on stdout). Exit 1: the erase stopped, with the last step done on stderr; the next boot resumes it. Exit 2: usage.
+- SLM runs it first, as the component `gb-gbmaint` (`image/snippets/slm.custom`): before the vault mount and before any Glovebox service. Exit 0: no erase pending, or the erase finished (one summary line on stdout). Exit 1: the erase stopped, with the last step done on stderr; the next boot resumes it. Exit 2: usage.
 - `mkqnx6fs` is `/system/bin/mkqnx6fs` unless `-M` names another; it is started with `posix_spawn` and must exit 0.

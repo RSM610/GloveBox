@@ -1,0 +1,1 @@
+OK 2547 records, seq 1 to 2547, key fdabb3b8dd4e7324883ae80a970744b5ab4cf7879b7222751e9afe24f9d39413 (unpinned: compare it with the car's AUDIT_KEY_INFO)

@@ -1,7 +1,7 @@
- GLOVEBOX  VERIFIED 1993 records, seq 1-1993, auditd boot 1   key d062d1afc6e44743... pinned
+ GLOVEBOX  VERIFIED 2118 records, seq 1-2118, auditd boot 1   key 007ea4c898771870... pinned
 +- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
-| State     locked, no driver logged in                                   || Live      HEALTHY, 1 s ago                                              |
-| Owner     none seen in this log                                         ||           lockdown off  alerts 0  canary 17.3s  drops 0                 |
+| State     locked, no driver logged in                                   || Live      HEALTHY, 0 s ago                                              |
+| Owner     none seen in this log                                         ||           lockdown off  alerts 0  canary 19.1s  drops 0                 |
 | Enrolled  none                                                          || From log  HEALTHY                                                       |
 | Failed    0 logins this boot (0 in the log)                             ||                   this boot  whole log                                  |
 | Erase     none in this log                                              || Lost/gaps               0/0        0/0                                  |
@@ -11,11 +11,11 @@
 |                                                                         || Restart limits            0          0                                  |
 +-------------------------------------------------------------------------++-------------------------------------------------------------------------+
 +- Timeline (worth reading) -------------------------------------------------------------++- Alerts (0 this boot, 0 in the log) ---------------------+
-|      1     2.0s INFO     GENESIS           auditd  auditd[auditd_t]: audit signing key || no alerts                                                |
+|      1     1.3s INFO     GENESIS           auditd  auditd[auditd_t]: audit signing key || no alerts                                                |
 | ---- boot 1 -------------------------------------------------------------------------- ||                                                          |
-|      2     2.0s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 1, af ||                                                          |
-|      3     2.2s INFO     SELF_LOCK         vaultd  start: every vault locked until the ||                                                          |
-|    559     7.3s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per ||                                                          |
+|      2     1.3s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 1, af ||                                                          |
+|      3     1.4s INFO     SELF_LOCK         vaultd  start: every vault locked until the ||                                                          |
+|    533     6.6s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per ||                                                          |
 |                                                                                        ||                                                          |
 |                                                                                        ||                                                          |
 |                                                                                        ||                                                          |
@@ -37,4 +37,4 @@
 |                                                                                        ||                                                          |
 |                                                                                        ||                                                          |
 +----------------------------------------------------------------------------------------++----------------------------------------------------------+
- q quit   a show every record   timeline: 1989 routine records hidden
+ q quit   a show every record   timeline: 2114 routine records hidden

@@ -21,7 +21,7 @@ gbconsole (-f FINGERPRINT | -u) [-S STATUS] [-r SPEED] [-p MS] [-1 [-g RxC]] LOG
 | `-p` | Follow mode: wait between reads (50 to 5000 ms, default 500). |
 | `-1` | Verify the log as it is now, print one plain frame (no colour), and exit. A record still being written at the end of a live copy is left out, as when following; check a finished copy with gbverify. Use it for evidence and tests. `-g` sets the frame size (default 40x132). |
 
-Keys: `q` quits, `a` switches the timeline between the records worth reading and every record. Exit status: 0 verified, 1 tampered or broken, 2 usage or I/O error. On exit it prints one line, `OK n records verified` or `FAULT ...`.
+Keys: `q` quits, `a` switches the timeline between the records worth reading and every record. Exit status: 0 verified, 1 tampered or broken, 2 usage or I/O error. When the interactive console exits it prints one line, `OK n records verified` or `FAULT ...`; `-1` prints only its frame, whose header says the same, and the exit status.
 
 ## Live, against the QEMU guest
 

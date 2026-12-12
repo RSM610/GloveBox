@@ -152,9 +152,11 @@ sequenceDiagram
 ## Start-up and the image
 
 ```text
-root-fs -> gbmaint -> gb-mount -> vaultd -> keyd -> canaryd -> sentryd
-                   -> auditd
+root-fs -> gbmaint -+-> gb-mount -+-> vaultd -> keyd -> canaryd -> sentryd
+                    +-> auditd ---+
 ```
+
+vaultd waits for both gb-mount and auditd.
 
 - SLM starts the services in this order and restarts one that crashes (2 s backoff, at most 5 a minute). gbmaint runs first, so an erase finishes before any service sees the disks.
 - **Fail closed:** an unprovisioned car mounts no vault, so vaultd and keyd never start. Every vaultd and keyd start locks every vault.

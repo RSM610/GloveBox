@@ -1,6 +1,6 @@
 # canaryd (M7)
 
-The monitor's heartbeat source. Every period P (`GB_PERIOD_NS`, 500 ms, pending spike S2) it sends `SENTRY_CANARY_TICK` to `/dev/sentry/canary`, a channel only `canaryd_t` may use. Interface: tab 3 v1. Design: tab 4.
+The monitor's heartbeat source. Every period P (`GB_PERIOD_NS`, 500 ms) it sends `SENTRY_CANARY_TICK` to `/dev/sentry/canary`, a channel only `canaryd_t` may use. Interface: tab 3 v1. Design: tab 4.
 
 | File | What |
 | --- | --- |

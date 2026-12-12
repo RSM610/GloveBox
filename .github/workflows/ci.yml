@@ -51,7 +51,7 @@ jobs:
         run: make -f host.mk CC="$CC" WERROR=1 SANITIZE="$SAN" test
       - name: Every required test ID has a passing test
         run: sh tests/trace.sh build/test-results
-      - name: Coverage gate (80% of lib/, svc/, host/ and apps/)
+      - name: Coverage gate (80% of the portable code in lib/, svc/, host/ and apps/)
         if: matrix.cc == 'gcc'
         run: make -f host.mk coverage
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

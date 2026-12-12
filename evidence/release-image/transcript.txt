@@ -1,0 +1,71 @@
+
+==== THE RELEASE IMAGE ====
+The image a car would ship with: the release keyd (no debug export), no attack
+apps, no remote debug agent, and nothing on /data or /tmp may run.
+
+Blank disks: gb-mount refuses the unformatted vault partition, so only auditd runs.
+car# pidin -f a_n | grep -E '(auditd|vaultd|keyd|canaryd|sentryd)_t'
+  114707 auditd_t         proc/boot/auditd                                                                 
+   PASS before provisioning: auditd runs
+   PASS before provisioning: vaultd does not start (fail closed)
+   PASS before provisioning: keyd does not start
+
+Provisioning, then a reboot:
+car# gb-provision.sh --yes 2>&1 | tail -n 3
+gb-provision: done; reboot now (shutdown -S reboot)
+   PASS provisioning finished
+car# shutdown -S reboot
+car# services
+  114707 auditd_t         proc/boot/auditd                                                                 
+  213010 vaultd_t         proc/boot/vaultd                                                                 
+  213012 keyd_t           proc/boot/keyd                                                                   
+  213013 canaryd_t        proc/boot/canaryd                                                                
+  213014 sentryd_t        proc/boot/sentryd                                                                
+   PASS after provisioning: all five services run under their own types
+car# mount | grep /data/vault; tail -n 1 /data/glovebox/log/gbmaint.log
+/dev/hd1 on /data/vault type qnx6 
+gbmaint: no erase pending
+   PASS the vault is mounted (gb-mount mounts it only with encryption on)
+
+==== WHAT IS NOT ON IT ====
+car# pidin -f a | grep -c qconn
+0
+   PASS no remote debug agent (qconn) runs
+car# ls /dev/secpolgenerate 2>&1
+ls: /dev/secpolgenerate: No such file or directory
+   PASS no policy learning device
+car# for a in navapp malapp crasher tracegrab flooder fsencrypt; do command -v $a; done; echo "search done"
+/proc/boot/navapp
+search done
+   PASS the benign app is there (the search works)
+   PASS none of the attack apps, nor fsencrypt
+car# ls /data/glovebox/st-keyd/export.list 2>&1
+ls: /data/glovebox/st-keyd/export.list: No such file or directory
+   PASS keyd writes no debug export
+
+==== WHAT ROOT CANNOT DO ====
+car# on -T ui_t -u 122:122 gbctl audit-key 2>&1; echo "exit $?"
+on: Operation not permitted (gbctl)
+exit 1
+   PASS the root shell cannot take the UI's type
+car# gbctl audit-key 2>&1
+AUDIT_KEY result=eperm open_failed=1 errno=1
+   PASS gbctl run as root is refused by the services
+A copy of a system program (ls) is put on /tmp and on /data and run from there:
+car# for d in /tmp /data; do cp "$(command -v ls)" $d/rc-ls && echo "copied to $d" && $d/rc-ls -d $d && echo "RAN-FROM-$d"; rm -f $d/rc-ls; done
+copied to /tmp
+sh: /tmp/rc-ls: cannot execute - Permission denied
+copied to /data
+sh: /data/rc-ls: cannot execute - Permission denied
+   PASS the copy reached /tmp
+   PASS the copy reached /data
+   PASS it does not run from /tmp
+   PASS it does not run from /data
+
+==== THE AUDIT LOG ====
+host$ <work>/GloveBox/build/host-cc-none/host/gbverify/gbverify -u <evidence>/audit.log
+OK 2547 records, seq 1 to 2547, key fdabb3b8dd4e7324883ae80a970744b5ab4cf7879b7222751e9afe24f9d39413 (unpinned: compare it with the car's AUDIT_KEY_INFO)
+   PASS the audit log verifies whole
+   PASS no Glovebox service was refused anything
+
+ALL 19 CHECKS PASSED  (evidence in <evidence>)

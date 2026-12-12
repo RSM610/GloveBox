@@ -51,7 +51,7 @@ Moved or changed:
 - **Root shell's `spawn_setuid`/`spawn_setgid` (114, 120 to 123), `signal:9,15` and `settypeid`:** these come from `on -u` and learn.sh's kills, so they now live in `glovebox-test-launch.secpol`.
 - **SLM's connects to `auditd_t`, `vaultd_t`, `keyd_t` and `sentryd_t`:** these come from its `waitfor` on `/dev/audit`, `/dev/vault/admin`, `/dev/keyd` and `/dev/sentry/status`. They are now a channel rule in `glovebox.secpol`.
 - **sentryd's `trace`:** it now holds `nonroot` in `glovebox.secpol`. The old grant held only for root.
-- **sentryd's `xprocess_query`:** it covers root (0), the platform UIDs, the services (110 to 114) and every app UID (120 to 123). Stage 1 saw only 122 and 123.
+- **sentryd's `xprocess_query`:** it covers root (0), the platform UIDs, the services (110 to 114) and every app UID (120 to 123). Stage 1 saw only 122 and 123. The rule today is `xprocess_query:0,15,20-22,24-25,29-30,33-34,37-38,43-44,48,110-114,120-123`; UID 15 was added on Dec 12 (see the end of this file).
   - Its `signal` is `9` alone (the L3 kill). This ability is limited by signal number, not by the target's UID.
 - **The root shell's `gain_priv` over the custom permissions:** removed. secpolcompile now warns that it is unneeded.
 
@@ -67,7 +67,7 @@ Kept:
 ## Relearn (Dec 10, results12)
 Stage 1 was run again after the sentryd, SLM and `gbctl audit-key` changes.
 - **secpolgenerate kept its state this time.** `learn-host.sh` stops it with SIGTERM, which is when it saves, then syncs and power-cycles the guest. A plain `shutdown` hangs on the open image once secpolgenerate has stopped. The state file grew from 7,263 to 8,505 bytes across the boots, so the last read (`policy-tests`) holds everything.
-- **The review is now `review.py`** (kept in `results12/stage1/`). It applies the Dec 10 review below to that read and writes `glovebox-learned.secpol` whole. It also keeps `pipe`'s `signal:13` while leaving its FIFO grant to the test-launch file, and it adds `shutdown`'s grant.
+- **The review is now `stage1/review.py`**, after `stage1/merge.py` has joined the reads of each boot into one. It applies the Dec 10 review below to that read and writes `glovebox-learned.secpol` whole. It also keeps `pipe`'s `signal:13` while leaving its FIFO grant to the test-launch file, and it adds `shutdown`'s grant.
 - **Changes from results11:**
   - auditd's `xprocess_query` now includes 122, so it can answer `gbctl audit-key` from the UI.
   - The root shell's `vfs/mount-blk` is now learned, because the vault was mounted when stage 1 provisioned.
@@ -77,7 +77,7 @@ Stage 1 was run again after the sentryd, SLM and `gbctl audit-key` changes.
 ## test_t and named FIFOs (Dec 9, results9)
 
 Stage 1 was run again with `learn-tests.sh` after `learn.sh`. Once the review above was applied, the service rules came out as in `glovebox-learned.secpol`, which is unchanged. A few rules this run didn't use were kept (for example `pipe_t`'s `signal:13`). The new rules all went into `glovebox-test-launch.secpol`:
-- **`test_t`:** `channel_connect` to `devb_t`, `random_t` and `pipe_t`. That is all the 12 unit tests need on a secure image.
+- **`test_t`:** `channel_connect` to `devb_t`, `random_t` and `pipe_t`. That is all the 12 unit tests of that run needed on a secure image (there are 14 target suites now; `learn-tests.sh` runs them).
 - **Named FIFOs:** `test_store` makes one in its `mkdtemp` folder. A FIFO on disk is served by `pipe`, which runs as a non-root user (`pipe_t__run`). To open the FIFO it must reach the filesystem (`channel_connect:devb_t`) and search the test's 0700 folder (`iofunc/exec`).
   - secpolgenerate printed `iofunc/exec` only in `/dev/secpolgenerate/errors`, not in its policy.
   - Each block needs `nonroot`, or the grants hold only for root.
@@ -94,6 +94,13 @@ On the secure image, `secpolmonitor` (run with `on -T sentryd_t`, because only `
 - **Start order:** start canaryd before sentryd. sentryd raises R13 and orders an L4 lockdown if no canary event arrives within 2P + grace (1.3 s) of libsecpolev starting. Until `/dev/sentry/canary` exists, canaryd's sends just fail.
 - **The supervisor is SLM (`slm_t`).** The plan's `supervisor_t` is mkqnximage's SLM in its own type, so `glovebox.secpol` grants `slm_t` the `settypeid` it needs (secpolcompile finds no `gain_priv` is needed) for the Glovebox service types and `gbmaint_t`, and nothing more. No `default_spawn_type` is needed: every component names its type, and what SLM's scripts start stays `slm_t`.
 - **Not written yet:** the tab 9 types (`diagd_t`, `diag_trace_t`, `ota_t`, app slots).
-- **Non-root services (Dec 10):** from this run on, every service runs as its own user (`image/README.md`). The abilities that this needs (`pathspace` for attaching paths, and for sentryd `priority`, `signal` and `xprocess_query`) come from stage 1, which now runs them that way. The review checks that sentryd's `signal` and `xprocess_query` cover only the app UIDs (120 to 123) and the platform UIDs it already had.
+- **Non-root services (Dec 10):** from this run on, every service runs as its own user (`image/README.md`). The abilities that this needs (`pathspace` for attaching paths, and for sentryd `signal` and `xprocess_query`) come from stage 1, which now runs them that way. sentryd needs no `priority` ability: its FIFO 30 to 40 threads run at those priorities without one (`pidin` shows `40f` and `30f`). Its `signal` is `9` alone, and its `xprocess_query` covers the UIDs listed in the Dec 10 review above.
 - **Review additions for this run:** `untrusted_exec` (pathtrust): keep it only for types that must run something from outside the boot image (the login shell, sshd, `test_t` in the test-launch file). Never keep it for `untrusted_app_t` or a Glovebox type, because their binaries are in the IFS.
-- **QNX 8.0 fixes needed in the code:** the learn and check runs used binaries with six fixes, listed in the run report (`results7/policy/REPORT.md`). Without them the stack doesn't run on QNX. None of the fixes changes what a process may do, so the learned rules still hold once they are in the code.
+- **QNX 8.0 fixes in the code:** the first learn and check runs (Dec 8) found six places where QNX 8.0 behaves differently from what the code assumed, and used binaries patched outside the repository. All six fixes are in the code now. None of them changes what a process may do, so the rules learned then still held.
+
+## sshd's user (Dec 12)
+
+The demo's audit log showed sentryd refused `xprocess_query` once (R01, MEDIUM). Polling `/proc` on the guest while new ssh logins started showed processes of UID 15 (`sshd`, OpenSSH's privilege-separation user), which exist only while a login is set up. sentryd looks at each new process, and UID 15 was not in its list, so `15` was added to sentryd's `xprocess_query`.
+
+The next run's log no longer had that denial, but it had one for auditd, also `xprocess_query` (R01, MEDIUM), right after keyd connected to it. auditd reads each client's program name from `/proc/<pid>/exefile`, and its clients are vaultd, keyd, sentryd and the UI (`lib/gbrm/gbrm_acl.c`). Stage 1 learned 111, 114 and 122 but not keyd's 112, so `112` was added. Nothing failed without it: the records name the program from the report itself. Both images were rebuilt with both changes.
+
