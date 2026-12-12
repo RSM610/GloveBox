@@ -1,0 +1,40 @@
+ GLOVEBOX  VERIFIED 8467 records, seq 1-8467, auditd boot 1   key d062d1afc6e44743... pinned
++- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
+| State     OPEN for driver 1                                             || Live      HEALTHY, 0 s ago                                              |
+| Owner     driver 1                                                      ||           lockdown ON  alerts 2  canary 189.5s  drops 0                 |
+| Enrolled  2 drivers (1 2)                                               || From log  HEALTHY                                                       |
+| Failed    2 logins this boot (2 in the log)                             ||                   this boot  whole log                                  |
+| Erase     none in this log                                              || Lost/gaps             112/4      112/4                                  |
+| Last      8454 INFO LOGIN_OK gbctl[ui_t]: phone                         || Canary misses             1          1                                  |
+|                                                                         || L3 kills                  3          3                                  |
+|                                                                         || L4 lockdowns              3          3                                  |
+|                                                                         || Restart limits            0          0                                  |
++-------------------------------------------------------------------------++-------------------------------------------------------------------------+
++- Timeline (worth reading) -------------------------------------------------------------++- Alerts (21 this boot, 21 in the log) -------------------+
+|   7396   151.2s HIGH     RESPONSE          sentryd L4 lockdown sent (alert seq 7395) ( || 5527 HIGH VAULT_ACCESS_DENIED R04 malapp[untrusted_app_t |
+|   7397   151.2s HIGH     RESPONSE          sentryd drop gap: 0 processes started or en || 5528 HIGH RESPONSE R04 malapp[untrusted_app_t]: L3 kill  |
+|   7416   153.6s HIGH     DROP_GAP          sentryd drop gap goes on: counter 88 (was 8 || 6450 HIGH PROC_DEATH R09 keyd[keyd_t]: Glovebox service  |
+|   7429   156.1s HIGH     DROP_GAP          sentryd drop gap goes on: counter 104 (was  || 7306 CRITICAL SECPOL_ABILITY R02 proc/boot/tracegrab[unt |
+|   7485   159.1s MEDIUM   SECPOL_DENY       sentryd proc/boot/flooder[untrusted_app_t]  || 7307 CRITICAL RESPONSE R02 L4 lockdown sent (alert seq 7 |
+|   7487   159.1s HIGH     SECPOL_DENY       sentryd proc/boot/flooder[untrusted_app_t]  || 7308 CRITICAL RESPONSE R02 proc/boot/tracegrab[untrusted |
+|   7488   159.1s HIGH     RESPONSE          sentryd proc/boot/flooder[untrusted_app_t]  || 7395 HIGH DROP_GAP R12 drop counter rose by 8            |
+|   7492   159.2s MEDIUM   SECPOL_DENY       sentryd proc/boot/flooder[untrusted_app_t]  || 7396 HIGH RESPONSE R12 L4 lockdown sent (alert seq 7395) |
+|   7493   159.2s MEDIUM   SECPOL_DENY       sentryd proc/boot/flooder[untrusted_app_t]  || 7397 HIGH RESPONSE R12 drop gap: 0 processes started or  |
+|   7515   159.0s HIGH     PROC_DEATH        sentryd sleep[user_root_t] pid 2306082: end || 7416 HIGH DROP_GAP R12 drop gap goes on: counter 88 (was |
+|   7516   159.0s HIGH     PROC_CREATE       sentryd sh[user_root_t] pid 2322466: starte || 7429 HIGH DROP_GAP R12 drop gap goes on: counter 104 (wa |
+|   7517   159.2s HIGH     PROC_DEATH        sentryd sh[user_root_t] pid 2322466: ended  || 7487 HIGH SECPOL_DENY R10 proc/boot/flooder[untrusted_ap |
+|   7518   159.2s HIGH     PROC_CREATE       sentryd sh[user_root_t] pid 2334754: starte || 7488 HIGH RESPONSE R10 proc/boot/flooder[untrusted_app_t |
+|   7519   159.6s HIGH     DROP_GAP          sentryd drop gap goes on: counter 112 (was  || 7515 HIGH PROC_DEATH R12 sleep[user_root_t]: ended in th |
+|   7857   166.8s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per || 7516 HIGH PROC_CREATE R12 sh[user_root_t]: started in th |
+|   7952   169.0s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 2105379: cleared b || 7517 HIGH PROC_DEATH R12 sh[user_root_t]: ended in the d |
+|   7953   169.0s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2474022: phone      || 7518 HIGH PROC_CREATE R12 sh[user_root_t]: started in th |
+|   8069   173.5s HIGH     PROC_DEATH        sentryd canaryd[canaryd_t] pid 213013: Glov || 7519 HIGH DROP_GAP R12 drop gap goes on: counter 112 (wa |
+|   8128   174.1s MEDIUM   MONITOR_SUSPECT   sentryd 1 period without the canary event;  || 8069 HIGH PROC_DEATH R09 canaryd[canaryd_t]: Glovebox se |
+|   8130   174.6s CRITICAL CANARY_MISS       sentryd 2 periods without the canary event; || 8130 CRITICAL CANARY_MISS R13 2 periods without the cana |
+|   8131   174.6s CRITICAL RESPONSE          sentryd L4 lockdown sent (alert seq 8130) ( || 8131 CRITICAL RESPONSE R13 L4 lockdown sent (alert seq 8 |
+|   8137   174.7s HIGH     LOCKDOWN          vaultd  sentryd[sentryd_t] pid 2367522: ord ||                                                          |
+|   8192   180.0s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per ||                                                          |
+|   8453   187.2s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 2105379: cleared b ||                                                          |
+|   8454   187.2s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2596903: phone      ||                                                          |
++----------------------------------------------------------------------------------------++----------------------------------------------------------+
+ q quit   a show every record   timeline: 8413 routine records hidden

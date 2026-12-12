@@ -1,0 +1,40 @@
+ GLOVEBOX  VERIFIED 1993 records, seq 1-1993, auditd boot 1   key d062d1afc6e44743... pinned
++- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
+| State     locked, no driver logged in                                   || Live      HEALTHY, 1 s ago                                              |
+| Owner     none seen in this log                                         ||           lockdown off  alerts 0  canary 17.3s  drops 0                 |
+| Enrolled  none                                                          || From log  HEALTHY                                                       |
+| Failed    0 logins this boot (0 in the log)                             ||                   this boot  whole log                                  |
+| Erase     none in this log                                              || Lost/gaps               0/0        0/0                                  |
+| Last      3 INFO SELF_LOCK start: every vault locked until the next log || Canary misses             0          0                                  |
+|                                                                         || L3 kills                  0          0                                  |
+|                                                                         || L4 lockdowns              0          0                                  |
+|                                                                         || Restart limits            0          0                                  |
++-------------------------------------------------------------------------++-------------------------------------------------------------------------+
++- Timeline (worth reading) -------------------------------------------------------------++- Alerts (0 this boot, 0 in the log) ---------------------+
+|      1     2.0s INFO     GENESIS           auditd  auditd[auditd_t]: audit signing key || no alerts                                                |
+| ---- boot 1 -------------------------------------------------------------------------- ||                                                          |
+|      2     2.0s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 1, af ||                                                          |
+|      3     2.2s INFO     SELF_LOCK         vaultd  start: every vault locked until the ||                                                          |
+|    559     7.3s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
++----------------------------------------------------------------------------------------++----------------------------------------------------------+
+ q quit   a show every record   timeline: 1989 routine records hidden

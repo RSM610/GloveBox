@@ -1,0 +1,64 @@
+
+==== BASELINE: a typical head unit, without Glovebox ====
+Two drivers use the car. The head unit keeps each one's navigation history,
+contacts and paired phones as ordinary files on its data disk.
+car# mkqnx6fs -q /dev/hd2 && mount -t qnx6 /dev/hd2 /hu && echo data disk ready
+data disk ready
+   PASS the head unit's data disk is formatted and mounted
+car# for d in A B; do
+  p=/hu/profiles/driver-$d; mkdir -p $p
+  for i in 1 2 3; do echo "GBDEMO-NAV-$d-000$i" >> $p/nav_history.txt; done
+  for i in 1 2; do echo "GBDEMO-PH-$d-000$i" >> $p/contacts.txt; done
+  echo "phone of driver $d" > $p/paired_devices.txt
+done; sync; ls -l /hu/profiles/*; cat /hu/profiles/driver-A/nav_history.txt
+/hu/profiles/driver-A:
+total 0
+-rw-r--r--  1 root root 34 2026-12-11 12:18 contacts.txt
+-rw-r--r--  1 root root 54 2026-12-11 12:18 nav_history.txt
+-rw-r--r--  1 root root 18 2026-12-11 12:18 paired_devices.txt
+
+/hu/profiles/driver-B:
+total 0
+-rw-r--r--  1 root root 34 2026-12-11 12:18 contacts.txt
+-rw-r--r--  1 root root 54 2026-12-11 12:18 nav_history.txt
+-rw-r--r--  1 root root 18 2026-12-11 12:18 paired_devices.txt
+GBDEMO-NAV-A-0001
+GBDEMO-NAV-A-0002
+GBDEMO-NAV-A-0003
+   PASS driver A's navigation history is stored
+
+==== BASELINE: factory reset ====
+The car is sold. The head unit's factory reset deletes every profile.
+car# rm -rf /hu/profiles && sync && ls -a /hu && umount /hu && echo factory reset done
+.
+..
+.boot
+factory reset done
+   PASS factory reset deleted the profiles
+
+==== BASELINE: what the next owner can read off the disk ====
+A copy of the data disk after the reset, searched for the drivers' data:
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -n 3 results14/baseline/headunit-after-reset.img
+image "results14/baseline/headunit-after-reset.img", bytes 0 to 67108864 (67108864 bytes)
+FOUND "GBDEMO-NAV-A" ascii: 3 at 573440, 573458, 573476
+none  "GBDEMO-NAV-A" utf-16le
+none  "GBDEMO-NAV-A" utf-16be
+FOUND "GBDEMO-PH-A" ascii: 2 at 577536, 577553
+none  "GBDEMO-PH-A" utf-16le
+none  "GBDEMO-PH-A" utf-16be
+FOUND "GBDEMO-NAV-B" ascii: 3 at 589824, 589842, 589860
+none  "GBDEMO-NAV-B" utf-16le
+none  "GBDEMO-NAV-B" utf-16be
+FOUND "GBDEMO-PH-B" ascii: 2 at 593920, 593937
+none  "GBDEMO-PH-B" utf-16le
+none  "GBDEMO-PH-B" utf-16be
+none  "GBDEMO-CRASH" ascii
+none  "GBDEMO-CRASH" utf-16le
+none  "GBDEMO-CRASH" utf-16be
+RESULT FOUND: 10 matches
+   PASS gbcarve finds driver A's data on the disk after the factory reset
+   PASS gbcarve finds driver B's contacts too
+Deleting files does not erase them: the next owner, a repair shop or a
+scrap yard can read both drivers' history and contacts off the disk.
+
+ALL 5 CHECKS PASSED  (evidence in results14/baseline)

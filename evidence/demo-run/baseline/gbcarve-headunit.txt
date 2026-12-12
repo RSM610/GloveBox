@@ -1,0 +1,17 @@
+image "results14/baseline/headunit-after-reset.img", bytes 0 to 67108864 (67108864 bytes)
+FOUND "GBDEMO-NAV-A" ascii: 3 at 573440, 573458, 573476
+none  "GBDEMO-NAV-A" utf-16le
+none  "GBDEMO-NAV-A" utf-16be
+FOUND "GBDEMO-PH-A" ascii: 2 at 577536, 577553
+none  "GBDEMO-PH-A" utf-16le
+none  "GBDEMO-PH-A" utf-16be
+FOUND "GBDEMO-NAV-B" ascii: 3 at 589824, 589842, 589860
+none  "GBDEMO-NAV-B" utf-16le
+none  "GBDEMO-NAV-B" utf-16be
+FOUND "GBDEMO-PH-B" ascii: 2 at 593920, 593937
+none  "GBDEMO-PH-B" utf-16le
+none  "GBDEMO-PH-B" utf-16be
+none  "GBDEMO-CRASH" ascii
+none  "GBDEMO-CRASH" utf-16le
+none  "GBDEMO-CRASH" utf-16be
+RESULT FOUND: 10 matches

@@ -8,17 +8,19 @@ attack or goes blind.
 Entry for the QNX Global Hackathon 2026, Automotive & Mobility. Built with
 QNX SDP 8.0 under the QNX Everywhere non-commercial licence.
 
+**Judges: start with [JUDGE.md](JUDGE.md)**: what Glovebox proves, the evidence, and how to check it.
+
 ## Build and test on any Linux host
 
 You need gcc or clang, make and the OpenSSL 3 headers (`libssl-dev` on Debian or Ubuntu). No QNX licence is needed for this part.
 
 ```sh
-make -f host.mk test                              # gcc, warnings are errors (objects in build/host-gcc-none/)
+make -f host.mk test                              # gcc, warnings are errors (objects in build/host-cc-none/)
 make -f host.mk CC=clang SANITIZE=address,undefined test
 sh tests/trace.sh build/test-results              # every required test ID passed
 make -f host.mk coverage                          # line coverage of lib/, svc/, host/ and apps/, gate 80%
 make -f host.mk CC=clang fuzz                     # libFuzzer targets + seeds
-make -f host.mk tools                             # host tools: build/host-gcc-none/host/{gbverify,gbcarve,gbconsole}/...
+make -f host.mk tools                             # host tools: build/host-cc-none/host/{gbverify,gbcarve,gbconsole}/...
 ```
 
 ## Build for QNX

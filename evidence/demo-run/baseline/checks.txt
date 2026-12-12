@@ -1,0 +1,5 @@
+PASS the head unit's data disk is formatted and mounted
+PASS driver A's navigation history is stored
+PASS factory reset deleted the profiles
+PASS gbcarve finds driver A's data on the disk after the factory reset
+PASS gbcarve finds driver B's contacts too

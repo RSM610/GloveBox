@@ -77,6 +77,27 @@ cd <mkqnximage folder> && mkqnximage <the options apply.sh prints>
 
 Then, on the target, once: `gb-provision.sh --yes`, and reboot. Until a car is provisioned, `gb-mount` fails, so vaultd and keyd never start (fail closed). `policy/learn-host.sh` does the provisioning as its first phase.
 
+## Release build (Dec 12)
+
+Built in its own mkqnximage folder (`vm-release/`), from a fresh QNX build of every binary. The policy is `glovebox.secpol` followed by `glovebox-learned.secpol`, without `glovebox-test-launch.secpol`. The other options are the test image's, except `--secure-data`:
+
+```sh
+cat policy/glovebox.secpol policy/glovebox-learned.secpol > <folder>/glovebox-release.secpol
+image/apply.sh <folder> release
+cd <folder> && mkqnximage --type=qemu --arch=x86_64 --slm=yes --pathtrust=yes --secure-data=noexec \
+    --secpol=secure --policy=$PWD/glovebox-release.secpol --ssh-ident=<key>.pub \
+    --data-size=512 --ram=2G --clean --noprompt
+```
+
+Checked on the booted guest:
+
+- **Before `gb-provision.sh`:** only auditd runs. gb-mount refuses the blank vault partition, so vaultd, keyd, canaryd and sentryd never start (fail closed).
+- **After `gb-provision.sh` and a reboot:** all five services run under their own types, the vault is mounted, and gbmaint logs `no erase pending`.
+- **Absent:** qconn is not running (mkqnximage's `startup.sh` still has a qconn line, but the SLM configuration from `apply.sh` does not start it). There is no `/dev/secpolgenerate`, none of the attack apps or `fsencrypt`, and keyd writes no `export.list`.
+- **The root shell cannot act as the UI or an app.** `on -T ui_t …` gets "Operation not permitted", and gbctl run as root gets `eperm`. Enrolment and login therefore cannot be driven over ssh on a release image; the scenarios run on the test image, whose binaries differ only by keyd's export code.
+- **Nothing on `/data` or `/tmp` runs** ("cannot execute").
+- **The audit log** copied off the car verifies whole with gbverify (1,890 records). No Glovebox service type was refused anything. The only denials were the root shell's own `mount` listing, which sentryd reported as R10 without a kill (`not an app process`).
+
 ## To check on the target (stage III)
 
 These are written from the QNX documentation, not yet run:
