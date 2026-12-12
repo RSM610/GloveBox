@@ -19,7 +19,7 @@ Five services, each started by SLM under its own security type and its own non-r
 | Service | Job |
 |---|---|
 | **vaultd** | One vault per driver. Each vault is its own Power-Safe encryption domain, record names are keyed hashes and values are sealed. Only the driver at the wheel is unlocked, and only while the monitor is healthy. |
-| **keyd** | The keystore. A driver logs in with three things: a PIN, the car's key fob and a share held on their phone. A recovery code replaces a lost phone. Wrong PINs are counted and lock the driver out. |
+| **keyd** | The keystore. A driver logs in with a PIN and a share held on their phone, plus the car's key fob ID when there is one. The keystore's device secret is mixed in as a salt, and a handover replaces it. A recovery code replaces a lost phone. Wrong PINs are counted and lock the driver out. |
 | **auditd** | A signed (Ed25519), hash-chained security log. Any change to it is detected, off the car, by `gbverify`. |
 | **sentryd** | The monitor, built on libsecpolev. It watches the kernel's security events against 13 rules (R01–R14; R08 is not built) and responds in levels: log (L0), alert (L1), pause the app (L2), kill the app (L3), lock every vault (L4). |
 | **canaryd** | A heartbeat that proves the monitor still sees events. If the canary goes quiet, sentryd assumes it is blind and locks the vaults. |
@@ -64,7 +64,7 @@ build/host-cc-none/host/gbconsole/gbconsole \
     -f d062d1afc6e4474390234abe15c61c72319c326d51905ec5a4256e3dbbc0e6d7 evidence/demo-run/audit.log
 ```
 
-**The full demo (QNX SDP 8.0 needed).** No prebuilt image is published. Build the images as `image/README.md` describes, then run (about 10 minutes unattended):
+**The full demo (QNX SDP 8.0 needed).** No prebuilt image is published. [CODELAB.md](CODELAB.md) builds both guests step by step; then run (about 10 minutes unattended):
 
 ```sh
 GloveBox/demo/demo.sh -y <test image folder> <plain guest folder> <evidence folder>
@@ -101,6 +101,9 @@ The **release image** has neither. Its keyd contains no export code, it has no a
 
 | | |
 |---|---|
+| `ARCHITECTURE.md` | How it fits together: diagrams of the services, the keys, a login, the monitor and the handover |
+| `CODELAB.md` | Step by step: build, test, build both guests, run the demo |
+| `SBOM.md` | What it is made of and links against, with licences |
 | `README.md` | Building, the source layout, the rules the code follows |
 | `demo/README.md` | The demo and baseline scripts, chapter by chapter |
 | `evidence/README.md` | The saved run and how to check it |

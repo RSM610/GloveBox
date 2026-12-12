@@ -1,0 +1,193 @@
+# Codelab: build Glovebox and run the demo yourself
+
+This takes you from a fresh clone to the full demo on two QEMU guests:
+
+- Part 1 needs nothing but Linux: build, test and check the saved evidence (about 5 minutes).
+- Parts 2 to 5 need QNX SDP 8.0: build the images and run the demo (about an hour the first time).
+
+Tested on Fedora 44 (x86_64) with QEMU 10.2 and KVM.
+
+## Part 1: build and test on Linux
+
+You need gcc or clang, make and the OpenSSL 3 development headers (`openssl-devel` on Fedora, `libssl-dev` on Debian or Ubuntu).
+
+```sh
+git clone https://github.com/RSM610/GloveBox.git
+cd GloveBox
+make -f host.mk test        # builds everything, runs every unit test; warnings are errors
+make -f host.mk tools       # gbverify, gbcarve, gbconsole in build/host-cc-none/host/
+```
+
+`make test` ends with one `PASS <suite>` line per test suite (`PASS keyd/test_keyd`, …). Optional extras:
+
+```sh
+make -f host.mk CC=clang SANITIZE=address,undefined test    # under ASan and UBSan
+sh tests/trace.sh                                           # every required test ID has a passing test
+make -f host.mk coverage                                    # line coverage, gate 80%
+```
+
+**Check the saved demo run.** `evidence/demo-run/` is a real run of the demo. Verify its audit log against the key fingerprint the car reported:
+
+```sh
+FP=d062d1afc6e4474390234abe15c61c72319c326d51905ec5a4256e3dbbc0e6d7
+build/host-cc-none/host/gbverify/gbverify -f $FP evidence/demo-run/audit.log
+```
+
+It prints `OK 12107 records, seq 1 to 12107, …`. Now change one byte of a copy and check again:
+
+```sh
+cp evidence/demo-run/audit.log /tmp/changed.log
+printf 'X' | dd of=/tmp/changed.log bs=1 seek=40000 conv=notrunc 2> /dev/null
+build/host-cc-none/host/gbverify/gbverify -f $FP /tmp/changed.log    # FAULT … at record N, exit 1
+```
+
+**See the log in the console.** gbconsole draws the vaults, the monitor, a timeline and the alerts from a verified log. Use a terminal of at least 120×35. Press `a` to switch the timeline between the records worth reading and every record, and `q` to quit.
+
+```sh
+build/host-cc-none/host/gbconsole/gbconsole -f $FP evidence/demo-run/audit.log
+```
+
+## Part 2: what you need for the guests
+
+- **QNX SDP 8.0**, installed with the QNX Software Center. A free non-commercial licence (QNX Everywhere) works. Install the Encrypted Filesystem package too (it provides libfscrypto).
+- **QEMU with KVM** (`qemu-system-x86_64`, and access to `/dev/kvm`).
+- About 2 GB of disk space for the two guests.
+
+Work in a folder that holds the repository and the two guests side by side:
+
+```text
+<work>/
+  GloveBox/     this repository
+  vm-test/      the Glovebox test image (Part 3)
+  vm-plain/     a plain QNX image, the "typical head unit" (Part 4)
+```
+
+Every command from here on assumes you have sourced the SDP's environment in that shell:
+
+```sh
+source <SDP>/qnxsdp-env.sh
+```
+
+Each guest folder needs two small scripts, which the demo calls. Save both in each guest folder and make them executable (`chmod +x start.sh ssh.sh`).
+
+`start.sh` boots the folder's image with two extra disks and ssh on `127.0.0.1:2222`:
+
+```sh
+#!/bin/sh
+# start.sh - boot this folder's QNX image in QEMU (KVM, 2 CPUs, 2 GB RAM).
+# The disks after the system disk become /dev/hd1 and /dev/hd2 on the guest.
+cd "$(dirname "$0")" || exit 1
+DISK1=vault.img DISK2=keystore.img        # vm-plain: DISK1=enc.img DISK2=plain.img
+rm -f output/qemu.out
+qemu-system-x86_64 -smp 2 --enable-kvm --cpu host -m 2G \
+  -drive file=output/disk-qemu.vmdk,if=ide,index=0,id=drv0 \
+  -drive file=$DISK1,format=raw,if=ide,index=1,id=drv1 \
+  -drive file=$DISK2,format=raw,if=ide,index=2,id=drv2 \
+  -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22 -device virtio-net-pci,netdev=net0 \
+  -pidfile output/qemu.pid -display none -kernel output/ifs.bin -serial file:output/qemu.out \
+  -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-pci,rng=rng0 \
+  -monitor none -daemonize || exit 1
+for i in $(seq 1 40); do ./ssh.sh true 2> /dev/null && { echo "VM up"; exit 0; }; sleep 2; done
+echo "VM did not come up"; exit 1
+```
+
+`ssh.sh` runs a command on the guest as root:
+
+```sh
+#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+exec ssh -i ./id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+  -o LogLevel=ERROR -o ConnectTimeout=5 -p 2222 root@127.0.0.1 "$@"
+```
+
+Both guests use port 2222, so **only one runs at a time**. Stop a guest with `kill $(cat <guest>/output/qemu.pid)`. The demo starts and stops them itself.
+
+## Part 3: build the Glovebox test image
+
+**1. Build the QNX binaries**, from the repository:
+
+```sh
+cd <work>/GloveBox
+for s in auditd vaultd keyd canaryd sentryd gbmaint; do make -f svc/$s/$s.mk ARCH=x86_64; done
+make -f apps/apps.mk ARCH=x86_64
+make -f svc/keyd/keyd.mk ARCH=x86_64 DEBUG_EXPORT=1     # the test build of keyd (see below)
+```
+
+**2. Put the configuration into a new image folder.** `apply.sh` writes the SLM start-up, the service users and the boot-image contents into `local/snippets`:
+
+```sh
+mkdir -p ../vm-test/local
+ssh-keygen -t ed25519 -N '' -f ../vm-test/id_ed25519
+image/apply.sh ../vm-test test
+cat policy/glovebox.secpol policy/glovebox-learned.secpol policy/glovebox-test-launch.secpol \
+    > ../vm-test/glovebox-test-full.secpol
+```
+
+**3. Build the image** with mkqnximage (a few minutes), and make its two Glovebox disks:
+
+```sh
+cd ../vm-test
+mkqnximage --type=qemu --arch=x86_64 --slm=yes --pathtrust=yes --secure-data=nosuid \
+    --secpol=secure --policy=$PWD/glovebox-test-full.secpol --ssh-ident=$PWD/id_ed25519.pub \
+    --data-size=512 --ram=2G --clean --noprompt
+truncate -s 256M vault.img       # /dev/hd1: the vaults
+truncate -s 1M keystore.img      # /dev/hd2: the keystore, raw
+```
+
+Add `start.sh` and `ssh.sh` from Part 2. You don't need to provision the car: the demo does that itself.
+
+**Why "test" image?** Two things in it exist only so a script can drive and check the story:
+
+- The root shell may start programs as the UI and the apps (`glovebox-test-launch.secpol`).
+- keyd writes its keys to a list (`DEBUG_EXPORT=1`), so gbcarve can show them on the keystore disk before a handover, and gone after it.
+
+The release image has neither: see "Release build" in [image/README.md](image/README.md).
+
+## Part 4: build the plain head unit
+
+This is ordinary QNX with no Glovebox: it shows what a typical head unit leaves behind.
+
+```sh
+mkdir -p <work>/vm-plain/local/snippets && cd <work>/vm-plain
+echo '[uid=0 gid=0 perms=0755] bin/mkqnx6fs=sbin/mkqnx6fs' > local/snippets/system_files.custom
+ssh-keygen -t ed25519 -N '' -f id_ed25519
+mkqnximage --type=qemu --arch=x86_64 --ssh-ident=$PWD/id_ed25519.pub --data-size=512 --ram=2G \
+    --clean --noprompt
+truncate -s 256M enc.img         # /dev/hd1: not used by the demo
+truncate -s 64M plain.img        # /dev/hd2: the head unit's data disk
+```
+
+Add `start.sh` (with `DISK1=enc.img DISK2=plain.img`) and `ssh.sh`.
+
+## Part 5: run the demo
+
+From `<work>`, in a terminal of at least 100 columns:
+
+```sh
+GloveBox/demo/demo.sh vm-test vm-plain results
+```
+
+- **It pauses after each chapter:** press Enter to go on. With `-y` it runs straight through (about 10 minutes).
+- **First, the baseline:** the plain head unit stores two drivers' data, is factory reset, and gbcarve still finds every record on its disk.
+- **Then Glovebox:** the car is provisioned, and every chapter runs with its checks: two drivers, a lost phone and the parked car's disks, a malicious app, crashes, a trace grab, an event flood, the canary killed, the handover, and the audit log.
+
+**Watch it live.** Once the car is up, the demo prints a command like `results/console.sh`. Run it in a second terminal (at least 120×35) to watch gbconsole follow the car: logins, alerts, lockdowns and the erase as they happen.
+
+**When it ends**, it prints `ALL 58 CHECKS PASSED` (or what failed) and leaves the evidence in `results/`:
+
+- `checks.txt` and `transcript.txt`: every check, and every command with its output
+- `gbcarve-*.txt`: each disk search
+- `audit.log`: the car's log
+- `frames/`: gbconsole snapshots
+
+`demo/README.md` explains each chapter and each file.
+
+## If something goes wrong
+
+| Symptom | Cause and fix |
+|---|---|
+| `start.sh`: "Could not open … resource temporarily unavailable" | That guest is already running (QEMU holds a lock on its disks). Stop it first: `kill $(cat <guest>/output/qemu.pid)`. |
+| The demo says another guest answers on port 2222 | The other guest is running. Stop it; the demo starts the one it needs. |
+| `apply.sh`: "… not built" | Run step 1 of Part 3 again: every service and app, plus the `DEBUG_EXPORT=1` keyd. |
+| Only auditd runs on the guest | The car is not provisioned (fail closed). The demo provisions it; by hand, run `gb-provision.sh --yes` and reboot. |
+| gbconsole looks broken | Make the terminal at least 120×35. |
