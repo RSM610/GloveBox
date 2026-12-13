@@ -1,3 +1,5 @@
 # False positives only: each line is one gitleaks finding checked by hand.
-# auditd_core.c: "a->key.len = GBC_ED25519_PRIV" sets a key length, not a key.
+# 13bbff3: svc/auditd/auditd_core.c line 494 assigns a length constant, not a secret.
 13bbff34df2c2cc70b9d691f94727626aa03eeec:svc/auditd/auditd_core.c:generic-api-key:494
+# 0b3c942: the earlier comment on line 2 of this file quoted that same line.
+0b3c94226c2124a25545c858f104f8571114b7ad:.gitleaksignore:generic-api-key:2
