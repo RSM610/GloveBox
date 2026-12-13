@@ -1,6 +1,6 @@
 # gbcarve (H1)
 
-Searches a raw disk image for data that must be gone: the marker strings a scenario seeded, and byte patterns such as the device secret and wrappers a debug build exports (S2). It can also report the blocks of a byte range that are not all zero (S2: after the boot-time erase, the vault and keystore partitions hold nothing else). Test: UT-H1-01 (tab 7); scenarios S2 and S4.
+Searches a raw disk image for data that must be gone: the marker strings a scenario seeded, and byte patterns such as the device secret and wrappers a debug build exports (S2). It can also report the blocks of a byte range that are not all zero (S2 uses this to show the parked car's vault disk holds written, encrypted blocks). Test: UT-H1-01 (tab 7); scenarios S2 and S4.
 
 | File | What |
 | --- | --- |

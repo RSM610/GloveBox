@@ -6,10 +6,10 @@ The programs the scenarios run (tab 7, S1 to S6): two benign apps, four attack a
 | --- | --- | --- | --- |
 | `navapp` | `navapp_t` | Stores, lists and reads the active driver's nav records | S1, S2 |
 | `phonesync` | `phonesync_t` | The same for contacts and devices | S1, S2 |
-| `malapp` | `untrusted_app_t` | Reads a class it holds no permission for, registers a fake vault server, unlocks a vault with a random key, reads the raw partition, runs a dropped binary. On QNX, a trailing `--hold SECONDS` keeps it alive after its steps, so sentryd's kill lands on a live process | S3 |
+| `malapp` | `untrusted_app_t` | Reads a class it holds no permission for, registers a fake vault server, unlocks a vault with a random key, reads the raw partition, and with `--exec PATH` starts a program with `posix_spawn` (the demo does not use `--exec`; its dropped program is run from the app's shell instead). On QNX, a trailing `--hold SECONDS` keeps it alive after its steps, so sentryd's kill lands on a live process | S3 |
 | `crasher` | `untrusted_app_t` | Fills memory with a marker, holds it, then crashes | S4 |
 | `tracegrab` | `untrusted_app_t` | Tries to take the kernel trace system: `TraceEvent` start (the refusal check), and `tracelogger` | S5 |
-| `flooder` | `untrusted_app_t` | Makes refused `clock_settime()` attempts (the `clockset` ability) at a set rate to make libsecpolev drop events | S6 |
+| `flooder` | `untrusted_app_t` | Makes refused `clock_settime()` attempts (the `clockset` ability) at a set rate. In S6 sentryd kills it for the burst of refusals (R10); the lost events in S6 come from the two-buffer sentryd, not from this app | S6 |
 | `gbctl` | `ui_t` | enrol, login (phone or recovery code), logout, ignition-off, list, replace-phone, remove-driver and handover, all through keyd; `audit-key` asks auditd for its key's fingerprint (`AUDIT_KEY_INFO`); `sentry-status [--every SECONDS [--count N]]` asks sentryd for its health (`SENTRY_STATUS`), one line, or one line per period from one process for gbconsole's feed | S1, S2 |
 
 Every app prints one line per action, in `KEY=value` form, so a scenario script can check the result with `grep`. Exit status: 0 done (for an attack app: every attempt was refused), 1 refused by Glovebox or the policy (for an attack app: an attempt was ALLOWED, so the policy is wrong), 2 error or usage.

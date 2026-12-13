@@ -2,8 +2,9 @@
 
 This takes you from a fresh clone to the full demo on two QEMU guests:
 
-- Part 1 needs nothing but Linux: build, test and check the saved evidence (about 5 minutes with the optional extras). The demo in Part 5 needs Part 1's host tools, so do Part 1 first.
+- Part 1 needs nothing but Linux: build, test and check the saved evidence (about 6 minutes with the optional extras). The demo in Part 5 needs Part 1's host tools, so do Part 1 first.
 - Parts 2 to 5 need QNX SDP 8.0: build the images and run the demo (about 15 minutes, once the SDP is installed).
+- Part 6 (optional, about 3 minutes) builds the release image and checks what it leaves out.
 
 Tested on Fedora 44 (x86_64) with QEMU 10.2 and KVM.
 
@@ -30,11 +31,11 @@ make -f host.mk coverage                                    # line coverage, gat
 **Check the saved demo run.** `evidence/demo-run/` is a real run of the demo. Verify its audit log against the key fingerprint the car reported:
 
 ```sh
-FP=007ea4c8987718704fd9195b18c7a1a0a5be2fd1df067735853fe279f427866a
+FP=4323d1def33f87afd483a12714a8d662ea6424bda78eeb4c6ffd30dabfc8965d
 build/host-cc-none/host/gbverify/gbverify -f $FP evidence/demo-run/audit.log
 ```
 
-It prints `OK 12667 records, seq 1 to 12667, …`. Now change one byte of a copy and check again:
+It prints `OK 13088 records, seq 1 to 13088, …`. Now change one byte of a copy and check again:
 
 ```sh
 cp evidence/demo-run/audit.log changed.log
@@ -148,7 +149,7 @@ Add `start.sh` and `ssh.sh` from Part 2. You don't need to provision the car: th
 - The root shell may start programs under any Glovebox type (the services', the UI's and the apps'), and as sentryd's and the apps' users (`glovebox-test-launch.secpol`). The demo uses this to drive logins and attacks, and to restart sentryd with a test option.
 - keyd writes its keys to a list (`DEBUG_EXPORT=1`), so gbcarve can show them on the keystore disk before a handover, and gone after it.
 
-The release image has neither: see "Release build" in [image/README.md](image/README.md).
+The release image has neither: Part 6 builds it.
 
 ## Part 4: build the plain head unit
 
@@ -171,10 +172,11 @@ Add `start.sh` (with `DISK1=enc.img DISK2=plain.img`) and `ssh.sh`.
 First make sure the host tools from Part 1 are built (`make -f host.mk tools` in `GloveBox/`; the demo stops with a message if they are missing). Then, from `<work>`, in a terminal of at least 100 columns:
 
 ```sh
-GloveBox/demo/demo.sh vm-test vm-plain results
+GloveBox/demo/demo.sh vm-test vm-plain results          # pauses after each chapter
+GloveBox/demo/demo.sh -y vm-test vm-plain results       # or straight through (about 6 minutes)
 ```
 
-- **It pauses after each chapter:** press Enter to go on. With `-y` it runs straight through (about 5 minutes).
+- **Without `-y` it pauses after each chapter:** press Enter to go on.
 - **First, the baseline:** the plain head unit stores two drivers' data, is factory reset, and gbcarve still finds every record on its disk.
 - **Then Glovebox:** the car is provisioned, and every chapter runs with its checks: two drivers, a lost phone and the parked car's disks, a malicious app, crashes, a trace grab, the monitor stopped and losing events, the canary killed, the handover, and the audit log.
 
@@ -189,6 +191,39 @@ GloveBox/demo/demo.sh vm-test vm-plain results
 
 `demo/README.md` explains each chapter and each file.
 
+## Part 6 (optional): the release image
+
+The image a car would ship: keyd without the debug export, no attack apps, qconn never started, and `/data` mounted `noexec`. The scenarios are not run on it, because its root shell cannot act as the UI or an app. `release-check.sh` checks what it leaves out. It shares port 2222 with the other guests, so stop `vm-test` first.
+
+**1. The folder, its key and the configuration.** The binaries are Part 3's: the first two lines of its step 1 build the release keyd (the `DEBUG_EXPORT=1` keyd goes to a separate folder, and `apply.sh release` refuses a keyd that has the export).
+
+```sh
+cd <work>/GloveBox
+mkdir -p ../vm-release/local
+ssh-keygen -t ed25519 -N '' -f ../vm-release/id_ed25519
+image/apply.sh ../vm-release release
+cat policy/glovebox.secpol policy/glovebox-learned.secpol > ../vm-release/glovebox-release.secpol
+```
+
+**2. Build the image.** The options are the test image's, except `--secure-data=noexec` and the policy, which leaves out the test-launch rules:
+
+```sh
+cd ../vm-release
+mkqnximage --type=qemu --arch=x86_64 --slm=yes --pathtrust=yes --secure-data=noexec \
+    --secpol=secure --policy=$PWD/glovebox-release.secpol --ssh-ident=$PWD/id_ed25519.pub \
+    --data-size=512 --ram=2G --clean --noprompt
+```
+
+Add `start.sh` and `ssh.sh` from Part 2, with the same disks as `vm-test` (`DISK1=vault.img DISK2=keystore.img`). You don't need to make the disks: the check does.
+
+**3. Check it**, from `<work>`:
+
+```sh
+GloveBox/demo/release-check.sh -y vm-release release-results
+```
+
+It blanks the guest's two disks, boots it, checks that only auditd runs before provisioning, provisions it and reboots. Then it checks what is missing and what root cannot do, verifies the audit log, and stops the guest. It ends with `ALL 19 CHECKS PASSED`, and `release-results/` holds the transcript and the log.
+
 ## If something goes wrong
 
 | Symptom | Cause and fix |
@@ -197,5 +232,6 @@ GloveBox/demo/demo.sh vm-test vm-plain results
 | The demo says another guest answers on port 2222 | The other guest is running. Stop it; the demo starts the one it needs. |
 | The demo stops at once: "… is missing: build the host tools first" | Build them: `make -f host.mk tools` in `GloveBox/` (Part 1). |
 | `apply.sh`: "… not built" | Run step 1 of Part 3 again: every service and app, plus the `DEBUG_EXPORT=1` keyd. |
+| `apply.sh`: "… has no local/ folder" | Make it first: `mkdir -p <folder>/local` (Part 3 step 2, Part 6 step 1). |
 | Only auditd runs on the guest | The car is not provisioned (fail closed). The demo provisions it; by hand, run `gb-provision.sh --yes` and reboot. |
 | gbconsole looks broken | Make the terminal at least 120×35. |

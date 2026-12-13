@@ -13,20 +13,20 @@ PASS driver B enrolled
 PASS driver B logged in
 PASS the navigation app lists driver B's history
 PASS driver A's history is not visible while B drives
-PASS a wrong PIN does not open driver A's vault
+PASS a wrong PIN does not open driver A's vault (keyd refuses it)
 PASS driver A logged in with the recovery code
 PASS driver A's new phone replaced the lost one
-PASS the lost phone no longer opens the vault
+PASS the lost phone no longer opens the vault (keyd refuses it)
 PASS the new phone works, and A's data is all there
 PASS driver B's history is not visible to driver A
-PASS the vault disk holds written data (not a blank disk)
+PASS the vault disk holds written data (53 nonzero 4096-byte blocks), none of it a marker
 PASS parked car: no driver data on the vault disk (it is encrypted)
 PASS parked car: no driver data on the system disk (logs, state)
 PASS parked car: the keys are on the keystore disk (what a handover must destroy)
-PASS parked car: none of the keys on the vault disk
-PASS parked car: none of the keys on the system disk
-PASS the dropped binary is refused (pathtrust)
-PASS the dropped binary never ran
+PASS parked car: none of keyd's stored secrets on the vault disk
+PASS parked car: none of keyd's stored secrets on the system disk
+PASS the dropped program is refused (the app cannot read /data: no disk-driver channel)
+PASS the dropped program never ran
 PASS the app cannot read the contacts
 PASS the app cannot pose as the vault
 PASS the app cannot read the keystore disk

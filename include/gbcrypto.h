@@ -12,7 +12,8 @@
  *   - recovery code: 32 random bytes shown as 52 Crockford base32 characters.
  *
  * Keys live in gb_key_t, a fixed-size value that gb_key_wipe() clears with
- * OPENSSL_cleanse. Services must mlock their memory (mlockall) at start.
+ * OPENSSL_cleanse. Nothing calls mlockall: QNX does not page memory out to
+ * disk, and the policy keeps the dumper away from the services (S4).
  *
  * SPDX-License-Identifier: Apache-2.0
  */

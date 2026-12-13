@@ -42,7 +42,7 @@ flowchart LR
 
 - **Every arrow is a policy rule.** Each server path has its own channel type, and the security policy names which types may connect to it. The downloaded app's type may connect to vaultd's data channel. Its requests are then checked for a permission it does not hold, refused and reported.
 - **Every request is checked twice.** First the shared checks (`lib/gbrm`): message shape, caller type, whether that type may send that command on that path. Then the service's own logic checks it again before using any field.
-- **Every service runs as its own non-root user**, and refuses a state directory or device that is not its own with no group or other access.
+- **Every service runs as its own non-root user**, and refuses a state directory or device that is not its own with no group or other access. The two boot steps are the exception: gbmaint and gb-mount run as root, before the services, because they overwrite, format and mount the disks.
 
 | Service | Job | Details |
 |---|---|---|
@@ -109,7 +109,7 @@ sentryd receives the kernel's security events through libsecpolev, plus reports 
 
 L2 and L3 act only on app processes, never on a service, a platform process or sentryd itself. A response that is not taken is logged, saying why.
 
-The 13 rules (R01–R14; R08 is not built) cover refused abilities, trace grabs, refused path attaches, refused vault access, vault administration by anyone but keyd, unexpected processes, running untrusted code, a service dying, probing bursts, event floods, lost events, a silent canary and monitoring stopping. The full table is in [svc/sentryd/README.md](svc/sentryd/README.md).
+The 13 rules (R01–R14; R08, a crash rule, was dropped) cover refused abilities, trace grabs, refused path attaches, refused vault access, vault administration by anyone but keyd, unexpected processes, running untrusted code, a service dying, probing bursts, event floods, lost events, a silent canary and monitoring stopping. The full table is in [svc/sentryd/README.md](svc/sentryd/README.md).
 
 **The monitor watches itself.** A monitor that has gone blind must not leave the vaults open:
 
@@ -160,5 +160,5 @@ vaultd waits for both gb-mount and auditd.
 
 - SLM starts the services in this order and restarts one that crashes (2 s backoff, at most 5 a minute). gbmaint runs first, so an erase finishes before any service sees the disks.
 - **Fail closed:** an unprovisioned car mounts no vault, so vaultd and keyd never start. Every vaultd and keyd start locks every vault.
-- **Pathtrust:** only the boot image is trusted. Every Glovebox binary is in it, and nothing dropped on `/data` can run under a Glovebox or app type.
+- **Pathtrust and noexec:** only the boot image is trusted, and every Glovebox binary is in it. What stops a dropped binary is `noexec` on `/data` in the release image; pathtrust alone does not stop an app that uses `posix_spawn` (`JUDGE.md`, "Limits").
 - **The policy** is hand-written for Glovebox's own types and channels, plus rules learned with `secpolgenerate` and reviewed by hand. Test images add rules that let the root shell start programs as the apps, so a script can drive the scenarios. See [policy/README.md](policy/README.md) and [image/README.md](image/README.md).

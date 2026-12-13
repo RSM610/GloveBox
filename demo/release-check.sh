@@ -3,7 +3,7 @@
 #
 #   demo/release-check.sh [-y] <release guest folder> <evidence folder>
 #
-# The release guest (a mkqnximage folder built with image/apply.sh release,
+# The release guest (a mkqnximage folder built as CODELAB.md Part 6 says,
 # with start.sh, ssh.sh, vault.img, keystore.img and output/) is booted
 # with blank Glovebox disks, checked before and after gb-provision.sh, and
 # stopped at the end. Its two disks are blanked first: anything on them is
@@ -39,7 +39,7 @@ boot() { # wait for ssh after start or reboot
 
 chapter "THE RELEASE IMAGE"
 say "The image a car would ship with: the release keyd (no debug export), no attack"
-say "apps, no remote debug agent, and nothing on /data or /tmp may run."
+say "apps, no remote debug agent, and no binary on /data or /tmp may run (noexec)."
 if guest_running "$VM"; then
     echo "the guest in $VM is running: stop it first (its disks are blanked)" >&2
     echo 2 > "$OUT/.status"

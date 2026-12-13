@@ -37,10 +37,10 @@ Exit status:
 |---|---|---|
 | Baseline | A plain head unit is factory reset, then its disk is carved | Every marker is found (`baseline/gbcarve-headunit.txt`) |
 | A new car | `gb-provision.sh`, reboot, the services come up | No `/dev/secpolgenerate` (policy enforced); the car reports its audit key (`gbctl audit-key`) and the live feed has the same one |
-| S1 | Two drivers enrol and store data | Logins; both apps' writes; B cannot read A's record; later, A's list holds none of B's; a wrong PIN is refused |
-| S2 | A lost phone: recovery code, replacement phone, then a forensic copy of the parked car | Old share refused; the vault disk holds written (non-zero) blocks, yet no markers; no markers on the system disk; the keys are on the keystore disk and on no other disk |
-| S3 | A dropped binary, then a malicious app: contacts, a fake vault attach, an unlock, a raw disk read | The binary is refused (pathtrust) and never runs; every app attempt is refused, and sentryd kills the app (exit 137) |
-| S4 | Crashes: a downloaded app (the control), the same app under the nav app's identity, then keyd with driver A logged in | The downloaded app's core is written; the nav app's identity and keyd leave no core (dumper is refused); SLM restarts keyd; the system disk has no markers or keys |
+| S1 | Two drivers enrol and store data | Logins; both apps' writes; B cannot read A's record; later, A's list holds none of B's; a wrong PIN is refused (keyd's `ecrypto`) |
+| S2 | A lost phone: recovery code, replacement phone, then a forensic copy of the parked car | Old share refused (keyd's `ecrypto`); the vault disk holds written (non-zero) blocks, yet no markers; no markers on the system disk; keyd's stored secrets (the device secret and every wrapped key) are on the keystore disk and on no other disk |
+| S3 | A dropped program (a script), then a malicious app: contacts, a fake vault attach, an unlock, a raw disk read | The program is refused and never runs (the app has no channel to the disk driver, so its shell cannot read `/data`); every app attempt is refused, and sentryd kills the app after the refused unlock (R04, exit 137). sentryd does not see the fake attach or the dropped program (R03 and R07: `JUDGE.md`, "Limits") |
+| S4 | Crashes: a downloaded app (the control), the same app under the nav app's identity, then keyd with driver A logged in | The downloaded app's core is written; the nav app's identity and keyd leave no core (dumper is refused); SLM restarts keyd; the system disk has no markers and none of keyd's stored secrets (the plaintext keys exist only in memory) |
 | S5 | A kernel trace grab | Refused; the vaults are locked afterwards (L4); a fresh login opens A's vault again |
 | S6 | sentryd stopped; then restarted with two trace buffers; an app making refused requests | With sentryd stopped the vaults are locked (vaultd's heartbeat watchdog); the two-buffer sentryd reports lost events; the app is killed for the burst of refusals (R10); A logs in again |
 | Monitor canary | canaryd is killed | The vaults are locked; SLM restarts canaryd; A logs in again |
@@ -56,7 +56,7 @@ S6's lost events come from the two-buffer setting itself, not from the app: with
 - `gbcarve-*.txt`: each carve (`gbcarve-s2-vault-nonzero.txt` is the vault disk's non-zero block report), and `baseline/` holds the baseline's carves
 - `gbverify-*.txt`, `audit.log`, `audit-records.txt`: the audit log checks
 - `frames/`: gbconsole snapshots at each chapter
-- `s2-parked/`, `after-handover/`: the disk copies that were carved, with `sha256.txt`
+- `s2-parked/`, `after-handover/`: the disk copies that were carved, with `sha256.txt`. The system disk is carved in place: `<guest>/output/disk-qemu`, the raw disk that QEMU's `disk-qemu.vmdk` points at, so it is the disk the guest writes
 - `keyd-secrets.lst`: keyd's test-build key list, as searched
 - `console.sh`: the gbconsole command for this run's key
 

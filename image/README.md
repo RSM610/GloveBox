@@ -58,11 +58,11 @@ Each service refuses a state directory or device that isn't its own with no grou
 
 | Setting | Where | Effect |
 | --- | --- | --- |
-| `--pathtrust=yes` | mkqnximage | Only the boot image (IFS) is trusted. Running or loading anything from elsewhere needs the `untrusted_exec` ability, so a binary dropped on `/data` (S3, R07) is refused for any type the policy doesn't trust. Every Glovebox binary, `libsecpolev`, `libfscrypto` and `mkqnx6fs` are therefore in the IFS. |
-| `--secure-data=nosuid` (test), `noexec` (release) | mkqnximage | `/data` (and `/tmp`, which is on it) never honours set-uid bits; in the release image nothing on it runs at all. Test images keep exec on `/data` for the unit tests and scripts. |
+| `--pathtrust=yes` | mkqnximage | Only the boot image (IFS) is trusted, and running or loading anything from elsewhere needs the `untrusted_exec` ability. Every Glovebox binary, `libsecpolev`, `libfscrypto` and `mkqnx6fs` are therefore in the IFS. Pathtrust is not what stops a dropped program (checked on both images, Dec 12): on the test image the kernel let `untrusted_app_t` start a dropped binary with `posix_spawn`, and emitted no `untrusted_exec` denial. The app's shell is refused only because the app has no channel to the disk driver. On the release image the next row stops it. |
+| `--secure-data=nosuid` (test), `noexec` (release) | mkqnximage | `/data` (and `/tmp`, which is on it) never honours set-uid bits. In the release image no binary on it runs, whoever starts it: the shell, `on`, `env` and `xargs` all get "Permission denied". A script still runs if its interpreter is named (`sh /data/x`), and root can remount `/data` with exec. Test images keep exec on `/data` for the unit tests and scripts. |
 | `nosuid,noexec` on `/data/vault` | `gb-mount.sh` | The vault holds records only |
 | `umask 022` | `profile.custom` | Files a login creates are not group- or world-writable. The services set their own modes explicitly. |
-| no `qconn` | `apply.sh release` | The release image has no remote debug agent (mkqnximage's SLM config minus qconn) |
+| qconn not started | `apply.sh release` | The release image never starts the remote debug agent (mkqnximage's SLM config minus qconn). The binary is still in the image; started by hand as root, it does not stay up |
 | no debug export | `apply.sh release` | The release keyd has no `-X`, and `apply.sh` refuses a keyd that contains it |
 
 ## Building
@@ -79,7 +79,7 @@ Then, on the target, once: `gb-provision.sh --yes`, and reboot. Until a car is p
 
 ## Release build (Dec 12)
 
-Built in its own mkqnximage folder (`vm-release/`), from a fresh QNX build of every binary. The policy is `glovebox.secpol` followed by `glovebox-learned.secpol`, without `glovebox-test-launch.secpol`. The other options are the test image's, except `--secure-data`:
+[CODELAB.md](../CODELAB.md) Part 6 has every step, including the folder, its scripts and the ssh key. Built in its own mkqnximage folder (`vm-release/`), from the QNX build of Part 3, step 1 (its release keyd; the `DEBUG_EXPORT` build goes to a separate folder). The policy is `glovebox.secpol` followed by `glovebox-learned.secpol`, without `glovebox-test-launch.secpol`. The other options are the test image's, except `--secure-data`:
 
 ```sh
 cat policy/glovebox.secpol policy/glovebox-learned.secpol > <folder>/glovebox-release.secpol
@@ -94,9 +94,9 @@ Checked on the booted guest. `demo/release-check.sh <folder> <evidence folder>` 
 - **Before `gb-provision.sh`:** only auditd runs. gb-mount refuses the blank vault partition, so vaultd, keyd, canaryd and sentryd never start (fail closed).
 - **After `gb-provision.sh` and a reboot:** all five services run under their own types, the vault is mounted, and gbmaint logs `no erase pending`.
 - **Absent:** qconn is not running (mkqnximage's `startup.sh` still has a qconn line, but the SLM configuration from `apply.sh` does not start it). There is no `/dev/secpolgenerate`, none of the attack apps or `fsencrypt`, and keyd writes no `export.list`.
-- **The root shell cannot act as the UI or an app.** `on -T ui_t …` gets "Operation not permitted", and gbctl run as root gets `eperm`. Enrolment and login therefore cannot be driven over ssh on a release image; the scenarios run on the test image, whose binaries differ only by keyd's export code.
-- **Nothing on `/data` or `/tmp` runs.** A copy of `ls` put on either gets "cannot execute - Permission denied".
-- **The audit log** copied off the car verifies whole with gbverify (2,547 records in the last run). No Glovebox service type was refused anything. The only denials were the root shell's own `mount` listing, which sentryd reported as R10 without a kill (`not an app process`).
+- **The root shell cannot act as the UI or an app.** `on -T ui_t …` gets "Operation not permitted", and gbctl run as root gets `eperm`. Enrolment and login therefore cannot be driven over ssh on a release image; the scenarios run on the test image, whose binaries differ only by keyd's export code. Neither refusal is a policy denial in the log: gbctl's `eperm` comes from auditd's own caller check, and the refused `on -T` produced no refused-ability event.
+- **No binary on `/data` or `/tmp` runs.** A copy of `ls` put on either gets "cannot execute - Permission denied". (A script still runs through `sh`, and root can remount `/data` with exec: see Hardening.)
+- **The audit log** copied off the car verifies whole with gbverify (2,600 records in the saved run; the count varies by run). No Glovebox service type was refused anything. The only denials were the root shell's own `mount` listing, which sentryd reported as R10 without a kill (`not an app process`).
 
 ## Checked on the target
 

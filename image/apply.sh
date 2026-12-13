@@ -68,7 +68,8 @@ done
 # The boot image (IFS): the Glovebox binaries, their scripts and the
 # libraries they load that the image does not already put there. With
 # pathtrust on, only the IFS is trusted, so everything Glovebox runs comes
-# from here, and anything dropped on /data is untrusted (R07).
+# from here, and anything dropped on /data is untrusted (noexec on /data
+# in the release image is what stops it running: JUDGE.md, "Limits").
 {
     echo "# Written by GloveBox/image/apply.sh ($MODE, $ARCH): Glovebox in the boot image."
     for b in $SERVICES $APPS; do
@@ -115,13 +116,18 @@ if [ "$MODE" = test ]; then
 else
     POLICIES="policy/glovebox.secpol policy/glovebox-learned.secpol"
 fi
+if [ "$MODE" = test ]; then
+    PART=3 THEN="Then provision the car once: gb-provision.sh --yes; shutdown -S reboot (demo/demo.sh does this itself)."
+else
+    PART=6 THEN="Then add start.sh and ssh.sh (CODELAB.md, Part 2) and run demo/release-check.sh: it provisions and checks the image."
+fi
 cat <<EOF
 apply.sh: $MODE configuration written to $SNIP.
-Build the image (CODELAB.md, Part 3), after sourcing qnxsdp-env.sh:
+Build the image (CODELAB.md, Part $PART), after sourcing qnxsdp-env.sh:
   cat $POLICIES > $VM/glovebox-$MODE.secpol
   cd $VM && mkqnximage --type=qemu --arch=$ARCH --slm=yes --pathtrust=yes --secure-data=$SECDATA \\
-      --secpol=secure --policy=\$PWD/glovebox-$MODE.secpol --ssh-ident=<key>.pub \\
+      --secpol=secure --policy=\$PWD/glovebox-$MODE.secpol --ssh-ident=\$PWD/id_ed25519.pub \\
       --data-size=512 --ram=2G --clean --noprompt
-Then provision the car once: gb-provision.sh --yes; shutdown -S reboot (demo/demo.sh does this itself).
+$THEN
 To learn the policy again instead, see policy/README.md (stage 1 builds with --secpol=open).
 EOF

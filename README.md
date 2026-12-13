@@ -17,9 +17,11 @@ You need gcc or clang, make and the OpenSSL 3 headers (`libssl-dev` on Debian or
 ```sh
 make -f host.mk test                              # gcc, warnings are errors (objects in build/host-cc-none/)
 make -f host.mk CC=clang SANITIZE=address,undefined test
-sh tests/trace.sh build/test-results              # every required test ID passed
+sh tests/trace.sh                                 # every required test ID passed
 make -f host.mk coverage                          # line coverage of the portable code in lib/, svc/, host/, apps/ (not the QNX-only *_main.c, main.c, *_qnx.c), gate 80%
-make -f host.mk CC=clang fuzz                     # libFuzzer targets + seeds
+make -f host.mk CC=clang fuzz                     # libFuzzer targets + seeds; run each for 60 s:
+for t in build/fuzz/fuzz_*; do n=$(basename $t); mkdir -p build/fuzz/corpus/$n
+  $t -max_total_time=60 -max_len=4300 build/fuzz/corpus/$n build/fuzz/seeds/$n; done
 make -f host.mk tools                             # host tools: build/host-cc-none/host/{gbverify,gbcarve,gbconsole}/...
 ```
 
@@ -81,7 +83,7 @@ The identity file is two lines: the device id as 32 lowercase hex digits, and th
 
 ## Rules the code follows
 
-- C11 everywhere, tests included. POSIX `sh` only for CI glue.
+- C11 everywhere, tests included. POSIX `sh` for the scripts, and Python 3 for the stage-1 policy review (`policy/stage1/`) and the demo's tamper step.
 - Fail closed: any error leaves vaults locked.
 - Signatures and hashes cover serialized bytes, never raw struct memory.
 - Every test carries its requirement ID; CI fails if a required ID has no passing test.

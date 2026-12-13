@@ -6,12 +6,13 @@
  *   gbmaint -k <keystore partition> -V <vault partition> -m <vault mountpoint>
  *           -i <identity file> -n <note file> [-M <mkqnx6fs>]
  *
- * The start-up script runs it once, as gbmaint_t, before SLM starts any
- * service and before the vault partition is mounted. It exits 0 when no
+ * SLM runs it once, first (component gb-gbmaint, type gbmaint_t), before
+ * any service and before the vault partition is mounted. It exits 0 when no
  * erase is pending or one ran to the end, and 1 when one could not finish:
  * the note keeps the last finished step, the next boot resumes it, and
- * keyd refuses everything meanwhile (fail closed). The start-up goes on
- * either way.
+ * keyd refuses everything meanwhile (fail closed). SLM starts the other
+ * components only once it has exited 0 (slm.custom), so a failed erase
+ * also stops the start-up (fail closed).
  *
  * QNX facts used: mkqnx6fs -q (target.fs.qnx6fs, /system/bin in our image,
  * S1-10: it works on the raw partition before it is mounted).

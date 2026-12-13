@@ -1,32 +1,32 @@
- GLOVEBOX  VERIFIED 5183 records, seq 1-5183, auditd boot 1   key 007ea4c898771870... pinned
+ GLOVEBOX  VERIFIED 5474 records, seq 1-5474, auditd boot 1   key 4323d1def33f87af... pinned
 +- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
-| State     locked, no driver logged in                                   || Live      HEALTHY, 0 s ago                                              |
-| Owner     driver 1                                                      ||           lockdown off  alerts 0  canary 63.1s  drops 0                 |
+| State     locked, no driver logged in                                   || Live      HEALTHY, 1 s ago                                              |
+| Owner     driver 1                                                      ||           lockdown off  alerts 0  canary 105.2s  drops 0                |
 | Enrolled  2 drivers (1 2)                                               || From log  HEALTHY                                                       |
 | Failed    2 logins this boot (2 in the log)                             ||                   this boot  whole log                                  |
 | Erase     none in this log                                              || Lost/gaps               0/0        0/0                                  |
-| Last      4696 INFO IGNITION_OFF gbctl[ui_t]: vault locked              || Canary misses             0          0                                  |
+| Last      4779 INFO IGNITION_OFF gbctl[ui_t]: vault locked              || Canary misses             0          0                                  |
 |                                                                         || L3 kills                  0          0                                  |
 |                                                                         || L4 lockdowns              0          0                                  |
 |                                                                         || Restart limits            0          0                                  |
 +-------------------------------------------------------------------------++-------------------------------------------------------------------------+
 +- Timeline (worth reading) -------------------------------------------------------------++- Alerts (0 this boot, 0 in the log) ---------------------+
-|      1     1.3s INFO     GENESIS           auditd  auditd[auditd_t]: audit signing key || no alerts                                                |
+|      1     2.0s INFO     GENESIS           auditd  auditd[auditd_t]: audit signing key || no alerts                                                |
 | ---- boot 1 -------------------------------------------------------------------------- ||                                                          |
-|      2     1.3s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 1, af ||                                                          |
-|      3     1.4s INFO     SELF_LOCK         vaultd  start: every vault locked until the ||                                                          |
-|    533     6.6s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per ||                                                          |
-|   2389    21.9s LOW      ENROL             keyd    gbctl[ui_t] pid 905255: owner       ||                                                          |
-|   2573    23.3s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 962598: phone       ||                                                          |
-|   2574    23.3s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 213012: cleared by ||                                                          |
-|   3024    26.1s LOW      ENROL             keyd    gbctl[ui_t] pid 1097768: driver     ||                                                          |
-|   3251    27.5s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1175591: phone      ||                                                          |
-|   3915    31.1s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1376294: phone wrap ||                                                          |
-|   4108    34.9s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1433638: recovery c ||                                                          |
-|   4289    36.3s MEDIUM   WRAPPER_REPLACED  keyd    gbctl[ui_t] pid 1490983: phone wrap ||                                                          |
-|   4509    37.7s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1560614: phone wrap ||                                                          |
-|   4688    39.1s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1617959: phone      ||                                                          |
-|   4696    39.1s INFO     IGNITION_OFF      keyd    gbctl[ui_t] pid 1658915: vault lock ||                                                          |
+|      2     2.0s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 1, af ||                                                          |
+|      3     2.0s INFO     SELF_LOCK         vaultd  start: every vault locked until the ||                                                          |
+|    541     7.2s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per ||                                                          |
+|   2460    22.8s LOW      ENROL             keyd    gbctl[ui_t] pid 921638: owner       ||                                                          |
+|   2645    24.5s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 978983: phone       ||                                                          |
+|   2646    24.5s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 213012: cleared by ||                                                          |
+|   3103    28.0s LOW      ENROL             keyd    gbctl[ui_t] pid 1114152: driver     ||                                                          |
+|   3333    29.7s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1191975: phone      ||                                                          |
+|   3990    33.8s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1392678: phone wrap ||                                                          |
+|   4184    38.2s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1450022: recovery c ||                                                          |
+|   4367    39.8s MEDIUM   WRAPPER_REPLACED  keyd    gbctl[ui_t] pid 1507367: phone wrap ||                                                          |
+|   4592    41.5s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1576999: phone wrap ||                                                          |
+|   4771    43.3s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1634342: phone      ||                                                          |
+|   4779    43.3s INFO     IGNITION_OFF      keyd    gbctl[ui_t] pid 1675299: vault lock ||                                                          |
 |                                                                                        ||                                                          |
 |                                                                                        ||                                                          |
 |                                                                                        ||                                                          |
@@ -37,4 +37,4 @@
 |                                                                                        ||                                                          |
 |                                                                                        ||                                                          |
 +----------------------------------------------------------------------------------------++----------------------------------------------------------+
- q quit   a show every record   timeline: 5168 routine records hidden
+ q quit   a show every record   timeline: 5459 routine records hidden

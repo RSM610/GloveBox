@@ -26,7 +26,7 @@ Keys: `q` quits, `a` switches the timeline between the records worth reading and
 ## Live, against the QEMU guest
 
 ```
-host/gbconsole/feed.sh ../vm-policy /tmp/gbfeed 2      # prints the gbconsole command line
+host/gbconsole/feed.sh ../vm-test /tmp/gbfeed 2      # prints the gbconsole command line
 build/host-cc-none/host/gbconsole/gbconsole -f <fingerprint> -S /tmp/gbfeed/status /tmp/gbfeed/audit.log
 ```
 

@@ -29,6 +29,8 @@ The core sees only normalized inputs (`sentry_in_t`), introspection snapshots an
 | R13 canary missed | no canary event for a period | MEDIUM at 1 (SUSPECT), CRITICAL at 2 (BLIND) | L1 and a libsecpolev flush, then L4 |
 | R14 monitoring stopped | libsecpolev not running: `secpolev_init` failed (EBUSY: the trace is taken) or monitoring ended | CRITICAL | L4; `secpolev_init` retried every period |
 
+**R03 and R07 on QNX (checked Dec 12, test image, with `secpolmonitor`):** neither fires, and both are unit-tested only. An app's attach of a path is refused for the `pathspace` ability before the path rule is checked, and libsecpolev reports no `pathspace` event (used or denied), so neither R03 nor R01 sees it. The kernel emitted no `untrusted_exec` denial in any test: on the test image an app's `posix_spawn` of a dropped binary is allowed, and its shell's exec is refused for the disk-driver channel instead (`JUDGE.md`, "Limits").
+
 Rules the code keeps:
 
 - Each input fires at most one of R01-R07; R10 and R11 are counted on top. Inputs that fire nothing are logged at L0, except an ability that `auditd_t` or `sentryd_t` used and was allowed. Those are counted for R11 but not logged, because each record makes auditd identify its sender, and logging that use would log itself. On QNX that loop ran at up to 2,000 records a second (results11). Their denials are logged as for any type.
@@ -121,5 +123,7 @@ All three are required. F comes from the benchmark (tab 6); there is no built-in
 - To check in spike (rule 23; the test plan's round 4): that `debug_process_t` has `type_id` on 8.0 (documented for 7.1), the position of the type id after the groups in `ConnectClientInfoExt`, that `secpolev_init` runs again after `SECPOLEV_EVENT_END`, that a process read at its create pulse already has its own type (not its parent's), that create and death notification needs no extra ability, and that the two paths of one channel and the canary path get the policy's channel types.
 
 ## Not built
+
+R08 (a crash, as reported by a Glovebox dump handler) was dropped together with that handler: QNX's own dumper is kept away from driver data by the policy instead (S4).
 
 R15 (login brute force) is in tab 6 but not in the tab 0 baseline, so it is not built; keyd's own back-off covers it.

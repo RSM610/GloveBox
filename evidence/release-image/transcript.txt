@@ -1,7 +1,7 @@
 
 ==== THE RELEASE IMAGE ====
 The image a car would ship with: the release keyd (no debug export), no attack
-apps, no remote debug agent, and nothing on /data or /tmp may run.
+apps, no remote debug agent, and no binary on /data or /tmp may run (noexec).
 
 Blank disks: gb-mount refuses the unformatted vault partition, so only auditd runs.
 car# pidin -f a_n | grep -E '(auditd|vaultd|keyd|canaryd|sentryd)_t'
@@ -63,9 +63,9 @@ sh: /data/rc-ls: cannot execute - Permission denied
    PASS it does not run from /data
 
 ==== THE AUDIT LOG ====
-host$ <work>/GloveBox/build/host-cc-none/host/gbverify/gbverify -u <evidence>/audit.log
-OK 2547 records, seq 1 to 2547, key fdabb3b8dd4e7324883ae80a970744b5ab4cf7879b7222751e9afe24f9d39413 (unpinned: compare it with the car's AUDIT_KEY_INFO)
+host$ <work>/GloveBox/build/host-cc-none/host/gbverify/gbverify -u rel16/audit.log
+OK 2600 records, seq 1 to 2600, key 6d5b25e087bf8e79d22ca6fc7bc47a02f3299d647b54dc7bb52de1523fc89896 (unpinned: compare it with the car's AUDIT_KEY_INFO)
    PASS the audit log verifies whole
    PASS no Glovebox service was refused anything
 
-ALL 19 CHECKS PASSED  (evidence in <evidence>)
+ALL 19 CHECKS PASSED  (evidence in rel16)

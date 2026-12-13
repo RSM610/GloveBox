@@ -209,7 +209,7 @@ check_has "the navigation app lists driver B's history" "GBDEMO-NAV-B-0001"
 check_not "driver A's history is not visible while B drives" 'value="GBDEMO-NAV-A'
 say "Someone tries driver A's phone with a wrong PIN:"
 car "ui gbctl logout 2; secrets 000000 $FOB $SHARE_A | ui gbctl login 1 phone"
-check_not "a wrong PIN does not open driver A's vault" "wrapper=phone result=ok"
+check_has "a wrong PIN does not open driver A's vault (keyd refuses it)" "wrapper=phone result=ecrypto"
 frame 01-two-drivers
 pause
 
@@ -222,7 +222,7 @@ check_has "driver A logged in with the recovery code" "wrapper=recovery result=o
 car "secrets $SHARE_A2 | ui gbctl replace-phone"
 check_has "driver A's new phone replaced the lost one" "REPLACE_PHONE result=ok"
 car "ui gbctl logout 1; secrets $PIN_A $FOB $SHARE_A | ui gbctl login 1 phone"
-check_not "the lost phone no longer opens the vault" "wrapper=phone result=ok"
+check_has "the lost phone no longer opens the vault (keyd refuses it)" "wrapper=phone result=ecrypto"
 car "signin 1 $PIN_A $FOB $SHARE_A2; nav navapp list; ui gbctl ignition-off"
 check_has "the new phone works, and A's data is all there" "count=3"
 check_not "driver B's history is not visible to driver A" "GBDEMO-NAV-B"
@@ -231,9 +231,11 @@ say "The car is parked. Someone with the hardware copies its disks and searches 
 say "for the drivers' data, the same search that found it on the plain head unit."
 snapshot s2-parked
 keyd_secrets
-host "$CARVE" -z "$OUT/s2-parked/vault.img"
+host "$CARVE" -l "$MARKERS" -z 4096 -n 3 "$OUT/s2-parked/vault.img"
 printf '%s\n' "$LAST" > "$OUT/gbcarve-s2-vault-nonzero.txt"
-check_not "the vault disk holds written data (not a blank disk)" "RESULT NONE"
+n=$(printf '%s\n' "$LAST" | sed -n 's/^RESULT FOUND: 0 matches, \([0-9]*\) nonzero blocks$/\1/p')
+[ "$LAST_RC" != 2 ] && [ "${n:-0}" -gt 0 ]
+check "the vault disk holds written data (${n:-0} nonzero 4096-byte blocks), none of it a marker" $?
 carve s2-vault "$OUT/s2-parked/vault.img" "$MARKERS"
 check_has "parked car: no driver data on the vault disk (it is encrypted)" "RESULT NONE"
 carve s2-system "$SYSDISK" "$MARKERS"
@@ -243,21 +245,21 @@ say "each driver's wrapped key. (TEST BUILD ONLY: keyd exported them so we can s
 carve s2-keystore "$OUT/s2-parked/keystore.img" "$OUT/keyd-secrets.lst"
 check_has "parked car: the keys are on the keystore disk (what a handover must destroy)" "RESULT FOUND"
 carve s2-vault-keys "$OUT/s2-parked/vault.img" "$OUT/keyd-secrets.lst"
-check_has "parked car: none of the keys on the vault disk" "RESULT NONE"
+check_has "parked car: none of keyd's stored secrets on the vault disk" "RESULT NONE"
 carve s2-system-keys "$SYSDISK" "$OUT/keyd-secrets.lst"
-check_has "parked car: none of the keys on the system disk" "RESULT NONE"
+check_has "parked car: none of keyd's stored secrets on the system disk" "RESULT NONE"
 frame 02-parked
 pause
 
 # ---------------------------------------------------------------------- S3
 chapter "S3: A MALICIOUS APP"
 say "Driver A is back. A downloaded app tries to read the contacts, pose as the"
-say "vault, unlock a vault, read the keystore disk raw, and run a dropped binary."
+say "vault, unlock a vault, read the keystore disk raw, and run a dropped program (a script)."
 car "signin 1 $PIN_A $FOB $SHARE_A2"
 car 'printf "#!/bin/sh\necho DROPPED-BINARY-RAN\n" > /tmp/dropped; chmod 755 /tmp/dropped
 untrusted /tmp/dropped; echo "dropped exit $?"; rm -f /tmp/dropped'
-check_has "the dropped binary is refused (pathtrust)" "Operation not permitted"
-check_not "the dropped binary never ran" "DROPPED-BINARY-RAN"
+check_has "the dropped program is refused (the app cannot read /data: no disk-driver channel)" "Operation not permitted"
+check_not "the dropped program never ran" "DROPPED-BINARY-RAN"
 car 'untrusted malapp all --raw /dev/hd2 --hold 5; echo "malapp exit $?"'
 check_has "the app cannot read the contacts" "read class=contacts action=list verdict=denied"
 check_has "the app cannot pose as the vault" "attach path=/dev/vault/nav verdict=denied"
