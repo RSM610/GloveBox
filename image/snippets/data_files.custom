@@ -3,8 +3,13 @@
 # their uid). /data/glovebox itself and the gbmaint note directory are
 # root's and world-searchable: auditd reads gbmaint's note, keyd and vaultd
 # read the identity file (0644, written by provisioning and gbmaint).
-# log/ is sticky and world-writable, like /tmp: SLM may open a
-# service's log after switching to its user.
+# log/ is sticky and world-writable, like /tmp: SLM opens each service's
+# stdout/stderr log after switching to that service's user (confirmed Dec
+# 13: a root-owned 0755 log/ stops every non-root service from starting),
+# so the dir must be writable by all of them. The sticky bit still stops
+# one user removing or replacing another's log, and SLM opens the five
+# service logs in boot order before any app or untrusted process runs, so
+# nothing is there to pre-plant a symlink; the logs carry no secrets.
 [uid=0 gid=0 dperms=755 type=dir] glovebox
 [uid=0 gid=0 dperms=755 type=dir] glovebox/gbmaint
 [uid=0 gid=0 dperms=1777 type=dir] glovebox/log

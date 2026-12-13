@@ -18,7 +18,7 @@ Five services, each started by SLM under its own security type and its own non-r
 
 | Service | Job |
 |---|---|
-| **vaultd** | One vault per driver. Each vault is its own Power-Safe encryption domain, record names are keyed hashes and values are sealed. Only the driver at the wheel is unlocked, and only while the monitor is healthy. |
+| **vaultd** | One vault per driver. Each vault is its own Power-Safe encryption domain, record names are keyed hashes and values are sealed. Only the driver at the wheel is unlocked, and only while the monitor's heartbeat is fresh (a stale heartbeat locks every vault; a merely degraded "suspect" one does not block logins). |
 | **keyd** | The keystore. A driver logs in with a PIN and a share held on their phone, plus the car's key fob ID when there is one. The keystore's device secret is mixed in as a salt, and a handover replaces it. A recovery code replaces a lost phone. Wrong PINs are counted and lock the driver out. |
 | **auditd** | A signed (Ed25519), hash-chained security log. `gbverify` checks a copy off the car: with the audit key's fingerprint (`-f`) it catches any changed, inserted, removed or reordered record. A log cut short at the end is caught only against auditd's anchor file (`-a`) or a state file from an earlier check (`-s`). |
 | **sentryd** | The monitor, built on libsecpolev. It watches the kernel's security events against 13 rules (R01–R14; R08, a crash rule for a Glovebox dump handler, was dropped with that handler) and responds in levels: log (L0), alert (L1), pause the app (L2), kill the app (L3), lock every vault (L4). |
@@ -30,7 +30,7 @@ Host tools (Linux, no QNX needed): **gbverify** checks a copy of the audit log, 
 
 ## What the demo proves
 
-`demo/demo.sh` runs the whole story on the QEMU test image. What each chapter claims is a scripted PASS/FAIL check, and the evidence is saved. In the run in [evidence/demo-run/](evidence/demo-run/checks.txt), **73 of 73 checks passed**.
+`demo/demo.sh` runs the whole story on the QEMU test image. What each chapter claims is a scripted PASS/FAIL check, and the evidence is saved. In the run in [evidence/demo-run/](evidence/demo-run/checks.txt), **74 of 74 checks passed**.
 
 | Chapter | What happens | Shown by |
 |---|---|---|
@@ -38,7 +38,7 @@ Host tools (Linux, no QNX needed): **gbverify** checks a copy of the audit log, 
 | A new car | Provisioning, then all five services start under their types; the policy-learning tool is absent | `checks.txt` |
 | S1 Two drivers | Each driver sees only their own data (checked both ways); a wrong PIN is refused | `transcript.txt` |
 | S2 Lost phone, parked car | Recovery code, new phone, old phone refused. The vault disk holds written blocks, yet the parked car's vault and system disks hold no driver data and none of keyd's stored secrets (the device secret and every wrapped key); those are on the keystore disk | `gbcarve-s2-*.txt` |
-| S3 Malicious app | A dropped program does not run (the app cannot read `/data`); the app's contacts read, fake vault, unlock and raw disk read are refused, and sentryd kills it after the refused unlock (R04). See "Limits" for what sentryd does not see | `transcript.txt` |
+| S3 Malicious app | A dropped program does not run (the app cannot read `/data`); the app's contacts read, fake vault, unlock and raw disk read are refused, and sentryd kills it after the refused contacts read (R04); the unlock never reaches vaultd (the app may not even connect to its channel). See "Limits" for what sentryd does not see | `transcript.txt` |
 | S4 Crashes | A downloaded app's crash is core-dumped (the control); the nav app's identity and keyd leave no core; no driver data and none of keyd's stored secrets reach the disk. The plaintext keys exist only in memory, and only the stored secrets and the driver data are searched for | `gbcarve-s4-*.txt` |
 | S5 Trace grab | Taking the kernel trace is refused and sentryd locks every vault (L4); a fresh login opens the driver's vault again | `transcript.txt` |
 | S6 Monitor stopped, then losing events | With sentryd stopped, vaultd locks every vault by itself. A sentryd given too few trace buffers loses events, reports the drop gap (R12) and orders a lockdown. An app making refused requests is killed for the burst (R10) | `transcript.txt`, `audit-records.txt` |
@@ -54,14 +54,14 @@ Host tools (Linux, no QNX needed): **gbverify** checks a copy of the audit log, 
 make -f host.mk test        # every unit test, warnings as errors
 make -f host.mk tools       # gbverify, gbcarve, gbconsole
 build/host-cc-none/host/gbverify/gbverify \
-    -f 4323d1def33f87afd483a12714a8d662ea6424bda78eeb4c6ffd30dabfc8965d evidence/demo-run/audit.log
+    -f dca4a98342855dda4dde1862ffcef73764903a92de8dd5370a10c375ea1f0787 evidence/demo-run/audit.log
 ```
 
-The last command verifies the demo car's audit log, all 13,088 records. To see the same log in the console, run gbconsole with the same `-f` fingerprint:
+The last command verifies the demo car's audit log, all 13,062 records. To see the same log in the console, run gbconsole with the same `-f` fingerprint:
 
 ```sh
 build/host-cc-none/host/gbconsole/gbconsole \
-    -f 4323d1def33f87afd483a12714a8d662ea6424bda78eeb4c6ffd30dabfc8965d evidence/demo-run/audit.log
+    -f dca4a98342855dda4dde1862ffcef73764903a92de8dd5370a10c375ea1f0787 evidence/demo-run/audit.log
 ```
 
 **The full demo (QNX SDP 8.0 needed).** No prebuilt image is published. [CODELAB.md](CODELAB.md) builds both guests step by step; then run (about 6 minutes unattended):
@@ -78,7 +78,7 @@ Leave out `-y` to step through it with Enter. `demo/README.md` has the details.
 - Line coverage of 93.75% of the portable code (gate 80%). The QNX-only files (`*_main.c`, `main.c`, `*_qnx.c`, about 3,450 of 15,600 lines) are not in it; they are exercised by the demo on QNX.
 - libFuzzer targets for the wire codec, the access checks, the audit log format and the crypto layer.
 - A trace check that every required test ID has a passing test.
-- 14 of the 18 unit-test suites also run on the QNX target, under the secure test policy (`policy/learn-tests.sh`; the other 4 are the host tools and gbsvc, which is linked into the QNX services but has host tests only). The last run, 354 tests and 0 failures, is in `evidence/qnx-unit-tests.txt`.
+- 14 of the 18 unit-test suites also run on the QNX target, under the secure test policy (`policy/learn-tests.sh`; the other 4 are the host tools and gbsvc, which is linked into the QNX services but has host tests only). The last run, 355 tests and 0 failures, is in `evidence/qnx-unit-tests.txt`.
 
 ## Test image and release image
 
@@ -87,7 +87,7 @@ The demo runs on a **test image**. Two things make it a test image, and both exi
 - The root shell may start programs under any Glovebox type (the services', the UI's and the apps') and as sentryd's and the apps' users (`on -T … -u …`). The script uses this to drive logins and attacks over ssh, and to restart sentryd with a test option in S6.
 - keyd writes its keys to a debug list, so gbcarve can show the keys on the keystore disk before a handover and gone after it. This code is compiled only into test builds.
 
-The **release image** has neither. Its keyd contains no export code, it has no attack apps and no policy-learning tool, and qconn is never started (the binary is in the image; starting it as root fails). `/data` is mounted `noexec`, so no binary dropped there runs, whoever starts it. [CODELAB.md](CODELAB.md) Part 6 builds it, and `demo/release-check.sh` checks it: **19 of 19 checks passed** (`evidence/release-image/`; notes in `image/README.md`, "Release build"). On it, the root shell cannot act as the UI or an app. That is why the scenarios are not driven on it, and why the forensic results (S2, S4, the handover) are shown on the test image only.
+The **release image** has neither. Its keyd contains no export code, it has no attack apps and no policy-learning tool, and qconn is never started (the binary is in the image, but started by hand as root it does not stay up). `/data` is mounted `noexec`, so no binary dropped there runs, whoever starts it. [CODELAB.md](CODELAB.md) Part 6 builds it, and `demo/release-check.sh` checks it: **19 of 19 checks passed** (`evidence/release-image/`; notes in `image/README.md`, "Release build"). On it, the root shell cannot act as the UI or an app. That is why the scenarios are not driven on it, and why the forensic results (S2, S4, the handover) are shown on the test image only.
 
 ## Limits, stated plainly
 
@@ -97,6 +97,8 @@ The **release image** has neither. Its keyd contains no export code, it has no a
 - **Crash dumps:** on the test image, QNX's dumper may write a core file for downloaded apps (UID 123). It may not read the apps that get driver data, or the Glovebox services.
 - **What stops a dropped program.** On the release image, `noexec` on `/data`. Pathtrust alone does not stop an app: on the test image, where `/data` keeps exec for the unit tests, the app's shell cannot read `/data` at all (it has no channel to the disk driver), but an app that starts a dropped binary itself with `posix_spawn` runs it. On the release image a root shell can still run a script by naming its interpreter (`sh /data/x`), or remount `/data` with exec; root keeps its mount rights.
 - **R03 and R07 do not fire on QNX.** They are unit-tested only. The attacks they look for are refused in S3, but sentryd never sees the refusals. An app's fake-vault attach is refused for the `pathspace` ability, and libsecpolev reports no `pathspace` event at all (used or denied), so the path rule is never reached. The kernel emitted no `untrusted_exec` denial in any test.
+- **An attacker's MEDIUM refusals can be rate-capped.** sentryd keeps at most ten MEDIUM-or-lower records a second per source; past that it writes one "N records suppressed" line (`svc/sentryd/README.md`). In S3 malapp's refused unlock and raw-disk read were folded into such a count, and the connect refusal behind `gbctl`-as-root's `eperm` can be too. The kept record of the kill (R04) and every higher-severity event are never capped.
+- **The forensic carves have no positive control in the demo.** The system-disk searches (S2, S4, the handover) return `NONE`; the only in-run proof that the carve tool finds markers when they are present is the baseline, which carves a different disk. The marker `GBDEMO-APPMEM` that S4 writes into a downloadable app's core is deliberately left out of `markers.lst`, so it is not used to calibrate these searches.
 - **Scenario numbering:** the canary chapter has no scenario number of its own.
 
 ## Where to read more

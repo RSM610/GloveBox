@@ -49,3 +49,25 @@ allow pipe_t__run self:ability {
     channel_connect:devb_t
     iofunc/exec
 };
+
+# ---- qconn_t: mkqnximage's remote debug agent, test images only ----
+# The test image starts qconn (mkqnximage's own SLM entry); the release
+# image strips it (apply.sh) and leaves this file out, so these grants -
+# pathspace, prot_exec/map_fixed, untrusted_exec and xprocess_debug/
+# mem_read over process 29 - never reach a car. Learned in stage 1
+# (results12). qconn_t itself is declared in glovebox-learned.secpol.
+allow_attach qconn_t {
+    /dev/profiler
+};
+allow qconn_t self:ability {
+    nonroot
+    pathspace
+    prot_exec
+    map_fixed
+    public_channel
+    channel_connect:devb_t,io_sock_t
+    xprocess_debug:29
+    xprocess_mem_read:0,29
+    untrusted_exec
+    network/jailroot
+};

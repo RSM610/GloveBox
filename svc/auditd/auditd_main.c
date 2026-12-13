@@ -50,6 +50,8 @@ static gbsvc_stats_t g_stats; /* g_core_lock */
 
 static slog2_buffer_t g_slog;
 static bool g_slog_ok;
+static bool
+    g_started_ok; /* init verified the log: a later break is runtime, exit so SLM restarts */
 
 /* refusals shown this second, and those not shown: g_core_lock */
 static uint64_t g_ref_window_ns;
@@ -156,7 +158,20 @@ static void *tick_thread(void *arg)
         gbq_lock(&g_core_lock);
         auditd_tick(&g_core);
         refusals_tick();
+        const bool broke = g_core.broken;
         gbq_unlock(&g_core_lock);
+        /* A break AFTER a good start is a runtime I/O failure (an fsync that
+         * failed), not a bad log. Exit so SLM restarts auditd; its resume
+         * path re-verifies and truncates a torn tail. A start that failed
+         * leaves g_started_ok false and keeps serving, to report via
+         * KEY_INFO. */
+        if (broke && g_started_ok) {
+            if (g_slog_ok)
+                (void)slog2f(g_slog, 0, SLOG2_CRITICAL,
+                             "log broken at runtime, exiting for restart");
+            (void)fputs("auditd: log broken at runtime, exiting for restart\n", stderr);
+            _exit(1);
+        }
     }
     return NULL;
 }
@@ -227,6 +242,7 @@ int main(int argc, char **argv)
     env.erase_note_path = args.erase_note;
     gbq_lock(&g_core_lock);
     st = auditd_init(&g_core, &env);
+    g_started_ok = st == GB_OK;
     gbq_unlock(&g_core_lock);
     /* A start that fails (a log that does not verify, a missing anchor)
      * leaves auditd refusing appends but still serving: the refusals and

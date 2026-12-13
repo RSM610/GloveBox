@@ -65,6 +65,18 @@ done
     echo "#define __GB_SENTRYD_EXTRA__"
 } > "$SNIP/definitions.custom"
 
+# sentryd's baseline. The test image ships policy/sentry_baseline.conf as
+# is; the release image drops the two test-only start types (test_t, the
+# unit tests; user_root_t, the root ssh shell) so that on a car a root
+# shell or a test process is an unexpected type and fires R06.
+if [ "$MODE" = test ]; then
+    BASELINE=$REPO/policy/sentry_baseline.conf
+else
+    BASELINE=$SNIP/sentry_baseline.conf
+    grep -vE '^start (test_t|user_root_t)$' \
+        "$REPO/policy/sentry_baseline.conf" > "$BASELINE"
+fi
+
 # The boot image (IFS): the Glovebox binaries, their scripts and the
 # libraries they load that the image does not already put there. With
 # pathtrust on, only the IFS is trusted, so everything Glovebox runs comes
@@ -78,7 +90,7 @@ done
     echo "[uid=0 gid=0 perms=0555] keyd=$KEYD"
     echo "[uid=0 gid=0 perms=0555] gb-mount.sh=$IMG/gb-mount.sh"
     echo "[uid=0 gid=0 perms=0555] gb-provision.sh=$IMG/gb-provision.sh"
-    echo "[uid=0 gid=0 perms=0444] sentry_baseline.conf=$REPO/policy/sentry_baseline.conf"
+    echo "[uid=0 gid=0 perms=0444] sentry_baseline.conf=$BASELINE"
     echo "[uid=0 gid=0 perms=0555] libsecpolev.so.1=lib/libsecpolev.so.1"
     echo "[uid=0 gid=0 perms=0555] libfscrypto.so.1=usr/lib/libfscrypto.so.1"
     echo "[uid=0 gid=0 perms=0555] mkqnx6fs=sbin/mkqnx6fs"

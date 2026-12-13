@@ -9,6 +9,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1033,6 +1034,41 @@ static void test_token_quota_per_app(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, put(&NAV, GB_CLASS_TOKENS, "mine", "x"));
 }
 
+/* UT-M5-02: one token record that will not open (a torn write) must not block
+ * other apps' new tokens: the per-app count skips it rather than failing. */
+static void test_token_quota_skips_unreadable(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, create(1));
+    open_vault(1);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, put(&SYNC, GB_CLASS_TOKENS, "a", "x"));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, put(&SYNC, GB_CLASS_TOKENS, "b", "x"));
+    /* Scribble over one of SYNC's token record files so open_record fails. */
+    char tdir[256];
+    (void)snprintf(tdir, sizeof tdir, "%s/%03u/%u", root, 1u, (unsigned)GB_CLASS_TOKENS);
+    DIR *dp = opendir(tdir);
+    TEST_ASSERT_NOT_NULL(dp);
+    int corrupted = 0;
+    const struct dirent *e;
+    while ((e = readdir(dp)) != NULL) {
+        if (e->d_name[0] == '.')
+            continue;
+        char p[512];
+        (void)snprintf(p, sizeof p, "%s/%s", tdir, e->d_name);
+        FILE *f = fopen(p, "wb");
+        if (f != NULL) {
+            (void)fputs("garbage", f);
+            (void)fclose(f);
+            corrupted = 1;
+            break;
+        }
+    }
+    (void)closedir(dp);
+    TEST_ASSERT_EQUAL_INT(1, corrupted);
+    /* NAV's room check iterates SYNC's tokens too: the corrupt one is skipped,
+     * not fatal, so NAV can still store a token. */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, put(&NAV, GB_CLASS_TOKENS, "mine", "x"));
+}
+
 /* UT-M5-02: a caller type that could alias another type's tokens is refused */
 static void test_caller_type_checked(void)
 {
@@ -1511,6 +1547,7 @@ int main(void)
     RUN_TEST(test_permission_matrix);
     RUN_TEST(test_tokens_are_per_app);
     RUN_TEST(test_token_quota_per_app);
+    RUN_TEST(test_token_quota_skips_unreadable);
     RUN_TEST(test_caller_type_checked);
     RUN_TEST(test_records_round_trip);
     RUN_TEST(test_disk_holds_no_plaintext);

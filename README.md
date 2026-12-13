@@ -77,7 +77,7 @@ The identity file is two lines: the device id as 32 lowercase hex digits, and th
 
 ## References in these documents
 
-- **"tab N"** (tab 0 to 9) names a section of the team's design document: requirements, threat model, interfaces, policy, tests. That document is not published here; each README repeats what it relies on.
+- **"tab N"** (tab 0 to 10) names a section of the team's design document: requirements, threat model, interfaces, policy, tests. That document is not published here; each README repeats what it relies on.
 - **"results N"**, **"stage 1"**, **"spike S1/S2"** name test runs and early experiments on the QEMU guests (Dec 6 to 12). Their logs are not in the repository; what they found is written where it matters. One full demo run is saved in `evidence/`.
 - **Test IDs** (`UT-…`) are listed in `tests/test-ids.txt`, and the comment above each test names its ID.
 

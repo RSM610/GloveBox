@@ -1,1 +1,1 @@
-OK 2600 records, seq 1 to 2600, key 6d5b25e087bf8e79d22ca6fc7bc47a02f3299d647b54dc7bb52de1523fc89896 (unpinned: compare it with the car's AUDIT_KEY_INFO)
+OK 2577 records, seq 1 to 2577, key dce61ec2b3893a3d3e165933f285562003f6e3de1027ba559c7dedfce947a3b2 (unpinned: compare it with the car's AUDIT_KEY_INFO)

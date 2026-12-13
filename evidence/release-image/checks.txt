@@ -10,7 +10,7 @@ PASS the benign app is there (the search works)
 PASS none of the attack apps, nor fsencrypt
 PASS keyd writes no debug export
 PASS the root shell cannot take the UI's type
-PASS gbctl run as root is refused by the services
+PASS the policy refuses gbctl run as root: it cannot connect to a service (eperm)
 PASS the copy reached /tmp
 PASS the copy reached /data
 PASS it does not run from /tmp

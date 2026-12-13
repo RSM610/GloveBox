@@ -283,13 +283,22 @@ static void test_audit_self_rules(void)
     /* audit #6: with sentryd down, enrolment, removal, handover and phone
      * replacement are still logged */
     static const uint32_t keyd_types[] = {
-        EV_ENROL,      EV_DRIVER_REMOVED, EV_HANDOVER,      EV_WRAPPER_REPLACED, EV_LOGIN_OK,
-        EV_LOGIN_FAIL, EV_IGNITION_OFF,   EV_DRIVER_SWITCH, EV_ERASE_DONE};
+        EV_ENROL,    EV_DRIVER_REMOVED, EV_HANDOVER,     EV_WRAPPER_REPLACED,
+        EV_LOGIN_OK, EV_LOGIN_FAIL,     EV_IGNITION_OFF, EV_DRIVER_SWITCH};
     for (size_t i = 0; i < sizeof keyd_types / sizeof keyd_types[0]; i++) {
         n = make_event(keyd_types[i], GB_SRC_KEYD);
         TEST_ASSERT_EQUAL_UINT32(GB_OK, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
                                                       GB_ROLE_KEYD, wire, n, &out, &step));
     }
+    /* ERASE_DONE is auditd's own gbmaint record, never a client's: AUDIT_SELF
+     * must refuse it so a compromised keyd or vaultd cannot forge "erase
+     * done" (gbconsole also checks the source). */
+    n = make_event(EV_ERASE_DONE, GB_SRC_KEYD);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
+                                                      GB_ROLE_KEYD, wire, n, &out, &step));
+    n = make_event(EV_ERASE_DONE, GB_SRC_VAULTD);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
+                                                      GB_ROLE_VAULTD, wire, n, &out, &step));
     n = make_event(EV_LOCKDOWN, GB_SRC_VAULTD);
     TEST_ASSERT_EQUAL_UINT32(GB_OK, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
                                                   GB_ROLE_VAULTD, wire, n, &out, &step));

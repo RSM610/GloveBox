@@ -9,8 +9,9 @@
 # On an SLM image (image/README.md) this script stops them through SLM and
 # starts them again at the end. test_t is a test type: its rules live in
 # glovebox-test-launch.secpol, which the release image leaves out. The tests
-# run from /data, which pathtrust does not trust, so test_t needs
-# untrusted_exec there (test images only).
+# run from /data, which pathtrust does not trust; the untrusted_exec that
+# allows that belongs to the root login shell which execs them (user_root_t,
+# policy/README.md), not to test_t, so no Glovebox type needs it.
 #
 # SPDX-License-Identifier: Apache-2.0
 set -u

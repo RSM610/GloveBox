@@ -660,11 +660,14 @@ static gb_status_t count_owned(void *vctx, const char *fname)
     uint8_t pt[REC_PT_MAX];
     size_t n = 0;
     const gb_status_t st = open_record(oc->v, GB_CLASS_TOKENS, fname, pt, &n);
+    /* A record that will not open (torn write, bad sector) is skipped, not
+     * fatal: one such record must not block every app's new tokens. Only a
+     * cleanly opened record this app owns is counted toward its limit. */
     if (st == GB_OK && get32(pt) > oc->prefix_len &&
         memcmp(pt + 4u, oc->prefix, oc->prefix_len) == 0)
         oc->count++;
     OPENSSL_cleanse(pt, sizeof pt);
-    return st;
+    return GB_OK;
 }
 
 /* A new record must fit under the per-class limit and, for tokens, the

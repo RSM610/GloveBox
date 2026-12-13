@@ -146,10 +146,13 @@ static uint32_t source_of(enum gb_role role)
 /* Tab 3: AUDIT_SELF is how keyd and vaultd log while sentryd is down, so it
  * takes everything they would report to sentryd (enrolment, removal,
  * handover and phone replacement included: nothing they do goes unlogged
- * for want of a monitor), and ERASE_DONE. */
+ * for want of a monitor). ERASE_DONE is NOT in this set: it is auditd's own
+ * record of gbmaint's boot-time erase (GB_SRC_GBMAINT), never sent by a
+ * client, so gbconsole treats ERASE_DONE as proof of erase only from that
+ * source. */
 static bool self_event_type(uint32_t type)
 {
-    return type == EV_ERASE_DONE || gbrm_report_type_ok(type);
+    return gbrm_report_type_ok(type);
 }
 
 /* Event types keyd and vaultd may report to sentryd (tab 3: "login failures,
@@ -177,8 +180,8 @@ bool gbrm_report_type_ok(uint32_t type)
 }
 
 /* Records sentryd may never append. auditd writes GENESIS, ERASE_CERT (via
- * AUDIT_SIGN_CERT) and AUDIT_START itself; ERASE_DONE comes only from keyd or
- * vaultd through AUDIT_SELF (tab 3), or from auditd after gbmaint's step. */
+ * AUDIT_SIGN_CERT) and AUDIT_START itself; ERASE_DONE auditd writes itself
+ * after gbmaint's boot-time step (GB_SRC_GBMAINT), never from a client. */
 static bool auditd_only_type(uint32_t type)
 {
     return type == EV_GENESIS || type == EV_ERASE_CERT || type == EV_ERASE_DONE ||

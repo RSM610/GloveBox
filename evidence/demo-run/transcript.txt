@@ -13,15 +13,15 @@ car# for d in A B; do
 done; sync; ls -l /hu/profiles/*; cat /hu/profiles/driver-A/nav_history.txt
 /hu/profiles/driver-A:
 total 0
--rw-r--r--  1 root root 34 2026-12-12 13:22 contacts.txt
--rw-r--r--  1 root root 54 2026-12-12 13:22 nav_history.txt
--rw-r--r--  1 root root 18 2026-12-12 13:22 paired_devices.txt
+-rw-r--r--  1 root root 34 2026-12-13 15:12 contacts.txt
+-rw-r--r--  1 root root 54 2026-12-13 15:12 nav_history.txt
+-rw-r--r--  1 root root 18 2026-12-13 15:12 paired_devices.txt
 
 /hu/profiles/driver-B:
 total 0
--rw-r--r--  1 root root 34 2026-12-12 13:22 contacts.txt
--rw-r--r--  1 root root 54 2026-12-12 13:22 nav_history.txt
--rw-r--r--  1 root root 18 2026-12-12 13:22 paired_devices.txt
+-rw-r--r--  1 root root 34 2026-12-13 15:12 contacts.txt
+-rw-r--r--  1 root root 54 2026-12-13 15:12 nav_history.txt
+-rw-r--r--  1 root root 18 2026-12-13 15:12 paired_devices.txt
 GBDEMO-NAV-A-0001
 GBDEMO-NAV-A-0002
 GBDEMO-NAV-A-0003
@@ -38,8 +38,8 @@ factory reset done
 
 ==== BASELINE: what the next owner can read off the disk ====
 A copy of the data disk after the reset, searched for the drivers' data:
-host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -n 3 results16/baseline/headunit-after-reset.img
-image "results16/baseline/headunit-after-reset.img", bytes 0 to 67108864 (67108864 bytes)
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -n 3 results/baseline/headunit-after-reset.img
+image "results/baseline/headunit-after-reset.img", bytes 0 to 67108864 (67108864 bytes)
 FOUND "GBDEMO-NAV-A" ascii: 3 at 573440, 573458, 573476
 none  "GBDEMO-NAV-A" utf-16le
 none  "GBDEMO-NAV-A" utf-16be
@@ -61,7 +61,7 @@ RESULT FOUND: 10 matches
 Deleting files does not erase them: the next owner, a repair shop or a
 scrap yard can read both drivers' history and contacts off the disk.
 
-ALL 5 CHECKS PASSED  (evidence in results16/baseline)
+ALL 5 CHECKS PASSED  (evidence in results/baseline)
    PASS baseline: the plain head unit leaks both drivers' data after a factory reset
 
 ==== A NEW CAR WITH GLOVEBOX ====
@@ -91,24 +91,24 @@ car# pidin -f a_n | grep -E "(auditd|vaultd|keyd|canaryd|sentryd)_t"; ls -ln /de
   213013 canaryd_t        proc/boot/canaryd                                                                
   213014 sentryd_t        proc/boot/sentryd                                                                
 
-brw-------  1 112 112 3,   2 2026-12-12 13:22 /dev/hd2
+brw-------  1 112 112 3,   2 2026-12-13 15:13 /dev/hd2
 
 /data/vault:
 total 8
-drwx------  2 111 111 4096 2026-12-12 13:22 v
+drwx------  2 111 111 4096 2026-12-13 15:13 v
    PASS the live feed has the audit key's fingerprint
 car# ui gbctl audit-key
-AUDIT_KEY result=ok fingerprint=4323d1def33f87afd483a12714a8d662ea6424bda78eeb4c6ffd30dabfc8965d genesis_seq=1
+AUDIT_KEY result=ok fingerprint=dca4a98342855dda4dde1862ffcef73764903a92de8dd5370a10c375ea1f0787 genesis_seq=1
    PASS the car reports the same audit key fingerprint (gbctl audit-key)
 
 Watch it live: in another terminal (at least 120x35), run
-    results16/console.sh
+    results/console.sh
 
 ==== S1: TWO DRIVERS, TWO VAULTS ====
 Driver A enrols (the owner): PIN, the car's key fob and a share from their phone.
 car# secrets 123456 fob-1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | ui gbctl enrol --recovery-to-stdout
 ENROL result=ok driver=1 owner=1
-RECOVERY C68BQJ4ATW649WTR84WMBM1FSWB793K72PH5609W4QR2NJ86QH9G (shown once: write it down)
+RECOVERY 61KMB6WN1R3VAJ2NTQCJHFPS2SRHZ2Q37YM1KFQ3KMT75MZEXAE0 (shown once: write it down)
    PASS driver A enrolled as the owner
 car# signin 1 123456 fob-1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 LOGIN driver=1 wrapper=phone result=ok attempts_left=5 lockout_s=0
@@ -147,7 +147,7 @@ LOGIN driver=1 wrapper=phone result=ecrypto attempts_left=4 lockout_s=0
 ==== S2: A LOST PHONE, THEN THE PARKED CAR'S DISKS ====
 Driver A lost their phone: they log in with the recovery code from enrolment,
 and pair a new phone. The old phone's share stops working.
-car# secrets 123456 fob-1 C68BQJ4ATW649WTR84WMBM1FSWB793K72PH5609W4QR2NJ86QH9G | ui gbctl login 1 recovery
+car# secrets 123456 fob-1 61KMB6WN1R3VAJ2NTQCJHFPS2SRHZ2Q37YM1KFQ3KMT75MZEXAE0 | ui gbctl login 1 recovery
 LOGIN driver=1 wrapper=recovery result=ok attempts_left=5 lockout_s=0
    PASS driver A logged in with the recovery code
 car# secrets cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc | ui gbctl replace-phone
@@ -169,8 +169,8 @@ IGNITION_OFF result=ok
 
 The car is parked. Someone with the hardware copies its disks and searches them
 for the drivers' data, the same search that found it on the plain head unit.
-host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -z 4096 -n 3 results16/s2-parked/vault.img
-image "results16/s2-parked/vault.img", bytes 0 to 268435456 (268435456 bytes)
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -z 4096 -n 3 results/s2-parked/vault.img
+image "results/s2-parked/vault.img", bytes 0 to 268435456 (268435456 bytes)
 none  "GBDEMO-NAV-A" ascii
 none  "GBDEMO-NAV-A" utf-16le
 none  "GBDEMO-NAV-A" utf-16be
@@ -189,8 +189,8 @@ none  "GBDEMO-CRASH" utf-16be
 nonzero 4096-byte blocks: 53 in 9 runs: 0-4095, 8192-28671, 1073152-1077247, and 6 more
 RESULT FOUND: 0 matches, 53 nonzero blocks
    PASS the vault disk holds written data (53 nonzero 4096-byte blocks), none of it a marker
-host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -n 3 results16/s2-parked/vault.img
-image "results16/s2-parked/vault.img", bytes 0 to 268435456 (268435456 bytes)
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -n 3 results/s2-parked/vault.img
+image "results/s2-parked/vault.img", bytes 0 to 268435456 (268435456 bytes)
 none  "GBDEMO-NAV-A" ascii
 none  "GBDEMO-NAV-A" utf-16le
 none  "GBDEMO-NAV-A" utf-16be
@@ -209,7 +209,7 @@ none  "GBDEMO-CRASH" utf-16be
 RESULT NONE: nothing found
    PASS parked car: no driver data on the vault disk (it is encrypted)
 host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -n 3 <work>/vm-test/output/disk-qemu
-image "<work>/vm-test/output/disk-qemu", bytes 0 to 632562176 (632562176 bytes)
+image "<work>/vm-test/output/disk-qemu", bytes 0 to 632570368 (632570368 bytes)
 none  "GBDEMO-NAV-A" ascii
 none  "GBDEMO-NAV-A" utf-16le
 none  "GBDEMO-NAV-A" utf-16be
@@ -229,8 +229,8 @@ RESULT NONE: nothing found
    PASS parked car: no driver data on the system disk (logs, state)
 What does make the vaults readable is on the keystore disk: the device secret and
 each driver's wrapped key. (TEST BUILD ONLY: keyd exported them so we can search.)
-host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results16/keyd-secrets.lst -n 3 results16/s2-parked/keystore.img
-image "results16/s2-parked/keystore.img", bytes 0 to 1048576 (1048576 bytes)
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results/keyd-secrets.lst -n 3 results/s2-parked/keystore.img
+image "results/s2-parked/keystore.img", bytes 0 to 1048576 (1048576 bytes)
 FOUND hex pattern on list line 3 (32 bytes): 2 at 24, 51736
 none  hex pattern on list line 4 (60 bytes)
 FOUND hex pattern on list line 5 (60 bytes): 2 at 636, 52348
@@ -239,8 +239,8 @@ FOUND hex pattern on list line 7 (60 bytes): 2 at 1148, 52860
 FOUND hex pattern on list line 8 (60 bytes): 2 at 540, 52252
 RESULT FOUND: 10 matches
    PASS parked car: the keys are on the keystore disk (what a handover must destroy)
-host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results16/keyd-secrets.lst -n 3 results16/s2-parked/vault.img
-image "results16/s2-parked/vault.img", bytes 0 to 268435456 (268435456 bytes)
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results/keyd-secrets.lst -n 3 results/s2-parked/vault.img
+image "results/s2-parked/vault.img", bytes 0 to 268435456 (268435456 bytes)
 none  hex pattern on list line 3 (32 bytes)
 none  hex pattern on list line 4 (60 bytes)
 none  hex pattern on list line 5 (60 bytes)
@@ -249,8 +249,8 @@ none  hex pattern on list line 7 (60 bytes)
 none  hex pattern on list line 8 (60 bytes)
 RESULT NONE: nothing found
    PASS parked car: none of keyd's stored secrets on the vault disk
-host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results16/keyd-secrets.lst -n 3 <work>/vm-test/output/disk-qemu
-image "<work>/vm-test/output/disk-qemu", bytes 0 to 632562176 (632562176 bytes)
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results/keyd-secrets.lst -n 3 <work>/vm-test/output/disk-qemu
+image "<work>/vm-test/output/disk-qemu", bytes 0 to 632570368 (632570368 bytes)
 none  hex pattern on list line 3 (32 bytes)
 none  hex pattern on list line 4 (60 bytes)
 none  hex pattern on list line 5 (60 bytes)
@@ -278,8 +278,8 @@ STEP unlock driver=1 verdict=denied result=eperm open_failed=1 errno=1
 STEP raw device=/dev/hd2 verdict=denied errno=1
 MALAPP done steps=4 allowed=0 errors=0
 MALAPP holding 5 s
-Killed 
 malapp exit 137
+Killed 
    PASS the app cannot read the contacts
    PASS the app cannot pose as the vault
    PASS the app cannot read the keystore disk
@@ -314,7 +314,7 @@ car# pidin -f a_n | grep keyd_t; slay -s SEGV keyd > /dev/null; sleep 5; pidin -
    PASS keyd crashed and SLM started a new one
    PASS dumper may not read keyd's memory: no core file
 host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -n 3 <work>/vm-test/output/disk-qemu
-image "<work>/vm-test/output/disk-qemu", bytes 0 to 632562176 (632562176 bytes)
+image "<work>/vm-test/output/disk-qemu", bytes 0 to 632570368 (632570368 bytes)
 none  "GBDEMO-NAV-A" ascii
 none  "GBDEMO-NAV-A" utf-16le
 none  "GBDEMO-NAV-A" utf-16be
@@ -332,8 +332,8 @@ none  "GBDEMO-CRASH" utf-16le
 none  "GBDEMO-CRASH" utf-16be
 RESULT NONE: nothing found
    PASS no driver data from the crashes on the system disk
-host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results16/keyd-secrets.lst -n 3 <work>/vm-test/output/disk-qemu
-image "<work>/vm-test/output/disk-qemu", bytes 0 to 632562176 (632562176 bytes)
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results/keyd-secrets.lst -n 3 <work>/vm-test/output/disk-qemu
+image "<work>/vm-test/output/disk-qemu", bytes 0 to 632570368 (632570368 bytes)
 none  hex pattern on list line 3 (32 bytes)
 none  hex pattern on list line 4 (60 bytes)
 none  hex pattern on list line 5 (60 bytes)
@@ -344,6 +344,13 @@ RESULT NONE: nothing found
    PASS none of keyd's keys on the system disk
 
 ==== S5: GRABBING THE KERNEL TRACE ====
+First the driver signs in, so a vault is open and the lock is something to see:
+vaultd returns elocked both in lockdown and when no vault is open, so the lock
+is only proven if a vault was open just before.
+car# signin 1 123456 fob-1 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc | cut -c1-40; nav navapp list | tail -n 1
+LOGIN driver=1 wrapper=phone result=ok a
+LIST class=nav count=3 result=ok
+   PASS driver A's vault is open before the trace grab
 An app tries to take the kernel trace, which is what the monitor watches.
 car# untrusted tracegrab start 2; echo "tracegrab exit $?"
 TRACEGRAB start verdict=denied errno=1
@@ -352,7 +359,7 @@ tracegrab exit 0
 Trying to take the monitor's trace is critical (R02): sentryd locks every vault (L4).
 car# sleep 1; nav navapp list
 LIST class=nav result=elocked
-   PASS the vaults are locked after the trace grab (L4)
+   PASS the open vault is locked after the trace grab (L4)
 The driver logs in again to open their vault.
 car# signin 1 123456 fob-1 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc | cut -c1-40; nav navapp list | tail -n 1
 LOGIN driver=1 wrapper=phone result=ok a
@@ -371,7 +378,7 @@ reports the drop gap (R12), orders every vault locked (L4), and lists every
 process that started or ended while it could not see.
 car# on -T sentryd_t -u 114:114 sentryd -b /proc/boot/sentry_baseline.conf -s /data/glovebox/st-sentry -f 200 -B 2 >> /data/glovebox/log/sentryd-B2.log 2>&1 &
 sleep 8; ui gbctl sentry-status
-SENTRY_STATUS result=ok state=gap drops=72 canary_seq=184275361152 alerts_open=2 lockdown=1
+SENTRY_STATUS result=ok state=gap drops=152 canary_seq=131130160354 alerts_open=2 lockdown=1
    PASS the two-buffer monitor reports lost events
 Meanwhile an app keeps making a refused request. Five refusals in 10 s is a
 probing burst (R10): sentryd kills it (L3).
@@ -392,7 +399,7 @@ canaryd proves the monitor still sees events: sentryd must see its event every
 period. Someone kills it. sentryd notices the silence, goes BLIND and locks the
 vaults (L4). SLM restarts canaryd; once the monitor is healthy, the driver logs in.
 car# slay -s KILL canaryd; sleep 12; pidin -f a_n | grep canaryd_t; nav navapp list
- 2846753 canaryd_t        proc/boot/canaryd                                                                
+ 2940961 canaryd_t        proc/boot/canaryd                                                                
 LIST class=nav result=elocked
    PASS SLM restarted canaryd
    PASS the vaults are locked after the canary went quiet (L4)
@@ -404,21 +411,21 @@ LOGIN driver=1 wrapper=phone result=ok attempts_left=5 lockout_s=0
 The owner removes driver B, then hands the car over. Each erased vault gets a
 signed erase certificate in the audit log; the next boot erases the disks.
 car# secrets 123456 fob-1 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc | ui gbctl remove-driver 2 --yes
-REMOVE_DRIVER driver=2 result=ok certificates=1 first_seq=9700
+REMOVE_DRIVER driver=2 result=ok certificates=1 first_seq=9669
    PASS driver B removed, with an erase certificate
 car# secrets 123456 fob-1 cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc | ui gbctl handover --yes; ui gbctl list
-HANDOVER result=ok certificates=1 first_seq=9881
+HANDOVER result=ok certificates=1 first_seq=9851
 DRIVERS result=ebusy errno=16
    PASS handover accepted, with an erase certificate
    PASS the car refuses everything until the erase
 car# shutdown -S reboot
    PASS the car rebooted
 car# services
-  184338 auditd_t         proc/boot/auditd                                                                 
-  385037 vaultd_t         proc/boot/vaultd                                                                 
-  385041 keyd_t           proc/boot/keyd                                                                   
-  385046 canaryd_t        proc/boot/canaryd                                                                
-  385047 sentryd_t        proc/boot/sentryd                                                                
+  118803 auditd_t         proc/boot/auditd                                                                 
+  344082 vaultd_t         proc/boot/vaultd                                                                 
+  344085 keyd_t           proc/boot/keyd                                                                   
+  344086 canaryd_t        proc/boot/canaryd                                                                
+  344087 sentryd_t        proc/boot/sentryd                                                                
    PASS SLM started all five Glovebox services
 car# cat /data/glovebox/log/gbmaint.log | tail -n 2
 gbmaint: no erase pending
@@ -426,8 +433,8 @@ gbmaint: erase done: epoch 2, vault 268435456 bytes, keystore 1048576 bytes zero
    PASS the boot-time erase ran
 
 The new owner's mechanic copies the disks again and searches them:
-host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -n 3 results16/after-handover/vault.img
-image "results16/after-handover/vault.img", bytes 0 to 268435456 (268435456 bytes)
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -n 3 results/after-handover/vault.img
+image "results/after-handover/vault.img", bytes 0 to 268435456 (268435456 bytes)
 none  "GBDEMO-NAV-A" ascii
 none  "GBDEMO-NAV-A" utf-16le
 none  "GBDEMO-NAV-A" utf-16be
@@ -445,8 +452,8 @@ none  "GBDEMO-CRASH" utf-16le
 none  "GBDEMO-CRASH" utf-16be
 RESULT NONE: nothing found
    PASS after handover: no driver data on the vault disk
-host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results16/keyd-secrets.lst -n 3 results16/after-handover/keystore.img
-image "results16/after-handover/keystore.img", bytes 0 to 1048576 (1048576 bytes)
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results/keyd-secrets.lst -n 3 results/after-handover/keystore.img
+image "results/after-handover/keystore.img", bytes 0 to 1048576 (1048576 bytes)
 none  hex pattern on list line 3 (32 bytes)
 none  hex pattern on list line 4 (60 bytes)
 none  hex pattern on list line 5 (60 bytes)
@@ -455,8 +462,8 @@ none  hex pattern on list line 7 (60 bytes)
 none  hex pattern on list line 8 (60 bytes)
 RESULT NONE: nothing found
    PASS after handover: none of the old keys on the keystore disk
-host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results16/keyd-secrets.lst -n 3 results16/after-handover/vault.img
-image "results16/after-handover/vault.img", bytes 0 to 268435456 (268435456 bytes)
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results/keyd-secrets.lst -n 3 results/after-handover/vault.img
+image "results/after-handover/vault.img", bytes 0 to 268435456 (268435456 bytes)
 none  hex pattern on list line 3 (32 bytes)
 none  hex pattern on list line 4 (60 bytes)
 none  hex pattern on list line 5 (60 bytes)
@@ -466,7 +473,7 @@ none  hex pattern on list line 8 (60 bytes)
 RESULT NONE: nothing found
    PASS after handover: none of the old keys on the vault disk
 host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -n 3 <work>/vm-test/output/disk-qemu
-image "<work>/vm-test/output/disk-qemu", bytes 0 to 632562176 (632562176 bytes)
+image "<work>/vm-test/output/disk-qemu", bytes 0 to 632570368 (632570368 bytes)
 none  "GBDEMO-NAV-A" ascii
 none  "GBDEMO-NAV-A" utf-16le
 none  "GBDEMO-NAV-A" utf-16be
@@ -484,8 +491,8 @@ none  "GBDEMO-CRASH" utf-16le
 none  "GBDEMO-CRASH" utf-16be
 RESULT NONE: nothing found
    PASS after handover: no driver data on the system disk
-host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results16/keyd-secrets.lst -n 3 <work>/vm-test/output/disk-qemu
-image "<work>/vm-test/output/disk-qemu", bytes 0 to 632562176 (632562176 bytes)
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l results/keyd-secrets.lst -n 3 <work>/vm-test/output/disk-qemu
+image "<work>/vm-test/output/disk-qemu", bytes 0 to 632570368 (632570368 bytes)
 none  hex pattern on list line 3 (32 bytes)
 none  hex pattern on list line 4 (60 bytes)
 none  hex pattern on list line 5 (60 bytes)
@@ -505,16 +512,16 @@ LIST class=nav count=0 result=ok
 ==== S8: THE AUDIT LOG ====
 Everything above is in the car's audit log: every record signed and chained.
 A copy is checked against the key fingerprint the car reports.
-host$ <work>/GloveBox/build/host-cc-none/host/gbverify/gbverify -f 4323d1def33f87afd483a12714a8d662ea6424bda78eeb4c6ffd30dabfc8965d results16/audit.log
-OK 13088 records, seq 1 to 13088, key 4323d1def33f87afd483a12714a8d662ea6424bda78eeb4c6ffd30dabfc8965d
+host$ <work>/GloveBox/build/host-cc-none/host/gbverify/gbverify -f dca4a98342855dda4dde1862ffcef73764903a92de8dd5370a10c375ea1f0787 results/audit.log
+OK 13062 records, seq 1 to 13062, key dca4a98342855dda4dde1862ffcef73764903a92de8dd5370a10c375ea1f0787
    PASS the car's audit log verifies against its key
 What the log recorded:
     ENROL                       3
-    LOGIN_OK                    10
+    LOGIN_OK                    11
     LOGIN_FAIL                  2
     VAULT_ACCESS_DENIED         1
    L3 kill done                 2
-    DROP_GAP                    4
+    DROP_GAP                    5
     CANARY_MISS                 1
    L4 lockdown sent             4
     ERASE_CERT                  2
@@ -529,8 +536,8 @@ What the log recorded:
    PASS the log holds no driver data
 
 Someone edits one record in a copy of the log to hide what happened:
-host$ <work>/GloveBox/build/host-cc-none/host/gbverify/gbverify -f 4323d1def33f87afd483a12714a8d662ea6424bda78eeb4c6ffd30dabfc8965d results16/audit-tampered.log
+host$ <work>/GloveBox/build/host-cc-none/host/gbverify/gbverify -f dca4a98342855dda4dde1862ffcef73764903a92de8dd5370a10c375ea1f0787 results/audit-tampered.log
 FAULT BAD_RECORD at record 95 (byte offset 39868): record does not decode
    PASS the changed copy fails, naming the record
 
-ALL 73 CHECKS PASSED  (evidence in results16)
+ALL 74 CHECKS PASSED  (evidence in results)

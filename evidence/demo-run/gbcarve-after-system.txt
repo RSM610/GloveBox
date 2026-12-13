@@ -1,4 +1,4 @@
-image "<work>/vm-test/output/disk-qemu", bytes 0 to 632562176 (632562176 bytes)
+image "<work>/vm-test/output/disk-qemu", bytes 0 to 632570368 (632570368 bytes)
 none  "GBDEMO-NAV-A" ascii
 none  "GBDEMO-NAV-A" utf-16le
 none  "GBDEMO-NAV-A" utf-16be

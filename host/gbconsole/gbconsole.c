@@ -365,6 +365,10 @@ static bool vault_state(gbcon_t *c, const gb_event_t *e)
         c->erase_certs++;
         return true;
     case EV_ERASE_DONE: {
+        /* Proof of erase only from auditd's own gbmaint record; a client
+         * cannot forge "erase done" (the ACL also bars it: gbrm_acl.c). */
+        if (e->source != GB_SRC_GBMAINT)
+            return false;
         const char *p = strstr(e->detail, "epoch ");
         if (p != NULL)
             c->epoch = (uint32_t)strtoul(p + 6, NULL, 10);

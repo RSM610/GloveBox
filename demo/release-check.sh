@@ -96,7 +96,7 @@ chapter "WHAT ROOT CANNOT DO"
 car 'on -T ui_t -u 122:122 gbctl audit-key 2>&1; echo "exit $?"'
 check_has "the root shell cannot take the UI's type" "Operation not permitted"
 car 'gbctl audit-key 2>&1'
-check_has "gbctl run as root is refused by the services" "eperm"
+check_has "the policy refuses gbctl run as root: it cannot connect to a service (eperm)" "eperm"
 say "A copy of a system program (ls) is put on /tmp and on /data and run from there:"
 car 'for d in /tmp /data; do cp "$(command -v ls)" $d/rc-ls && echo "copied to $d" && $d/rc-ls -d $d && echo "RAN-FROM-$d"; rm -f $d/rc-ls; done'
 check_has "the copy reached /tmp" "copied to /tmp"
@@ -110,7 +110,7 @@ host "$BIN/gbverify/gbverify" -u "$OUT/audit.log"
 printf '%s\n' "$LAST" > "$OUT/gbverify.txt"
 check "the audit log verifies whole" "$LAST_RC"
 "$BIN/gbverify/gbverify" -u -v "$OUT/audit.log" > "$OUT/audit-records.txt" 2>&1
-grep -E ' (SECPOL_DENY|[A-Z_]*_DENIED) ' "$OUT/audit-records.txt" | grep -E 'type="(auditd|vaultd|keyd|canaryd|sentryd|gbmaint)_t"' > "$OUT/service-denials.txt"
+grep -E ' (SECPOL_DENY|[A-Z_]*_DENIED) |ability [^"]* denied' "$OUT/audit-records.txt" | grep -E 'type="(auditd|vaultd|keyd|canaryd|sentryd|gbmaint)_t"' > "$OUT/service-denials.txt"
 [ ! -s "$OUT/service-denials.txt" ]
 check "no Glovebox service was refused anything" $?
 

@@ -72,7 +72,7 @@ Stage 1 was run again after the sentryd, SLM and `gbctl audit-key` changes.
   - auditd's `xprocess_query` now includes 122, so it can answer `gbctl audit-key` from the UI.
   - The root shell's `vfs/mount-blk` is now learned, because the vault was mounted when stage 1 provisioned.
   - The root shell connects to more platform servers.
-  - qconn gets `xprocess_mem_read:0`. qconn is test-only, and the release image leaves it out.
+  - qconn gets `xprocess_mem_read:0,29`, `xprocess_debug:29` and `untrusted_exec`. qconn is test-only, so these live in `glovebox-test-launch.secpol`; the release image leaves that file out and never starts qconn, so it grants `qconn_t` nothing.
 
 ## test_t and named FIFOs (Dec 9, results9)
 
@@ -95,7 +95,7 @@ On the secure image, `secpolmonitor` (run with `on -T sentryd_t`, because only `
 - **The supervisor is SLM (`slm_t`).** The plan's `supervisor_t` is mkqnximage's SLM in its own type, so `glovebox.secpol` grants `slm_t` the `settypeid` it needs (secpolcompile finds no `gain_priv` is needed) for the Glovebox service types and `gbmaint_t`, and nothing more. No `default_spawn_type` is needed: every component names its type, and what SLM's scripts start stays `slm_t`.
 - **Not written yet:** the tab 9 types (`diagd_t`, `diag_trace_t`, `ota_t`, app slots).
 - **Non-root services (Dec 10):** from this run on, every service runs as its own user (`image/README.md`). The abilities that this needs (`pathspace` for attaching paths, and for sentryd `signal` and `xprocess_query`) come from stage 1, which now runs them that way. sentryd needs no `priority` ability: its FIFO 30 to 40 threads run at those priorities without one (`pidin` shows `40f` and `30f`). Its `signal` is `9` alone, and its `xprocess_query` covers the UIDs listed in the Dec 10 review above.
-- **Review additions for this run:** `untrusted_exec` (pathtrust): keep it only for types that must run something from outside the boot image (the login shell, sshd, `test_t` in the test-launch file). Never keep it for `untrusted_app_t` or a Glovebox type, because their binaries are in the IFS.
+- **Review additions for this run:** `untrusted_exec` (pathtrust): keep it only for types that must run something from outside the boot image (the login shell and sshd). `test_t` does not hold it: the login shell that execs the suites from `/data` with `on -T test_t` supplies it. Never keep it for `untrusted_app_t` or a Glovebox type, because their binaries are in the IFS.
 - **QNX 8.0 fixes in the code:** the first learn and check runs (Dec 8) found six places where QNX 8.0 behaves differently from what the code assumed, and used binaries patched outside the repository. All six fixes are in the code now. None of them changes what a process may do, so the rules learned then still held.
 
 ## sshd's user (Dec 12)

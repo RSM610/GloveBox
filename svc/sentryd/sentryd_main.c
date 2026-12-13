@@ -86,6 +86,7 @@
 #include "gbsvc_qnx.h"
 #include "sentryd.h"
 #include "sentryd_glue.h"
+#include "sentryd_int.h" /* sentry_is_app, for the startup resume */
 
 #define STACK_SIZE   (256u * 1024u) /* records put a gb_msg_t (4 KB) on the stack */
 #define RULES_BATCH  64u
@@ -507,6 +508,35 @@ static int pulses_setup(void)
     return 0;
 }
 
+/* After a crash or SIGKILL a predecessor sentryd may have left an app
+ * process SIGSTOP'd by L2, with no one to resume it: the stop list lived
+ * only in memory. At startup, SIGCONT every app-type process. SIGCONT to a
+ * process that is not stopped is a no-op (POSIX), so this only undoes a
+ * stuck L2; it never changes a healthy process. Needs signal:25 (SIGCONT)
+ * in the policy. Run once, before the threads start. */
+static void resume_orphaned_stops(void)
+{
+    DIR *d = opendir("/proc");
+    if (d == NULL)
+        return;
+    const struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        char *end = NULL;
+        errno = 0;
+        const long pid = strtol(de->d_name, &end, 10);
+        if (errno != 0 || end == de->d_name || *end != '\0' || pid <= 1 || pid > INT32_MAX)
+            continue;
+        if ((pid_t)pid == getpid())
+            continue;
+        char type[GB_MAX_NAME], name[GB_MAX_NAME];
+        if (!proc_info((pid_t)pid, type, name))
+            continue;
+        if (sentry_is_app(&g_core, type))
+            (void)kill((pid_t)pid, SIGCONT);
+    }
+    (void)closedir(d);
+}
+
 /* ---- T3: timer, snapshots, L2 resumes ---- */
 
 static sentry_snap_ent_t g_snap[SENTRY_SNAP_MAX]; /* T3 only (and main before the threads) */
@@ -898,6 +928,10 @@ int main(int argc, char **argv)
     unlock(&g_core_lock);
     if (st != GB_OK)
         fatal("sentry_init", EINVAL);
+
+    /* Undo any L2 stop a crashed predecessor left behind (before the
+     * threads, so no new stop can race this). */
+    resume_orphaned_stops();
 
     iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &g_connect_funcs, _RESMGR_IO_NFUNCS, &g_io_funcs);
     g_io_funcs.devctl = io_devctl;

@@ -387,22 +387,11 @@ allow pipe_t__run self:ability {
     setgid:24
 };
 
-# === Rules for type qconn_t ============
-allow_attach qconn_t {
-    /dev/profiler
-};
-allow qconn_t self:ability {
-    nonroot
-    pathspace
-    prot_exec
-    map_fixed
-    public_channel
-    channel_connect:devb_t,io_sock_t
-    xprocess_debug:29
-    xprocess_mem_read:0,29
-    untrusted_exec
-    network/jailroot
-};
+# qconn_t (the remote debug agent) is declared above and named in slm_t's
+# settypeid/channel_connect, but its own abilities - pathspace, prot_exec,
+# untrusted_exec and xprocess_debug/mem_read over process 29 - are granted
+# only in glovebox-test-launch.secpol, so the release image (which leaves
+# that file out and does not start qconn) grants qconn_t nothing.
 
 # === Rules for type random_t ============
 allow_attach random_t {
@@ -437,7 +426,7 @@ allow random_t__run self:ability {
 # === Rules for type sentryd_t ============
 allow sentryd_t self:ability {
     nonroot
-    signal:9
+    signal:9,23,25
     xprocess_query:0,15,20-22,24-25,29-30,33-34,37-38,43-44,48,110-114,120-123
     channel_connect:devb_t
 };

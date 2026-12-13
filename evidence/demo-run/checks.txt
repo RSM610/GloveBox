@@ -38,8 +38,9 @@ PASS keyd crashed and SLM started a new one
 PASS dumper may not read keyd's memory: no core file
 PASS no driver data from the crashes on the system disk
 PASS none of keyd's keys on the system disk
+PASS driver A's vault is open before the trace grab
 PASS the app cannot take the trace
-PASS the vaults are locked after the trace grab (L4)
+PASS the open vault is locked after the trace grab (L4)
 PASS driver A's vault opens again after a fresh login
 PASS with the monitor stopped, vaultd locks every vault by itself
 PASS the two-buffer monitor reports lost events

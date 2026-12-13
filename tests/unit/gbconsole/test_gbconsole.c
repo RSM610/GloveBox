@@ -151,6 +151,12 @@ static void test_vault_state(void)
     feed(EV_HANDOVER, SEV_HIGH, GB_SRC_KEYD, 0, "erase pending reboot");
     TEST_ASSERT_TRUE(con.erase_pending);
     TEST_ASSERT_NOT_NULL(strstr(draw(24, 100, false, 0, 0u), "erase pending"));
+    /* ERASE_DONE from anyone but gbmaint is ignored: a client cannot forge
+     * proof of erase (it would clear erase_pending and the enrolled list). */
+    feed(EV_ERASE_DONE, SEV_HIGH, GB_SRC_VAULTD, 0,
+         "boot-time erase done: epoch 9, vault 268435456 bytes, keystore 1048576 bytes zeroed");
+    TEST_ASSERT_TRUE(con.erase_pending);
+    TEST_ASSERT_EQUAL_UINT32(0, con.epoch);
     feed(EV_ERASE_CERT, SEV_HIGH, GB_SRC_VAULTD, 1, "erase certificate");
     feed(EV_ERASE_DONE, SEV_HIGH, GB_SRC_GBMAINT, 0,
          "boot-time erase done: epoch 2, vault 268435456 bytes, keystore 1048576 bytes zeroed");

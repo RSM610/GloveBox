@@ -31,11 +31,11 @@ make -f host.mk coverage                                    # line coverage, gat
 **Check the saved demo run.** `evidence/demo-run/` is a real run of the demo. Verify its audit log against the key fingerprint the car reported:
 
 ```sh
-FP=4323d1def33f87afd483a12714a8d662ea6424bda78eeb4c6ffd30dabfc8965d
+FP=dca4a98342855dda4dde1862ffcef73764903a92de8dd5370a10c375ea1f0787
 build/host-cc-none/host/gbverify/gbverify -f $FP evidence/demo-run/audit.log
 ```
 
-It prints `OK 13088 records, seq 1 to 13088, …`. Now change one byte of a copy and check again:
+It prints `OK 13062 records, seq 1 to 13062, …`. Now change one byte of a copy and check again:
 
 ```sh
 cp evidence/demo-run/audit.log changed.log
@@ -182,7 +182,7 @@ GloveBox/demo/demo.sh -y vm-test vm-plain results       # or straight through (a
 
 **Watch it live.** Once the car is up, the demo prints a command like `results/console.sh`. Run it in a second terminal (at least 120×35) to watch gbconsole follow the car: logins, alerts, lockdowns and the erase as they happen.
 
-**When it ends**, it prints `ALL 73 CHECKS PASSED` (or what failed) and leaves the evidence in `results/`:
+**When it ends**, it prints `ALL 74 CHECKS PASSED` (or what failed) and leaves the evidence in `results/`:
 
 - `checks.txt` and `transcript.txt`: every check, and every command with its output
 - `gbcarve-*.txt`: each disk search

@@ -296,12 +296,17 @@ pause
 
 # ---------------------------------------------------------------------- S5
 chapter "S5: GRABBING THE KERNEL TRACE"
+say "First the driver signs in, so a vault is open and the lock is something to see:"
+say "vaultd returns elocked both in lockdown and when no vault is open, so the lock"
+say "is only proven if a vault was open just before."
+car "signin 1 $PIN_A $FOB $SHARE_A2 | cut -c1-40; nav navapp list | tail -n 1"
+check_has "driver A's vault is open before the trace grab" "count=3"
 say "An app tries to take the kernel trace, which is what the monitor watches."
 car 'untrusted tracegrab start 2; echo "tracegrab exit $?"'
 check_has "the app cannot take the trace" "TRACEGRAB start verdict=denied"
 say "Trying to take the monitor's trace is critical (R02): sentryd locks every vault (L4)."
 car 'sleep 1; nav navapp list'
-check_has "the vaults are locked after the trace grab (L4)" "result=elocked"
+check_has "the open vault is locked after the trace grab (L4)" "result=elocked"
 say "The driver logs in again to open their vault."
 car "signin 1 $PIN_A $FOB $SHARE_A2 | cut -c1-40; nav navapp list | tail -n 1"
 check_has "driver A's vault opens again after a fresh login" "count=3"

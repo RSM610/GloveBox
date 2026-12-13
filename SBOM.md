@@ -70,7 +70,7 @@ Set by `image/apply.sh` (boot image unless noted):
 | gb-mount.sh, gb-provision.sh, sentry_baseline.conf | yes | yes |
 | libsecpolev, libfscrypto, mkqnx6fs (from the SDP, into the boot image for pathtrust) | yes | yes |
 | fsencrypt (system partition) | no | yes |
-| qconn (remote debug agent) | no | yes (mkqnximage's default) |
+| qconn (remote debug agent, mkqnximage's default, not a Glovebox component) | in the image, not started | in the image, started |
 | Policy | `glovebox.secpol` + `glovebox-learned.secpol` | the same + `glovebox-test-launch.secpol` |
 
 ## Build tools (not shipped)

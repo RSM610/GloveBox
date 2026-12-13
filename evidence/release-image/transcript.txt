@@ -50,7 +50,7 @@ exit 1
    PASS the root shell cannot take the UI's type
 car# gbctl audit-key 2>&1
 AUDIT_KEY result=eperm open_failed=1 errno=1
-   PASS gbctl run as root is refused by the services
+   PASS the policy refuses gbctl run as root: it cannot connect to a service (eperm)
 A copy of a system program (ls) is put on /tmp and on /data and run from there:
 car# for d in /tmp /data; do cp "$(command -v ls)" $d/rc-ls && echo "copied to $d" && $d/rc-ls -d $d && echo "RAN-FROM-$d"; rm -f $d/rc-ls; done
 copied to /tmp
@@ -63,9 +63,9 @@ sh: /data/rc-ls: cannot execute - Permission denied
    PASS it does not run from /data
 
 ==== THE AUDIT LOG ====
-host$ <work>/GloveBox/build/host-cc-none/host/gbverify/gbverify -u rel16/audit.log
-OK 2600 records, seq 1 to 2600, key 6d5b25e087bf8e79d22ca6fc7bc47a02f3299d647b54dc7bb52de1523fc89896 (unpinned: compare it with the car's AUDIT_KEY_INFO)
+host$ <work>/GloveBox/build/host-cc-none/host/gbverify/gbverify -u rel/audit.log
+OK 2577 records, seq 1 to 2577, key dce61ec2b3893a3d3e165933f285562003f6e3de1027ba559c7dedfce947a3b2 (unpinned: compare it with the car's AUDIT_KEY_INFO)
    PASS the audit log verifies whole
    PASS no Glovebox service was refused anything
 
-ALL 19 CHECKS PASSED  (evidence in rel16)
+ALL 19 CHECKS PASSED  (evidence in rel)

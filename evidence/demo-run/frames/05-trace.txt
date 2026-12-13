@@ -1,40 +1,40 @@
- GLOVEBOX  VERIFIED 8146 records, seq 1-8146, auditd boot 1   key 4323d1def33f87af... pinned
+ GLOVEBOX  VERIFIED 8139 records, seq 1-8139, auditd boot 1   key dca4a98342855dda... pinned
 +- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
-| State     OPEN for driver 1                                             || Live      HEALTHY, 1 s ago                                              |
-| Owner     driver 1                                                      ||           lockdown ON  alerts 3  canary 169.2s  drops 0                 |
+| State     OPEN for driver 1                                             || Live      HEALTHY, 2 s ago                                              |
+| Owner     driver 1                                                      ||           lockdown ON  alerts 4  canary 115.1s  drops 0                 |
 | Enrolled  2 drivers (1 2)                                               || From log  HEALTHY                                                       |
 | Failed    2 logins this boot (2 in the log)                             ||                   this boot  whole log                                  |
 | Erase     none in this log                                              || Lost/gaps               0/0        0/0                                  |
-| Last      8055 INFO LOGIN_OK gbctl[ui_t]: phone                         || Canary misses             0          0                                  |
+| Last      8048 INFO LOGIN_OK gbctl[ui_t]: phone                         || Canary misses             0          0                                  |
 |                                                                         || L3 kills                  1          1                                  |
 |                                                                         || L4 lockdowns              1          1                                  |
 |                                                                         || Restart limits            0          0                                  |
 +-------------------------------------------------------------------------++-------------------------------------------------------------------------+
-+- Timeline (worth reading) -------------------------------------------------------------++- Alerts (6 this boot, 6 in the log) ---------------------+
-|   2460    22.8s LOW      ENROL             keyd    gbctl[ui_t] pid 921638: owner       || 5955 HIGH VAULT_ACCESS_DENIED R04 malapp[untrusted_app_t |
-|   2645    24.5s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 978983: phone       || 5956 HIGH RESPONSE R04 malapp[untrusted_app_t]: L3 kill  |
-|   2646    24.5s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 213012: cleared by || 6789 HIGH PROC_DEATH R09 keyd[keyd_t]: Glovebox service  |
-|   3103    28.0s LOW      ENROL             keyd    gbctl[ui_t] pid 1114152: driver     || 7669 CRITICAL SECPOL_ABILITY R02 proc/boot/tracegrab[unt |
-|   3333    29.7s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1191975: phone      || 7670 CRITICAL RESPONSE R02 L4 lockdown sent (alert seq 7 |
-|   3990    33.8s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1392678: phone wrap || 7671 CRITICAL RESPONSE R02 proc/boot/tracegrab[untrusted |
-|   4184    38.2s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1450022: recovery c ||                                                          |
-|   4367    39.8s MEDIUM   WRAPPER_REPLACED  keyd    gbctl[ui_t] pid 1507367: phone wrap ||                                                          |
-|   4592    41.5s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1576999: phone wrap ||                                                          |
-|   4771    43.3s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1634342: phone      ||                                                          |
-|   4779    43.3s INFO     IGNITION_OFF      keyd    gbctl[ui_t] pid 1675299: vault lock ||                                                          |
-|   5663   108.7s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1789991: phone      ||                                                          |
-|   5860   110.0s MEDIUM   SECPOL_DENY       sentryd bin/sh[untrusted_app_t] pid 1863715 ||                                                          |
-|   5955   111.1s HIGH     VAULT_ACCESS_DENIED vaultd  malapp[untrusted_app_t] pid 19128 ||                                                          |
-|   5956   111.1s HIGH     RESPONSE          sentryd malapp[untrusted_app_t] pid 1912867 ||                                                          |
-|   6407   118.5s MEDIUM   SECPOL_DENY       sentryd system/bin/dumper[dumper_t__run] pi ||                                                          |
-|   6699   122.2s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2080809: phone      ||                                                          |
-|   6789   123.4s HIGH     PROC_DEATH        sentryd keyd[keyd_t] pid 213012: Glovebox s ||                                                          |
-|   6875   123.5s MEDIUM   SECPOL_DENY       sentryd system/bin/dumper[dumper_t__run] pi ||                                                          |
-|   7669   164.0s CRITICAL SECPOL_ABILITY    sentryd proc/boot/tracegrab[untrusted_app_t ||                                                          |
-|   7670   164.0s CRITICAL RESPONSE          sentryd L4 lockdown sent (alert seq 7669) ( ||                                                          |
-|   7671   164.0s CRITICAL RESPONSE          sentryd proc/boot/tracegrab[untrusted_app_t ||                                                          |
-|   7677   164.0s HIGH     LOCKDOWN          vaultd  sentryd[sentryd_t] pid 213014: orde ||                                                          |
-|   8054   167.8s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 2179107: cleared b ||                                                          |
-|   8055   167.8s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2412585: phone      ||                                                          |
++- Timeline (worth reading) -------------------------------------------------------------++- Alerts (7 this boot, 7 in the log) ---------------------+
+|   2649    23.4s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 978983: phone       || 2283 HIGH FLOOD R11 [ssh_t]: over 200 events/s for 2 s ( |
+|   2650    23.4s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 213012: cleared by || 5776 HIGH VAULT_ACCESS_DENIED R04 malapp[untrusted_app_t |
+|   3102    26.3s LOW      ENROL             keyd    gbctl[ui_t] pid 1114152: driver     || 5777 HIGH RESPONSE R04 malapp[untrusted_app_t]: L3 kill  |
+|   3325    27.7s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1191974: phone      || 6602 HIGH PROC_DEATH R09 keyd[keyd_t]: Glovebox service  |
+|   3995    31.4s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1392678: phone wrap || 7664 CRITICAL SECPOL_ABILITY R02 proc/boot/tracegrab[unt |
+|   4183    35.2s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1450022: recovery c || 7665 CRITICAL RESPONSE R02 L4 lockdown sent (alert seq 7 |
+|   4366    36.5s MEDIUM   WRAPPER_REPLACED  keyd    gbctl[ui_t] pid 1507367: phone wrap || 7666 CRITICAL RESPONSE R02 proc/boot/tracegrab[untrusted |
+|   4587    37.9s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1576999: phone wrap ||                                                          |
+|   4769    39.4s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1634342: phone      ||                                                          |
+|   4775    39.4s INFO     IGNITION_OFF      keyd    gbctl[ui_t] pid 1675299: vault lock ||                                                          |
+|   5465    73.0s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1789990: phone      ||                                                          |
+|   5663    74.2s MEDIUM   SECPOL_DENY       sentryd bin/sh[untrusted_app_t] pid 1863715 ||                                                          |
+|   5776    75.3s HIGH     VAULT_ACCESS_DENIED vaultd  malapp[untrusted_app_t] pid 19128 ||                                                          |
+|   5777    75.3s HIGH     RESPONSE          sentryd malapp[untrusted_app_t] pid 1912867 ||                                                          |
+|   6206    82.2s MEDIUM   SECPOL_DENY       sentryd system/bin/dumper[dumper_t__run] pi ||                                                          |
+|   6502    85.6s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2080809: phone      ||                                                          |
+|   6602    86.8s HIGH     PROC_DEATH        sentryd keyd[keyd_t] pid 213012: Glovebox s ||                                                          |
+|   6679    86.9s MEDIUM   SECPOL_DENY       sentryd system/bin/dumper[dumper_t__run] pi ||                                                          |
+|   7427   110.7s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2322473: phone      ||                                                          |
+|   7664   111.9s CRITICAL SECPOL_ABILITY    sentryd proc/boot/tracegrab[untrusted_app_t ||                                                          |
+|   7665   111.9s CRITICAL RESPONSE          sentryd L4 lockdown sent (alert seq 7664) ( ||                                                          |
+|   7666   111.9s CRITICAL RESPONSE          sentryd proc/boot/tracegrab[untrusted_app_t ||                                                          |
+|   7669   112.0s HIGH     LOCKDOWN          vaultd  sentryd[sentryd_t] pid 213014: orde ||                                                          |
+|   8047   115.5s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 2179107: cleared b ||                                                          |
+|   8048   115.5s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2506793: phone      ||                                                          |
 +----------------------------------------------------------------------------------------++----------------------------------------------------------+
- q quit   a show every record   timeline: 8117 routine records hidden
+ q quit   a show every record   timeline: 8108 routine records hidden

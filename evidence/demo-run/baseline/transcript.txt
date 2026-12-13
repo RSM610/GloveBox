@@ -13,15 +13,15 @@ car# for d in A B; do
 done; sync; ls -l /hu/profiles/*; cat /hu/profiles/driver-A/nav_history.txt
 /hu/profiles/driver-A:
 total 0
--rw-r--r--  1 root root 34 2026-12-12 13:22 contacts.txt
--rw-r--r--  1 root root 54 2026-12-12 13:22 nav_history.txt
--rw-r--r--  1 root root 18 2026-12-12 13:22 paired_devices.txt
+-rw-r--r--  1 root root 34 2026-12-13 15:12 contacts.txt
+-rw-r--r--  1 root root 54 2026-12-13 15:12 nav_history.txt
+-rw-r--r--  1 root root 18 2026-12-13 15:12 paired_devices.txt
 
 /hu/profiles/driver-B:
 total 0
--rw-r--r--  1 root root 34 2026-12-12 13:22 contacts.txt
--rw-r--r--  1 root root 54 2026-12-12 13:22 nav_history.txt
--rw-r--r--  1 root root 18 2026-12-12 13:22 paired_devices.txt
+-rw-r--r--  1 root root 34 2026-12-13 15:12 contacts.txt
+-rw-r--r--  1 root root 54 2026-12-13 15:12 nav_history.txt
+-rw-r--r--  1 root root 18 2026-12-13 15:12 paired_devices.txt
 GBDEMO-NAV-A-0001
 GBDEMO-NAV-A-0002
 GBDEMO-NAV-A-0003
@@ -38,8 +38,8 @@ factory reset done
 
 ==== BASELINE: what the next owner can read off the disk ====
 A copy of the data disk after the reset, searched for the drivers' data:
-host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -n 3 results16/baseline/headunit-after-reset.img
-image "results16/baseline/headunit-after-reset.img", bytes 0 to 67108864 (67108864 bytes)
+host$ <work>/GloveBox/build/host-cc-none/host/gbcarve/gbcarve -l <work>/GloveBox/demo/markers.lst -n 3 results/baseline/headunit-after-reset.img
+image "results/baseline/headunit-after-reset.img", bytes 0 to 67108864 (67108864 bytes)
 FOUND "GBDEMO-NAV-A" ascii: 3 at 573440, 573458, 573476
 none  "GBDEMO-NAV-A" utf-16le
 none  "GBDEMO-NAV-A" utf-16be
@@ -61,4 +61,4 @@ RESULT FOUND: 10 matches
 Deleting files does not erase them: the next owner, a repair shop or a
 scrap yard can read both drivers' history and contacts off the disk.
 
-ALL 5 CHECKS PASSED  (evidence in results16/baseline)
+ALL 5 CHECKS PASSED  (evidence in results/baseline)
