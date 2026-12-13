@@ -31,7 +31,7 @@ SNIP=$VM/local/snippets
 
 SERVICES="auditd vaultd canaryd sentryd gbmaint gbctl"
 APPS="navapp phonesync"
-[ "$MODE" = test ] && APPS="$APPS malapp crasher tracegrab flooder"
+[ "$MODE" = test ] && APPS="$APPS malapp crasher tracegrab flooder spoofprobe"
 missing=0
 for b in $SERVICES $APPS; do
     [ -x "$BIN/$b" ] || { echo "$0: $BIN/$b not built" >&2; missing=1; }

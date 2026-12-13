@@ -30,7 +30,7 @@ Host tools (Linux, no QNX needed): **gbverify** checks a copy of the audit log, 
 
 ## What the demo proves
 
-`demo/demo.sh` runs the whole story on the QEMU test image. What each chapter claims is a scripted PASS/FAIL check, and the evidence is saved. In the run in [evidence/demo-run/](evidence/demo-run/checks.txt), **74 of 74 checks passed**.
+`demo/demo.sh` runs the whole story on the QEMU test image. What each chapter claims is a scripted PASS/FAIL check, and the evidence is saved. In the run in [evidence/demo-run/](evidence/demo-run/checks.txt), **79 of 79 checks passed**.
 
 | Chapter | What happens | Shown by |
 |---|---|---|
@@ -44,6 +44,7 @@ Host tools (Linux, no QNX needed): **gbverify** checks a copy of the audit log, 
 | S6 Monitor stopped, then losing events | With sentryd stopped, vaultd locks every vault by itself. A sentryd given too few trace buffers loses events, reports the drop gap (R12) and orders a lockdown. An app making refused requests is killed for the burst (R10) | `transcript.txt`, `audit-records.txt` |
 | Canary killed | sentryd notices the silence and the vaults lock; SLM restarts canaryd | `transcript.txt`, `audit-records.txt` |
 | Handover | Erase certificates, a boot-time erase, then no driver data and none of the old keys on any disk; the new owner starts empty | `gbcarve-after-*.txt` |
+| S7 Forging the log | A downloaded app cannot even open the audit device; a compromised keyd cannot append a record, claim another service's source, fake an auditd-only event, or forge the record seal. The caller's type comes from the kernel, not the message | `transcript.txt`, `spoof-probe.txt` |
 | S8 Audit log | The log verifies against the key the car reported (`gbctl audit-key`, in the transcript); every lockdown above is in it; a one-byte change is caught | `gbverify-*.txt` |
 
 ## Check it yourself
@@ -54,14 +55,14 @@ Host tools (Linux, no QNX needed): **gbverify** checks a copy of the audit log, 
 make -f host.mk test        # every unit test, warnings as errors
 make -f host.mk tools       # gbverify, gbcarve, gbconsole
 build/host-cc-none/host/gbverify/gbverify \
-    -f dca4a98342855dda4dde1862ffcef73764903a92de8dd5370a10c375ea1f0787 evidence/demo-run/audit.log
+    -f 12510c129fe398f51564cdc59db1d492ec3a4817db4d8b34a9eb807ee2adc09c evidence/demo-run/audit.log
 ```
 
-The last command verifies the demo car's audit log, all 13,062 records. To see the same log in the console, run gbconsole with the same `-f` fingerprint:
+The last command verifies the demo car's audit log, all 14,369 records. To see the same log in the console, run gbconsole with the same `-f` fingerprint:
 
 ```sh
 build/host-cc-none/host/gbconsole/gbconsole \
-    -f dca4a98342855dda4dde1862ffcef73764903a92de8dd5370a10c375ea1f0787 evidence/demo-run/audit.log
+    -f 12510c129fe398f51564cdc59db1d492ec3a4817db4d8b34a9eb807ee2adc09c evidence/demo-run/audit.log
 ```
 
 **The full demo (QNX SDP 8.0 needed).** No prebuilt image is published. [CODELAB.md](CODELAB.md) builds both guests step by step; then run (about 6 minutes unattended):
@@ -78,7 +79,7 @@ Leave out `-y` to step through it with Enter. `demo/README.md` has the details.
 - Line coverage of 93.75% of the portable code (gate 80%). The QNX-only files (`*_main.c`, `main.c`, `*_qnx.c`, about 3,450 of 15,600 lines) are not in it; they are exercised by the demo on QNX.
 - libFuzzer targets for the wire codec, the access checks, the audit log format and the crypto layer.
 - A trace check that every required test ID has a passing test.
-- 14 of the 18 unit-test suites also run on the QNX target, under the secure test policy (`policy/learn-tests.sh`; the other 4 are the host tools and gbsvc, which is linked into the QNX services but has host tests only). The last run, 355 tests and 0 failures, is in `evidence/qnx-unit-tests.txt`.
+- 14 of the 18 unit-test suites also run on the QNX target, under the secure test policy (`policy/learn-tests.sh`; the other 4 are the host tools and gbsvc, which is linked into the QNX services but has host tests only). The last run, 357 tests and 0 failures, is in `evidence/qnx-unit-tests.txt`.
 
 ## Test image and release image
 

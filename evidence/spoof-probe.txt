@@ -1,0 +1,80 @@
+# spoofprobe on the secure test image (vm-test), Dec 13 2026.
+#
+# spoofprobe is a test-only attack client (apps/spoofprobe, M11), shipped
+# only in the test image. It builds forged and impersonating audit messages
+# and sends them to the LIVE services over the same client path the real
+# apps use (gbapp_call -> gbp_encode -> one devctl on /dev/audit), so the
+# servers are what refuse them. An in-range but wrong source field, and
+# non-zero sealed fields (seq, prev_hash, sig), both pass the wire encoder
+# on purpose: it is the server, not the client, that must reject them.
+#
+# Glovebox refuses a spoofed record at four independent layers, each proven
+# by one case below (unit tests in tests/unit/gbrm/test_acl.c and
+# tests/unit/gbproto/test_codec.c cover the same checks off-target):
+#
+#   layer 2  secpol channel-connect: only certain caller types may open
+#            audit_ch_t (/dev/audit) at all. The caller type comes from the
+#            kernel (_NTO_CI_TYPE_ID via ConnectClientInfoExt), never from
+#            the message, so it cannot be forged by the sender.
+#   layer 3  gbrm caller/role gate (validate step 4): the caller's role must
+#            be allowed the sub-command. Only sentryd may AUDIT_APPEND.
+#   layer 4  gbrm field/source gate (validate step 5): the record's source
+#            must equal the source bound to the caller's role; auditd-only
+#            event types may not be self-reported; and the sealed fields
+#            (seq, prev_hash, sig) must be zero on arrival (auditd fills
+#            them). Any violation is GB_EINVAL.
+#
+# A refusal is returned before auditd appends anything, so by construction
+# no forged record can enter the log. The end-to-end integrity of the log
+# itself (Ed25519 signature + prev-hash chain + strictly increasing seq) is
+# verified over the whole log in the demo (scenario S8) and in
+# evidence/demo-run.
+#
+# Each line reads: SPOOF <case> <REFUSED|ACCEPTED> result=<server status>
+# [errno=<n>] [open_failed=1]. For an attack case REFUSED is the correct,
+# safe outcome and the process exits 0.
+
+== attack matrix (every forged message is refused) ==
+
+# spoofprobe matrix on the secure test image
+# uname: QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+# audit device:
+#   ls: /dev/audit: Operation not permitted
+
+## connect refused (untrusted_app_t -> /dev/audit, layer 2 secpol)
+# on -T untrusted_app_t -u 123:123 spoofprobe connect-audit
+SPOOF connect-audit REFUSED result=eperm open_failed=1 errno=1
+exit=0
+
+## role refused (test_t AUDIT_APPEND, layer 3 gbrm step 4)
+# on -T test_t spoofprobe append-wrong-role
+SPOOF append-wrong-role REFUSED result=eperm errno=1
+exit=0
+
+## source refused (keyd_t claims vaultd source, layer 4 gbrm step 5)
+# on -T keyd_t -u 112:112 spoofprobe forge-source
+SPOOF forge-source REFUSED result=einval errno=22
+exit=0
+
+## erase-done refused (keyd_t self-reports ERASE_DONE, layer 4 gbrm step 5)
+# on -T keyd_t -u 112:112 spoofprobe forge-erase-done
+SPOOF forge-erase-done REFUSED result=einval errno=22
+exit=0
+
+## forged-seal refused (keyd_t self-report with non-zero sig, layer 4 gbrm step 5)
+# on -T keyd_t -u 112:112 spoofprobe forge-sig
+SPOOF forge-sig REFUSED result=einval errno=22
+exit=0
+
+# done
+
+== positive control (an allowed caller IS accepted on the same channel) ==
+
+# The refusals above are specific to the forgery, not a blanket failure of
+# the channel. The same AUDIT_KEY_INFO request that untrusted_app_t is
+# refused at the connect layer is ACCEPTED for test_t, whose role (TEST) is
+# allowed AUDIT_KEY_INFO. This proves the transport and the device work and
+# that layer 2 refused untrusted_app_t specifically on its type.
+# on -T test_t spoofprobe connect-audit
+SPOOF connect-audit ACCEPTED result=ok
+exit=1

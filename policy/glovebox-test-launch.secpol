@@ -23,6 +23,15 @@ allow user_root_t self:ability {
     spawn_setuid:114,120-123
     spawn_setgid:114,120-123
 };
+# Service UIDs (auditd 110, vaultd 111, keyd 112, canaryd 113), so the shell
+# can launch the spoofprobe attack client under a service type at that
+# service's real UID ("on -T keyd_t -u 112:112 spoofprobe ..."): it proves
+# that even a process with a service's identity cannot forge the audit log.
+# Test images only; the release image leaves this file out entirely.
+allow user_root_t self:ability {
+    spawn_setuid:110-113
+    spawn_setgid:110-113
+};
 
 # ---- test_t: the unit tests (learn-tests.sh), learned Dec 9 (results9) ----
 allow test_t self:ability {

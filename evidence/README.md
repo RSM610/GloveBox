@@ -1,6 +1,6 @@
 # Evidence
 
-`demo-run/` is the output of one unattended run of `demo/demo.sh -y` (Dec 13, 2026) on the QEMU test image: **74 of 74 checks passed**. See `demo/README.md` for what each chapter does.
+`demo-run/` is the output of one unattended run of `demo/demo.sh -y` (Dec 14, 2026) on the QEMU test image: **79 of 79 checks passed**. See `demo/README.md` for what each chapter does.
 
 | File | What it shows |
 |---|---|
@@ -10,7 +10,7 @@
 | `gbcarve-s2-*.txt` | The parked car's disks searched for the drivers' data (vault, system disk), for keyd's keys (keystore, vault, system disk), and the vault's nonzero blocks (`-nonzero`: the disk is not blank — these blocks are the encryption domain, ciphertext and filesystem metadata, with none of the markers that plaintext records would carry) |
 | `gbcarve-s4-*.txt` | The system disk searched after the crashes, for driver data and keyd's keys |
 | `gbcarve-after-*.txt` | The disks searched again after the handover erase, for the drivers' data and for the old keys |
-| `audit.log` | The car's signed audit log, copied off at the end (13,062 records) |
+| `audit.log` | The car's signed audit log, copied off at the end (14,369 records) |
 | `audit-records.txt` | The same log decoded by `gbverify -v` |
 | `gbverify-audit.txt`, `gbverify-tampered.txt` | The log verified, then a copy with one byte changed, caught |
 | `frames/` | gbconsole's view at the end of each chapter, as plain text. They are drawn from the live feed, so the last frame, taken after `audit.log` was copied off, counts a few more records than `audit.log` |
@@ -20,7 +20,9 @@
 
 `release-image/` is one run of `demo/release-check.sh -y` (Dec 13, 2026) on the release image: **19 of 19 checks passed**. It has `checks.txt`, `transcript.txt`, `gbverify.txt` (the log verified unpinned: the root shell cannot ask for the audit key on this image) and `audit-records.txt` (the decoded log; the raw log is left out).
 
-`qnx-unit-tests.txt` is `policy/learn-tests.sh` on the secure test image: the 14 target unit suites run as `test_t`, 355 tests, 0 failures.
+`qnx-unit-tests.txt` is `policy/learn-tests.sh` on the secure test image: the 14 target unit suites run as `test_t`, 357 tests, 0 failures.
+
+`spoof-probe.txt` is the test-only `spoofprobe` client (`apps/spoofprobe`) run on the live secure test image: five forged or impersonating audit messages, each refused at the layer that owns it (secpol connect, the gbrm role gate, and the gbrm field/source, report-type and sealed-field gates), plus a positive control showing an allowed caller is accepted on the same channel. The same checks are covered off-target by `tests/unit/gbrm/test_acl.c` and `tests/unit/gbproto/test_codec.c`.
 
 ## Check the audit log yourself
 
@@ -29,10 +31,10 @@ This needs no QNX: only gcc or clang, make and the OpenSSL 3 headers.
 ```sh
 make -f host.mk tools
 build/host-cc-none/host/gbverify/gbverify \
-    -f dca4a98342855dda4dde1862ffcef73764903a92de8dd5370a10c375ea1f0787 evidence/demo-run/audit.log
+    -f 12510c129fe398f51564cdc59db1d492ec3a4817db4d8b34a9eb807ee2adc09c evidence/demo-run/audit.log
 ```
 
-It prints `OK 13062 records, seq 1 to 13062, key dca4…`. The fingerprint is the one the car reported (`gbctl audit-key`) at the start of the run. Change any byte of the file and gbverify names the first bad record. Records cut off the end of a copy are caught only against auditd's anchor file (`-a`) or a state file from an earlier check (`-s`); the anchor was not saved with this run.
+It prints `OK 14369 records, seq 1 to 14369, key 1251…`. The fingerprint is the one the car reported (`gbctl audit-key`) at the start of the run. Change any byte of the file and gbverify names the first bad record. Records cut off the end of a copy are caught only against auditd's anchor file (`-a`) or a state file from an earlier check (`-s`); the anchor was not saved with this run.
 
 ## What was left out, and what was changed
 

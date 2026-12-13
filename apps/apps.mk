@@ -39,7 +39,7 @@ CLIENT := lib/gbproto/gbproto.c lib/gbproto/gbproto_check.c lib/gbrm/gbrm_acl.c 
 # The OpenSSL wrapper: gbctl's recovery codes and malapp's random key.
 CRYPTO := lib/gbcrypto/gbcrypto.c
 
-APPS := navapp phonesync malapp flooder crasher tracegrab gbctl
+APPS := navapp phonesync malapp flooder crasher tracegrab gbctl spoofprobe
 BIN  := $(APPS:%=$(BUILD)/bin/%)
 
 # Each app's files besides its main.c, and its libraries. crasher uses the
@@ -54,6 +54,9 @@ crasher_SRC   := apps/crasher/crasher.c $(CLIENT)
 tracegrab_SRC := apps/common/gbapp_qnx.c
 gbctl_SRC     := apps/gbctl/gbctl.c $(CLIENT) $(CRYPTO)
 gbctl_LIBS    := -lcrypto
+# spoofprobe (test image only): forged/impersonating client, uses the same
+# client path as the real apps so the servers are what refuse each message.
+spoofprobe_SRC := $(CLIENT)
 
 HDR := $(wildcard include/*.h apps/*/*.h)
 

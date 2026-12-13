@@ -210,6 +210,9 @@ static void test_reject_bad_enums(void)
     sample_msg(&msg, GB_MT_EVENT, 0);
     msg.u.event.source = 0;
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbp_check(&msg));
+    sample_msg(&msg, GB_MT_EVENT, 0);
+    msg.u.event.source = GB_SRC_LAST + 1u;
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbp_check(&msg));
 }
 
 /* UT-M1-02: a bad enum that arrives on the wire is rejected by decode */

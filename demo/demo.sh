@@ -16,8 +16,9 @@
 # the parked car's disks; S3 a malicious app; S4 a crash holding driver
 # data; S5 a trace grab; S6 the monitor stopped, then losing events, and a
 # flooding app killed; the monitor's canary killed; the handover erase and
-# a copy of the disks after it; S8 the signed audit log checked, then
-# tampered with.
+# a copy of the disks after it; S7 a compromised service and a downloaded
+# app both refused when they try to forge the audit log; S8 the signed audit
+# log checked, then tampered with.
 #
 # The car is provisioned again at the start: its disks, identity, keys and
 # audit log are new. gbconsole can watch from another terminal; the command
@@ -382,6 +383,33 @@ car "secrets $PIN_N $FOB $SHARE_N | ui gbctl enrol --recovery-to-stdout | grep ^
 check_has "the new owner enrols" "ENROL result=ok driver=1 owner=1"
 check_has "the new owner's vault is empty" "count=0"
 frame 08-handover
+pause
+
+# ---------------------------------------------------------------------- S7
+chapter "S7: A COMPROMISED SERVICE CANNOT FORGE THE AUDIT LOG"
+say "The audit log is the car's record of every security event. Suppose an"
+say "attacker gets a downloaded app running, or takes over a service. Can they"
+say "write a false record, or hide a real one? The spoofprobe tool tries, over"
+say "the same client path the real apps use; each forgery is refused before it"
+say "could reach the log."
+say ""
+say "A downloaded app is not even allowed to open the audit device:"
+car "untrusted spoofprobe connect-audit"
+check_has "a downloaded app cannot connect to the audit log (secpol)" "SPOOF connect-audit REFUSED"
+say "The rest run with keyd's own identity, as if keyd itself were compromised:"
+car "as_keyd spoofprobe append-wrong-role"
+check_has "keyd cannot append a record (only the monitor forwards records)" "SPOOF append-wrong-role REFUSED"
+car "as_keyd spoofprobe forge-source"
+check_has "keyd cannot post a record as another service (the source is checked)" "SPOOF forge-source REFUSED"
+car "as_keyd spoofprobe forge-erase-done"
+check_has "keyd cannot fake an auditd-only event (an erase record)" "SPOOF forge-erase-done REFUSED"
+car "as_keyd spoofprobe forge-sig"
+check_has "keyd cannot forge the seal auditd puts on each record" "SPOOF forge-sig REFUSED"
+say ""
+say "The caller's type comes from the kernel, not the message, so it cannot be"
+say "faked; auditd alone signs and chains each record. The whole log is verified"
+say "next."
+frame 08b-spoof
 pause
 
 # ---------------------------------------------------------------------- S8

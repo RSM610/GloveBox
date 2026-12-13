@@ -1,63 +1,67 @@
 # policy/learn-tests.sh on the secure test image (vm-test), Dec 13 2026:
 # the 14 target unit suites, built with host.mk and qcc (x86_64), run as test_t.
+# 357 assertions, 0 failures (was 355: the two new gbrm anti-spoofing
+# tests in tests/unit/gbrm/test_acl.c add two).
 
 == test_codec
-tests/unit/gbproto/test_codec.c:502:test_roundtrip_every_type:PASS
-tests/unit/gbproto/test_codec.c:503:test_roundtrip_record_sizes:PASS
-tests/unit/gbproto/test_codec.c:504:test_roundtrip_event_fields:PASS
-tests/unit/gbproto/test_codec.c:505:test_wire_layout_is_little_endian:PASS
-tests/unit/gbproto/test_codec.c:506:test_encode_normalises_string_padding:PASS
-tests/unit/gbproto/test_codec.c:507:test_reject_wrong_version:PASS
-tests/unit/gbproto/test_codec.c:508:test_reject_length_mismatch:PASS
-tests/unit/gbproto/test_codec.c:509:test_reject_short_and_unknown:PASS
-tests/unit/gbproto/test_codec.c:510:test_reject_size_for_type:PASS
-tests/unit/gbproto/test_codec.c:511:test_reject_bad_record_length:PASS
-tests/unit/gbproto/test_codec.c:512:test_reject_bad_strings:PASS
-tests/unit/gbproto/test_codec.c:513:test_reject_bad_enums:PASS
-tests/unit/gbproto/test_codec.c:514:test_reject_bad_enum_on_wire:PASS
-tests/unit/gbproto/test_codec.c:515:test_reject_bad_counts_and_padding:PASS
-tests/unit/gbproto/test_codec.c:516:test_reject_bad_recovery_code:PASS
-tests/unit/gbproto/test_codec.c:517:test_encode_refuses:PASS
-tests/unit/gbproto/test_codec.c:518:test_wire_max_is_the_largest:PASS
-tests/unit/gbproto/test_codec.c:519:test_reject_val_len_over_max_consistent:PASS
-tests/unit/gbproto/test_codec.c:520:test_check_size_failures:PASS
-tests/unit/gbproto/test_codec.c:521:test_descriptors_well_formed:PASS
-tests/unit/gbproto/test_codec.c:522:test_reject_bad_event_gap:PASS
-tests/unit/gbproto/test_codec.c:523:test_reject_bad_login_rep:PASS
-tests/unit/gbproto/test_codec.c:524:test_reject_bad_owner_req:PASS
-tests/unit/gbproto/test_codec.c:525:test_pin_rule:PASS
-tests/unit/gbproto/test_codec.c:526:test_reject_bad_driver_list:PASS
-tests/unit/gbproto/test_codec.c:527:test_reject_other_ranges:PASS
+tests/unit/gbproto/test_codec.c:505:test_roundtrip_every_type:PASS
+tests/unit/gbproto/test_codec.c:506:test_roundtrip_record_sizes:PASS
+tests/unit/gbproto/test_codec.c:507:test_roundtrip_event_fields:PASS
+tests/unit/gbproto/test_codec.c:508:test_wire_layout_is_little_endian:PASS
+tests/unit/gbproto/test_codec.c:509:test_encode_normalises_string_padding:PASS
+tests/unit/gbproto/test_codec.c:510:test_reject_wrong_version:PASS
+tests/unit/gbproto/test_codec.c:511:test_reject_length_mismatch:PASS
+tests/unit/gbproto/test_codec.c:512:test_reject_short_and_unknown:PASS
+tests/unit/gbproto/test_codec.c:513:test_reject_size_for_type:PASS
+tests/unit/gbproto/test_codec.c:514:test_reject_bad_record_length:PASS
+tests/unit/gbproto/test_codec.c:515:test_reject_bad_strings:PASS
+tests/unit/gbproto/test_codec.c:516:test_reject_bad_enums:PASS
+tests/unit/gbproto/test_codec.c:517:test_reject_bad_enum_on_wire:PASS
+tests/unit/gbproto/test_codec.c:518:test_reject_bad_counts_and_padding:PASS
+tests/unit/gbproto/test_codec.c:519:test_reject_bad_recovery_code:PASS
+tests/unit/gbproto/test_codec.c:520:test_encode_refuses:PASS
+tests/unit/gbproto/test_codec.c:521:test_wire_max_is_the_largest:PASS
+tests/unit/gbproto/test_codec.c:522:test_reject_val_len_over_max_consistent:PASS
+tests/unit/gbproto/test_codec.c:523:test_check_size_failures:PASS
+tests/unit/gbproto/test_codec.c:524:test_descriptors_well_formed:PASS
+tests/unit/gbproto/test_codec.c:525:test_reject_bad_event_gap:PASS
+tests/unit/gbproto/test_codec.c:526:test_reject_bad_login_rep:PASS
+tests/unit/gbproto/test_codec.c:527:test_reject_bad_owner_req:PASS
+tests/unit/gbproto/test_codec.c:528:test_pin_rule:PASS
+tests/unit/gbproto/test_codec.c:529:test_reject_bad_driver_list:PASS
+tests/unit/gbproto/test_codec.c:530:test_reject_other_ranges:PASS
 
 -----------------------
 26 Tests 0 Failures 0 Ignored 
 OK
-    0.00s real     0.00s user     0.00s system
+    0.01s real     0.01s user     0.00s system
 exit 0
 == test_acl
-tests/unit/gbrm/test_acl.c:488:test_full_matrix_matches_tab3:PASS
-tests/unit/gbrm/test_acl.c:489:test_every_command_has_known_types:PASS
-tests/unit/gbrm/test_acl.c:490:test_accepts_valid_request:PASS
-tests/unit/gbrm/test_acl.c:491:test_length_and_version_fail_first:PASS
-tests/unit/gbrm/test_acl.c:492:test_wrong_path_is_step3:PASS
-tests/unit/gbrm/test_acl.c:493:test_app_on_admin_is_step4:PASS
-tests/unit/gbrm/test_acl.c:494:test_wrong_message_type:PASS
-tests/unit/gbrm/test_acl.c:495:test_class_must_match_path:PASS
-tests/unit/gbrm/test_acl.c:496:test_get_carries_no_value:PASS
-tests/unit/gbrm/test_acl.c:497:test_handover_and_removal_targets:PASS
-tests/unit/gbrm/test_acl.c:498:test_audit_self_rules:PASS
-tests/unit/gbrm/test_acl.c:499:test_sealed_fields_must_be_empty:PASS
-tests/unit/gbrm/test_acl.c:500:test_create_takes_no_flags:PASS
-tests/unit/gbrm/test_acl.c:501:test_short_message_is_counted_not_reported:PASS
-tests/unit/gbrm/test_acl.c:502:test_path_out_of_range:PASS
-tests/unit/gbrm/test_acl.c:503:test_audit_append_rules:PASS
-tests/unit/gbrm/test_acl.c:504:test_sentry_report_types:PASS
-tests/unit/gbrm/test_acl.c:505:test_list_class_must_match:PASS
-tests/unit/gbrm/test_acl.c:506:test_null_arguments:PASS
-tests/unit/gbrm/test_acl.c:507:test_role_from_type:PASS
+tests/unit/gbrm/test_acl.c:554:test_full_matrix_matches_tab3:PASS
+tests/unit/gbrm/test_acl.c:555:test_every_command_has_known_types:PASS
+tests/unit/gbrm/test_acl.c:556:test_accepts_valid_request:PASS
+tests/unit/gbrm/test_acl.c:557:test_length_and_version_fail_first:PASS
+tests/unit/gbrm/test_acl.c:558:test_wrong_path_is_step3:PASS
+tests/unit/gbrm/test_acl.c:559:test_app_on_admin_is_step4:PASS
+tests/unit/gbrm/test_acl.c:560:test_wrong_message_type:PASS
+tests/unit/gbrm/test_acl.c:561:test_class_must_match_path:PASS
+tests/unit/gbrm/test_acl.c:562:test_get_carries_no_value:PASS
+tests/unit/gbrm/test_acl.c:563:test_handover_and_removal_targets:PASS
+tests/unit/gbrm/test_acl.c:564:test_audit_self_rules:PASS
+tests/unit/gbrm/test_acl.c:565:test_sealed_fields_must_be_empty:PASS
+tests/unit/gbrm/test_acl.c:566:test_forged_seal_fields_rejected:PASS
+tests/unit/gbrm/test_acl.c:567:test_forged_source_rejected:PASS
+tests/unit/gbrm/test_acl.c:568:test_create_takes_no_flags:PASS
+tests/unit/gbrm/test_acl.c:569:test_short_message_is_counted_not_reported:PASS
+tests/unit/gbrm/test_acl.c:570:test_path_out_of_range:PASS
+tests/unit/gbrm/test_acl.c:571:test_audit_append_rules:PASS
+tests/unit/gbrm/test_acl.c:572:test_sentry_report_types:PASS
+tests/unit/gbrm/test_acl.c:573:test_list_class_must_match:PASS
+tests/unit/gbrm/test_acl.c:574:test_null_arguments:PASS
+tests/unit/gbrm/test_acl.c:575:test_role_from_type:PASS
 
 -----------------------
-20 Tests 0 Failures 0 Ignored 
+22 Tests 0 Failures 0 Ignored 
 OK
     0.01s real     0.00s user     0.00s system
 exit 0
@@ -87,7 +91,7 @@ tests/unit/gbcrypto/test_crypto.c:664:test_hkdf_vectors:PASS
 -----------------------
 21 Tests 0 Failures 0 Ignored 
 OK
-    2.11s real     2.00s user     0.00s system
+    4.27s real     4.08s user     0.00s system
 exit 0
 == test_keyd
 tests/unit/keyd/test_keyd.c:1383:test_login_inputs:PASS
@@ -131,7 +135,7 @@ tests/unit/keyd/test_keyd.c:1419:test_memory_failure_costs_no_attempt:PASS
 -----------------------
 37 Tests 0 Failures 0 Ignored 
 OK
-   56.64s real    46.52s user     0.00s system
+  113.22s real    92.81s user     0.00s system
 exit 0
 == test_vaultd
 tests/unit/vaultd/test_vaultd.c:1541:test_state_machine:PASS
@@ -180,7 +184,7 @@ tests/unit/vaultd/test_vaultd.c:1582:test_domain_destroy_and_leftovers:PASS
 -----------------------
 42 Tests 0 Failures 0 Ignored 
 OK
-    4.28s real     0.46s user     0.00s system
+   10.64s real     1.14s user     0.00s system
 exit 0
 == test_store
 tests/unit/vaultd/test_store.c:433:test_arguments:PASS
@@ -199,7 +203,7 @@ tests/unit/vaultd/test_store.c:444:test_create_assigns_first:PASS
 -----------------------
 12 Tests 0 Failures 0 Ignored 
 OK
-    0.12s real     0.01s user     0.00s system
+    0.29s real     0.03s user     0.00s system
 exit 0
 == test_auditd
 tests/unit/auditd/test_auditd.c:1293:test_record_layout:PASS
@@ -241,7 +245,7 @@ tests/unit/auditd/test_auditd.c:1327:test_erase_done_logged_once:PASS
 -----------------------
 35 Tests 0 Failures 0 Ignored 
 OK
-    0.97s real     0.25s user     0.00s system
+    2.99s real     0.61s user     0.00s system
 exit 0
 == test_canaryd
 tests/unit/canaryd/test_canaryd.c:338:test_first_tick_at_once:PASS
@@ -258,7 +262,7 @@ tests/unit/canaryd/test_canaryd.c:347:test_restart_accepted:PASS
 -----------------------
 10 Tests 0 Failures 0 Ignored 
 OK
-    0.00s real     0.00s user     0.00s system
+    0.01s real     0.01s user     0.00s system
 exit 0
 == test_sentryd
 tests/unit/sentryd/test_sentryd.c:1203:test_r01_denied_ability:PASS
@@ -318,7 +322,7 @@ tests/unit/sentryd/test_sentryd.c:1255:test_init_checks_baseline_strings:PASS
 -----------------------
 53 Tests 0 Failures 0 Ignored 
 OK
-    0.02s real     0.02s user     0.00s system
+    0.04s real     0.03s user     0.00s system
 exit 0
 == test_health
 tests/unit/sentryd/test_health.c:1131:test_start_blind_quietly:PASS
@@ -366,7 +370,7 @@ tests/unit/sentryd/test_health.c:1171:test_ticking_ahead_of_clock:PASS
 -----------------------
 41 Tests 0 Failures 0 Ignored 
 OK
-    0.01s real     0.00s user     0.00s system
+    0.02s real     0.01s user     0.00s system
 exit 0
 == test_glue
 tests/unit/sentryd/test_glue.c:938:test_errno_table:PASS
@@ -395,7 +399,7 @@ tests/unit/sentryd/test_glue.c:959:test_args:PASS
 -----------------------
 22 Tests 0 Failures 0 Ignored 
 OK
-    0.02s real     0.01s user     0.00s system
+    0.06s real     0.01s user     0.00s system
 exit 0
 == test_apps
 tests/unit/apps/test_apps.c:1375:test_call_sends_one_clean_request:PASS
@@ -426,7 +430,7 @@ tests/unit/apps/test_apps.c:1398:test_gbctl_simple_commands:PASS
 -----------------------
 24 Tests 0 Failures 0 Ignored 
 OK
-    0.19s real     0.02s user     0.00s system
+    0.45s real     0.07s user     0.00s system
 exit 0
 == test_gbmaint
 tests/unit/gbmaint/test_gbmaint.c:398:test_nothing_pending:PASS
@@ -441,7 +445,7 @@ tests/unit/gbmaint/test_gbmaint.c:405:test_codecs_and_zero:PASS
 -----------------------
 8 Tests 0 Failures 0 Ignored 
 OK
-    0.34s real     0.10s user     0.00s system
+    1.08s real     0.25s user     0.00s system
 exit 0
 == test_export
 tests/unit/keyd/test_export.c:198:test_export_found_before_and_gone_after:PASS
@@ -452,5 +456,5 @@ tests/unit/keyd/test_export.c:201:test_export_skips_blank_secret:PASS
 -----------------------
 4 Tests 0 Failures 0 Ignored 
 OK
-    0.05s real     0.00s user     0.00s system
+    0.17s real     0.01s user     0.00s system
 exit 0

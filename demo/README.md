@@ -45,6 +45,7 @@ Exit status:
 | S6 | sentryd stopped; then restarted with two trace buffers; an app making refused requests | With sentryd stopped the vaults are locked (vaultd's heartbeat watchdog); the two-buffer sentryd reports lost events; the app is killed for the burst of refusals (R10); A logs in again |
 | Monitor canary | canaryd is killed | The vaults are locked; SLM restarts canaryd; A logs in again |
 | Handover | Driver B is removed, then the car is sold | Erase certificates; after the reboot every disk carves to NONE for markers and old keys; the new owner starts empty |
+| S7 | A downloaded app and a compromised keyd try to forge the audit log (`spoofprobe`) | The app cannot open the audit device (secpol); keyd cannot append a record, claim another service's source, fake an auditd-only erase event, or forge the record seal. Each is refused before it reaches the log |
 | S8 | The signed audit log is copied off and checked, then tampered with | gbverify OK; the expected events are counted, including sentryd's lockdown orders for the trace grab (R02) and the drop gap (R12) and vaultd taking the trace-grab and canary lockdowns; no markers in the log; a flipped byte is caught |
 
 S6's lost events come from the two-buffer setting itself, not from the app: with so few buffers, sentryd cannot keep up even with the car's normal activity. vaultd is already locked when sentryd orders the R12 lockdown (it locked when sentryd stopped), so vaultd logs no second LOCKDOWN for it.

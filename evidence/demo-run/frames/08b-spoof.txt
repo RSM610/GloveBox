@@ -1,0 +1,40 @@
+ GLOVEBOX  VERIFIED 14233 records, seq 1-14233, auditd boot 2   key 12510c129fe398f5... pinned
++- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
+| State     OPEN for driver 1                                             || Live      HEALTHY, 0 s ago                                              |
+| Owner     driver 1                                                      ||           lockdown off  alerts 0  canary 78.1s  drops 0                 |
+| Enrolled  1 driver (1)                                                  || From log  HEALTHY                                                       |
+| Failed    0 logins this boot (2 in the log)                             ||                   this boot  whole log                                  |
+| Erase     done, now epoch 2; 2 certificates                             || Lost/gaps               0/0      108/4                                  |
+| Last      13400 INFO LOCKDOWN keyd[keyd_t]: cleared by a fresh login    || Canary misses             0          1                                  |
+|                                                                         || L3 kills                  0          2                                  |
+|                                                                         || L4 lockdowns              0          4                                  |
+|                                                                         || Restart limits            0          0                                  |
++-------------------------------------------------------------------------++-------------------------------------------------------------------------+
++- Timeline (worth reading) -------------------------------------------------------------++- Alerts (0 this boot, 36 in the log) --------------------+
+|   9282   197.7s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2859047: phone      || 8612 HIGH RESPONSE R12 drop gap: 0 processes started or  |
+|   9283   197.7s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 2170915: cleared b || 8664 HIGH PROC_DEATH R12 sleep[user_root_t]: ended in th |
+|   9408   202.4s HIGH     PROC_DEATH        sentryd canaryd[canaryd_t] pid 213013: Glov || 8665 HIGH PROC_CREATE R12 sh[user_root_t]: started in th |
+|   9457   202.7s MEDIUM   MONITOR_SUSPECT   sentryd 1 period without the canary event;  || 8666 HIGH PROC_DEATH R12 sh[user_root_t]: ended in the d |
+|   9459   203.2s CRITICAL CANARY_MISS       sentryd 2 periods without the canary event; || 8667 HIGH PROC_DEATH R12 sh[user_root_t]: ended in the d |
+|   9460   203.2s CRITICAL RESPONSE          sentryd L4 lockdown sent (alert seq 9459) ( || 8668 HIGH PROC_DEATH R12 sshd-session[user_root_t]: ende |
+|   9462   203.2s HIGH     LOCKDOWN          vaultd  sentryd[sentryd_t] pid 2752546: ord || 8669 HIGH PROC_DEATH R12 sshd-session[user_root_t]: ende |
+|   9521   208.9s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per || 8732 HIGH PROC_CREATE R12 sshd[ssh_t]: started in the dr |
+|   9825   216.1s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 2170915: cleared b || 8733 HIGH PROC_CREATE R12 sshd-session[ssh_t]: started i |
+|   9826   216.1s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2994215: phone      || 8734 HIGH DROP_GAP R12 drop gap goes on: counter 76 (was |
+|  10242   221.4s MEDIUM   DRIVER_REMOVED    keyd    gbctl[ui_t] pid 3133479: wrappers e || 8738 HIGH PROC_DEATH R12 sshd-session[ssh_t]: ended in t |
+|  10243   221.4s HIGH     ERASE_CERT        vaultd  auditd[auditd_t]: erase certificate || 8740 HIGH PROC_CREATE R12 sshd-session[user_root_t]: sta |
+|  10433   223.1s HIGH     ERASE_CERT        vaultd  auditd[auditd_t]: erase certificate || 8814 HIGH PROC_CREATE R12 sshd-session[user_root_t]: sta |
+|  10437   223.6s HIGH     HANDOVER          keyd    gbctl[ui_t] pid 3190822: erase pend || 8815 HIGH PROC_CREATE R12 sh[user_root_t]: started in th |
+|  11263   225.5s HIGH     PROC_DEATH        sentryd canaryd[canaryd_t] pid 2932769: Glo || 8816 HIGH SECPOL_DENY R10 proc/boot/flooder[untrusted_ap |
+|  11264   225.6s HIGH     PROC_DEATH        sentryd keyd[keyd_t] pid 2170915: Glovebox  || 8817 HIGH RESPONSE R10 proc/boot/flooder[untrusted_app_t |
+| ---- boot 2 -------------------------------------------------------------------------- || 8822 HIGH PROC_DEATH R12 sh[user_root_t]: ended in the d |
+|  11276     5.3s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 2, af || 8823 HIGH PROC_CREATE R12 sh[user_root_t]: started in th |
+|  11277     5.3s HIGH     ERASE_DONE        gbmaint gbmaint[gbmaint_t]: boot-time erase || 8843 HIGH PROC_CREATE R12 sshd-session[user_root_t]: sta |
+|  11278     5.5s INFO     SELF_LOCK         vaultd  start: every vault locked until the || 8857 HIGH DROP_GAP R12 drop gap goes on: counter 108 (wa |
+|  12193    10.6s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per || 9408 HIGH PROC_DEATH R09 canaryd[canaryd_t]: Glovebox se |
+|  13304    64.8s LOW      ENROL             keyd    gbctl[ui_t] pid 888871: owner       || 9459 CRITICAL CANARY_MISS R13 2 periods without the cana |
+|  13399    65.3s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 925735: phone       || 9460 CRITICAL RESPONSE R13 L4 lockdown sent (alert seq 9 |
+|  13400    65.3s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 385045: cleared by || 11263 HIGH PROC_DEATH R09 canaryd[canaryd_t]: Glovebox s |
+|  13624    70.7s MEDIUM   SECPOL_DENY       sentryd proc/boot/spoofprobe[untrusted_app_ || 11264 HIGH PROC_DEATH R09 keyd[keyd_t]: Glovebox service |
++----------------------------------------------------------------------------------------++----------------------------------------------------------+
+ q quit   a show every record   timeline: 14146 routine records hidden

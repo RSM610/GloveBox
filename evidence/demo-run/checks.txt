@@ -62,6 +62,11 @@ PASS after handover: no driver data on the system disk
 PASS after handover: none of the old keys on the system disk
 PASS the new owner enrols
 PASS the new owner's vault is empty
+PASS a downloaded app cannot connect to the audit log (secpol)
+PASS keyd cannot append a record (only the monitor forwards records)
+PASS keyd cannot post a record as another service (the source is checked)
+PASS keyd cannot fake an auditd-only event (an erase record)
+PASS keyd cannot forge the seal auditd puts on each record
 PASS the car's audit log verifies against its key
 PASS the log has the two failed logins (wrong PIN, lost phone)
 PASS the log has both L3 kills (malapp, flooder)

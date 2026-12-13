@@ -331,6 +331,72 @@ static void test_sealed_fields_must_be_empty(void)
                                                   GB_ROLE_VAULTD, wire, n, &out, &step));
 }
 
+/* UT-M3-02: a compromised client cannot pre-fill the chain link (prev_hash)
+ * or the signature (sig): those are auditd's to set, so a forged one is
+ * refused at the field step, whether sent as a self-report or forwarded by
+ * sentryd. (test_sealed_fields_must_be_empty covers seq.) */
+static void test_forged_seal_fields_rejected(void)
+{
+    enum gbrm_step step;
+    size_t n;
+
+    n = make_event(EV_LOGIN_FAIL, GB_SRC_KEYD);
+    msg.u.event.prev_hash[0] = 0xAB;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbp_encode(&msg, wire, sizeof wire, &n));
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
+                                                      GB_ROLE_KEYD, wire, n, &out, &step));
+    TEST_ASSERT_EQUAL_INT(GBRM_STEP_FIELDS, step);
+
+    n = make_event(EV_LOGIN_FAIL, GB_SRC_KEYD);
+    msg.u.event.sig[0] = 0xCD;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbp_encode(&msg, wire, sizeof wire, &n));
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
+                                                      GB_ROLE_KEYD, wire, n, &out, &step));
+    TEST_ASSERT_EQUAL_INT(GBRM_STEP_FIELDS, step);
+
+    n = make_event(EV_CANARY_MISS, GB_SRC_SENTRYD);
+    msg.u.event.prev_hash[31] = 0x01;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbp_encode(&msg, wire, sizeof wire, &n));
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_APPEND,
+                                                      GB_ROLE_SENTRYD, wire, n, &out, &step));
+    TEST_ASSERT_EQUAL_INT(GBRM_STEP_FIELDS, step);
+
+    n = make_event(EV_CANARY_MISS, GB_SRC_SENTRYD);
+    msg.u.event.sig[63] = 0xFF;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbp_encode(&msg, wire, sizeof wire, &n));
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_APPEND,
+                                                      GB_ROLE_SENTRYD, wire, n, &out, &step));
+    TEST_ASSERT_EQUAL_INT(GBRM_STEP_FIELDS, step);
+}
+
+/* UT-M3-02: the record source must match the caller's role (source_of): a
+ * compromised keyd or vaultd cannot stamp another service's source onto a
+ * record it self-reports or reports to sentryd. (Forwarding by sentryd on
+ * AUDIT_APPEND is covered in test_audit_append_rules.) */
+static void test_forged_source_rejected(void)
+{
+    enum gbrm_step step;
+    size_t n;
+
+    /* keyd self-report wearing the monitor's source */
+    n = make_event(EV_LOGIN_FAIL, GB_SRC_SENTRYD);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
+                                                      GB_ROLE_KEYD, wire, n, &out, &step));
+    TEST_ASSERT_EQUAL_INT(GBRM_STEP_FIELDS, step);
+
+    /* vaultd self-report wearing keyd's source */
+    n = make_event(EV_LOGIN_FAIL, GB_SRC_KEYD);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, gbrm_validate(GB_PATH_AUDIT, 0, GB_SUB_AUDIT_SELF,
+                                                      GB_ROLE_VAULTD, wire, n, &out, &step));
+
+    /* keyd report to sentryd wearing vaultd's source */
+    n = make_event(EV_VAULT_ACCESS_DENIED, GB_SRC_VAULTD);
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL,
+                             gbrm_validate(GB_PATH_SENTRY_REPORT, 0, GB_SUB_SENTRY_REPORT,
+                                           GB_ROLE_KEYD, wire, n, &out, &step));
+    TEST_ASSERT_EQUAL_INT(GBRM_STEP_FIELDS, step);
+}
+
 /* UT-M3-01: REAUTH is only meaningful on UNLOCK */
 static void test_create_takes_no_flags(void)
 {
@@ -497,6 +563,8 @@ int main(void)
     RUN_TEST(test_handover_and_removal_targets);
     RUN_TEST(test_audit_self_rules);
     RUN_TEST(test_sealed_fields_must_be_empty);
+    RUN_TEST(test_forged_seal_fields_rejected);
+    RUN_TEST(test_forged_source_rejected);
     RUN_TEST(test_create_takes_no_flags);
     RUN_TEST(test_short_message_is_counted_not_reported);
     RUN_TEST(test_path_out_of_range);

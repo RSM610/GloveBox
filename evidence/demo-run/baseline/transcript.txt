@@ -13,15 +13,15 @@ car# for d in A B; do
 done; sync; ls -l /hu/profiles/*; cat /hu/profiles/driver-A/nav_history.txt
 /hu/profiles/driver-A:
 total 0
--rw-r--r--  1 root root 34 2026-12-13 15:12 contacts.txt
--rw-r--r--  1 root root 54 2026-12-13 15:12 nav_history.txt
--rw-r--r--  1 root root 18 2026-12-13 15:12 paired_devices.txt
+-rw-r--r--  1 root root 34 2026-12-13 19:23 contacts.txt
+-rw-r--r--  1 root root 54 2026-12-13 19:23 nav_history.txt
+-rw-r--r--  1 root root 18 2026-12-13 19:23 paired_devices.txt
 
 /hu/profiles/driver-B:
 total 0
--rw-r--r--  1 root root 34 2026-12-13 15:12 contacts.txt
--rw-r--r--  1 root root 54 2026-12-13 15:12 nav_history.txt
--rw-r--r--  1 root root 18 2026-12-13 15:12 paired_devices.txt
+-rw-r--r--  1 root root 34 2026-12-13 19:23 contacts.txt
+-rw-r--r--  1 root root 54 2026-12-13 19:23 nav_history.txt
+-rw-r--r--  1 root root 18 2026-12-13 19:23 paired_devices.txt
 GBDEMO-NAV-A-0001
 GBDEMO-NAV-A-0002
 GBDEMO-NAV-A-0003
