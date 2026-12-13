@@ -1005,7 +1005,8 @@ static void test_torn_count_survives_crash(void)
     auditd_shutdown(&ad);
     size_t n = 0;
     uint8_t *buf = read_log(&n);
-    uint8_t *longer = malloc(n + 40u);
+    /* n is the size of the log this test just wrote */
+    uint8_t *longer = malloc(n + 40u); /* NOLINT(clang-analyzer-optin.taint.TaintedAlloc) */
     TEST_ASSERT_NOT_NULL(longer);
     memcpy(longer, buf, n);
     memset(longer + n, 0x77, 40);
@@ -1044,12 +1045,12 @@ static void test_drops_logged_at_stop(void)
     TEST_ASSERT_EQUAL_UINT32(GB_SRC_KEYD, e.source);
 }
 
-/* Only auditd writes GENESIS, ERASE_CERT and AUDIT_START records, whatever
- * a client sends */
+/* Only auditd writes GENESIS, ERASE_CERT, ERASE_DONE and AUDIT_START
+ * records, whatever a client sends */
 static void test_reserved_types_refused(void)
 {
-    const uint32_t types[] = {EV_GENESIS, EV_ERASE_CERT, EV_AUDIT_START};
-    for (size_t i = 0; i < 3; i++) {
+    const uint32_t types[] = {EV_GENESIS, EV_ERASE_CERT, EV_ERASE_DONE, EV_AUDIT_START};
+    for (size_t i = 0; i < sizeof types / sizeof types[0]; i++) {
         event_req(types[i], GB_SRC_SENTRYD, "fake");
         TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, auditd_handle(&ad, GB_SUB_AUDIT_APPEND, 0, &req, &rep));
         event_req(types[i], GB_SRC_KEYD, "fake");
@@ -1061,14 +1062,14 @@ static void test_reserved_types_refused(void)
     (void)gbp_init(&req, GB_MT_EMPTY_REQ);
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, auditd_handle(&ad, GB_SUB_KEYD_LIST, 0, &req, &rep));
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, auditd_handle(&ad, GB_SUB_AUDIT_APPEND, 0, &req, &rep));
-    /* EV_ERASE_DONE is a self-event keyd and vaultd may send (tab 3) */
-    event_req(EV_ERASE_DONE, GB_SRC_KEYD, "erase done");
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, auditd_handle(&ad, GB_SUB_AUDIT_SELF, 1, &req, &rep));
+    /* EV_ERASE_DONE comes only from gbmaint's erase note, read at start */
+    event_req(EV_ERASE_DONE, GB_SRC_GBMAINT, "erase done");
+    TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, auditd_handle(&ad, GB_SUB_AUDIT_SELF, 1, &req, &rep));
     uint8_t pub[32];
     key_info(pub);
     gba_verifier_t v;
     TEST_ASSERT_EQUAL_INT(GBA_OK, verify_file(pub, &v));
-    TEST_ASSERT_EQUAL_UINT64(3, v.records);
+    TEST_ASSERT_EQUAL_UINT64(2, v.records); /* GENESIS and AUDIT_START only */
 }
 
 /* fsync: HIGH records at once, others within a second via the tick */
@@ -1248,6 +1249,7 @@ static void test_erase_done_logged_once(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, gbsvc_erase_note_store(note, &n));
     TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
     gb_event_t e;
+    memset(&e, 0, sizeof e);
     TEST_ASSERT_EQUAL_size_t(1, count_type(pub, EV_ERASE_DONE, &e));
     TEST_ASSERT_EQUAL_UINT32(GB_SRC_GBMAINT, e.source);
     TEST_ASSERT_EQUAL_UINT32(SEV_HIGH, e.sev);

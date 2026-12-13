@@ -32,6 +32,8 @@ extern char **environ;
 
 #define MKQNX6FS_DEFAULT "/system/bin/mkqnx6fs"
 
+/* the ops table fixes this callback's signature */
+/* cppcheck-suppress constParameterCallback */
 static gb_status_t mkfs(void *ctx, const char *dev)
 {
     const char *prog = ctx;

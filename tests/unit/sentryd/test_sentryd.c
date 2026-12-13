@@ -994,7 +994,7 @@ static void test_capped_processes_do_not_fill_table(void)
 {
     for (uint32_t k = 0; k < SENTRY_PROCS + 8u; k++)
         for (uint32_t j = 0; j <= SENTRY_LOW_PER_SEC; j++)
-            ability(1 * SEC + k * 100u + j, 4000 + (int32_t)k, SENTRY_TYPE_UNTRUSTED,
+            ability(1 * SEC + (uint64_t)k * 100u + j, 4000 + (int32_t)k, SENTRY_TYPE_UNTRUSTED,
                     "public_channel", false);
     TEST_ASSERT_EQUAL_UINT64(0, S.evicted);
     uint32_t reported = 0;

@@ -331,10 +331,11 @@ static void test_sealed_fields_must_be_empty(void)
                                                   GB_ROLE_VAULTD, wire, n, &out, &step));
 }
 
-/* UT-M3-02: a compromised client cannot pre-fill the chain link (prev_hash)
+/* A compromised client cannot pre-fill the chain link (prev_hash)
  * or the signature (sig): those are auditd's to set, so a forged one is
  * refused at the field step, whether sent as a self-report or forwarded by
  * sentryd. (test_sealed_fields_must_be_empty covers seq.) */
+/* UT-M3-02 */
 static void test_forged_seal_fields_rejected(void)
 {
     enum gbrm_step step;
@@ -369,10 +370,11 @@ static void test_forged_seal_fields_rejected(void)
     TEST_ASSERT_EQUAL_INT(GBRM_STEP_FIELDS, step);
 }
 
-/* UT-M3-02: the record source must match the caller's role (source_of): a
+/* The record source must match the caller's role (source_of): a
  * compromised keyd or vaultd cannot stamp another service's source onto a
  * record it self-reports or reports to sentryd. (Forwarding by sentryd on
  * AUDIT_APPEND is covered in test_audit_append_rules.) */
+/* UT-M3-02 */
 static void test_forged_source_rejected(void)
 {
     enum gbrm_step step;

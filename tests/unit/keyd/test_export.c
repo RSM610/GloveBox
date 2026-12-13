@@ -21,7 +21,7 @@
 #include "keyd_export.h"
 #include "unity.h"
 
-#define KS_BYTES (KS_PHYS_SLOTS * KS_SLOT_SIZE)
+#define KS_BYTES ((off_t)KS_PHYS_SLOTS * KS_SLOT_SIZE)
 #define WRAP_LEN (GBC_NONCE_LEN + 32u + GBC_TAG_LEN)
 
 static char dir[64], ks_path[96], list_path[96];

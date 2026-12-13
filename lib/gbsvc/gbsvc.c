@@ -523,7 +523,7 @@ gb_status_t gbsvc_identity_store(const char *path, const uint8_t id[GBSVC_DEVICE
     }
     if (any == 0u)
         return GB_EINVAL; /* the load refuses an all-zero id */
-    const size_t hex = 2u * GBSVC_DEVICE_ID_LEN;
+    const size_t hex = (size_t)2u * GBSVC_DEVICE_ID_LEN;
     const int w = snprintf(b + hex, sizeof b - hex, "\n%lu\n", (unsigned long)epoch);
     if (w <= 0 || (size_t)w >= sizeof b - hex)
         return GB_EINVAL;
@@ -531,6 +531,14 @@ gb_status_t gbsvc_identity_store(const char *path, const uint8_t id[GBSVC_DEVICE
 }
 
 /* "<digits>" with no leading zero, within lo..hi; *end set past it */
+static bool take_ch(const char **p, char c)
+{
+    if (**p != c)
+        return false;
+    (*p)++;
+    return true;
+}
+
 static bool take_u64(const char **p, uint64_t lo, uint64_t hi, uint64_t *out)
 {
     const char *s = *p;
@@ -572,10 +580,10 @@ gb_status_t gbsvc_erase_note_load(const char *path, gbsvc_erase_note_t *n)
         return GB_EINVAL;
     const char *p = b + m;
     uint64_t step = 0, epoch = 0, vb = 0, kb = 0;
-    if (!take_u64(&p, GBSVC_ERASE_STARTED, GBSVC_ERASE_DONE, &step) || *p++ != ' ' ||
-        !take_u64(&p, 1u, UINT32_MAX - 1u, &epoch) || *p++ != ' ' ||
-        !take_u64(&p, 0u, UINT64_MAX, &vb) || *p++ != ' ' || !take_u64(&p, 0u, UINT64_MAX, &kb) ||
-        *p++ != '\n' || *p != '\0')
+    if (!take_u64(&p, GBSVC_ERASE_STARTED, GBSVC_ERASE_DONE, &step) || !take_ch(&p, ' ') ||
+        !take_u64(&p, 1u, UINT32_MAX - 1u, &epoch) || !take_ch(&p, ' ') ||
+        !take_u64(&p, 0u, UINT64_MAX, &vb) || !take_ch(&p, ' ') ||
+        !take_u64(&p, 0u, UINT64_MAX, &kb) || !take_ch(&p, '\n') || *p != '\0')
         return GB_EINVAL;
     n->step = (uint32_t)step;
     n->epoch = (uint32_t)epoch;

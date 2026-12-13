@@ -108,15 +108,15 @@ enum {
     GB_CLASS_NAV,
     GB_CLASS_DEVICES,
     GB_CLASS_TOKENS,
-    GB_CLASS_PREFS,
-    GB_CLASS_COUNT = GB_CLASS_PREFS
+    GB_CLASS_PREFS
 };
+#define GB_CLASS_COUNT GB_CLASS_PREFS
 
 /* ---- message type ids carried in gb_hdr_t.type ----
  * Part of the wire format: never renumber, append only. */
 enum gb_msg_type {
     GB_MT_NONE = 0,
-    GB_MT_STATUS_REP = 1, /* plain status reply */
+    GB_MT_STATUS_REP,     /* = 1, plain status reply */
     GB_MT_SEQ_REP,        /* status + audit sequence number (AUDIT_APPEND/SELF) */
     GB_MT_EMPTY_REQ,      /* request with no body (IGNITION_OFF, LIST, ...) */
     GB_MT_LOGIN_REQ,
@@ -142,6 +142,7 @@ enum gb_msg_type {
     GB_MT_EVENT,
     GB_MT_COUNT /* one past the last */
 };
+_Static_assert(GB_MT_STATUS_REP == 1, "wire format: message type ids never move");
 
 /* First field of every message. On the wire: 8 bytes. */
 typedef struct {
@@ -350,9 +351,9 @@ enum gb_ev_type {
     EV_RESTART_LIMIT,
     EV_IGNITION_OFF,
     EV_REPORT_DROPPED,
-    EV_AUDIT_START, /* auditd started or recovered; written only by auditd */
-    EV_TYPE_LAST = EV_AUDIT_START
+    EV_AUDIT_START /* auditd started or recovered; written only by auditd */
 }; /* EV_CRASH removed: no dumper, R08 dropped */
+#define EV_TYPE_LAST EV_AUDIT_START
 
 enum { SEV_INFO = 0, SEV_LOW, SEV_MEDIUM, SEV_HIGH, SEV_CRITICAL };
 enum {
@@ -360,9 +361,9 @@ enum {
     GB_SRC_KEYD,
     GB_SRC_VAULTD,
     GB_SRC_GBMAINT,
-    GB_SRC_AUDITD, /* auditd's own records (GENESIS); never accepted from a client */
-    GB_SRC_LAST = GB_SRC_AUDITD
+    GB_SRC_AUDITD /* auditd's own records (GENESIS); never accepted from a client */
 };
+#define GB_SRC_LAST GB_SRC_AUDITD
 
 typedef struct {
     gb_hdr_t h;

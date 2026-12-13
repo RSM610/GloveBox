@@ -416,6 +416,61 @@ static bool verify(const uint8_t *key)
     return gbv_clean(&g);
 }
 
+static void skip(void *ctx, const gb_event_t *e)
+{
+    (void)ctx;
+    (void)e;
+}
+
+static char said[256], said_err[256];
+
+static int finish(const gbv_t *g, bool read_failed)
+{
+    FILE *out = tmpfile(), *err = tmpfile();
+    TEST_ASSERT_NOT_NULL(out);
+    TEST_ASSERT_NOT_NULL(err);
+    const int rc = gbcon_finish(&con, g, read_failed, "the.log", out, err);
+    TEST_ASSERT_EQUAL_INT(0, fseek(out, 0L, SEEK_SET));
+    TEST_ASSERT_EQUAL_INT(0, fseek(err, 0L, SEEK_SET));
+    said[fread(said, 1, sizeof said - 1u, out)] = '\0';
+    said_err[fread(said_err, 1, sizeof said_err - 1u, err)] = '\0';
+    TEST_ASSERT_EQUAL_INT(0, fclose(out));
+    TEST_ASSERT_EQUAL_INT(0, fclose(err));
+    return rc;
+}
+
+/* UT-H3-02: the exit status is the whole log's verdict, even if quit early */
+static void test_exit_status(void)
+{
+    real_log(6);
+    gbv_opts_t o;
+    memset(&o, 0, sizeof o);
+    o.log = log_path;
+    o.have_fp = true;
+    memcpy(o.fp, fp, sizeof o.fp);
+    gbv_t g;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbv_begin(&g, &o));
+    const int fd = open(log_path, O_RDONLY);
+    TEST_ASSERT_TRUE(fd >= 0);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbv_step(&g, fd, false, skip, NULL)); /* replay: held */
+    (void)close(fd);
+    gbv_end(&g);
+
+    gbcon_init(&con, NULL); /* quit before any record was shown */
+    TEST_ASSERT_EQUAL_INT(GBV_OK, finish(&g, false));
+    TEST_ASSERT_EQUAL_STRING("gbconsole: OK 8 records verified\n", said);
+
+    g.problem = GBV_REPLACED; /* a fault the replay never reached */
+    gbcon_init(&con, NULL);
+    TEST_ASSERT_EQUAL_INT(GBV_FAULT, finish(&g, false));
+    TEST_ASSERT_NOT_NULL(strstr(said, "gbconsole: FAULT "));
+
+    gbcon_init(&con, NULL); /* following, and the log could not be read */
+    TEST_ASSERT_EQUAL_INT(GBV_USAGE, finish(&g, true));
+    TEST_ASSERT_EQUAL_STRING("", said);
+    TEST_ASSERT_EQUAL_STRING("gbconsole: read error on the.log\n", said_err);
+}
+
 /* UT-H3-02: every record shown was verified; a change shows as a fault */
 static void test_real_log(void)
 {
@@ -523,6 +578,7 @@ int main(void)
     RUN_TEST(test_monitor_and_status);
     RUN_TEST(test_boots);
     RUN_TEST(test_real_log);
+    RUN_TEST(test_exit_status);
     RUN_TEST(test_arguments_and_size);
     return UNITY_END();
 }

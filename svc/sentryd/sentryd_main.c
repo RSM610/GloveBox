@@ -217,7 +217,7 @@ static bool proc_info(pid_t pid, char type[GB_MAX_NAME], char name[GB_MAX_NAME])
 /* The caller's security type, from the message info. "" when unknown.
  * QNX 8.0 never sets _NTO_CI_TYPE_ID in ConnectClientInfoExt(), so the type
  * is not taken from there (checked on the target, Dec 9). */
-static void caller_type(resmgr_context_t *ctp, char type[GB_MAX_NAME])
+static void caller_type(const resmgr_context_t *ctp, char type[GB_MAX_NAME])
 {
     memset(type, 0, GB_MAX_NAME);
     type_name(ctp->info.type_id, type);

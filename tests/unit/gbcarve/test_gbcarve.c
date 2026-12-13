@@ -130,9 +130,11 @@ static void test_markers_at_known_offsets(void)
     put(10, "GBMARK-NAV", 10);
     put(60, "GBMARK-NAV", 10); /* across the first chunk boundary */
     put(1000, "x", 1);         /* keeps the UTF-16 forms below one byte apart */
-    put(1001, w, utf16("GBMARK-NAV", true, w));
+    size_t wn = utf16("GBMARK-NAV", true, w);
+    put(1001, w, wn);
     put(3001, "x", 1);
-    put(3002, w, utf16("GBMARK-NAV", false, w));
+    wn = utf16("GBMARK-NAV", false, w);
+    put(3002, w, wn);
     put(3022, "y", 1); /* else the LE form would match from 3003 */
     const uint8_t secret[] = {0x9a, 0x00, 0x00, 0x41, 0xff};
     put(5000, secret, sizeof secret);

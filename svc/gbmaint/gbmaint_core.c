@@ -17,7 +17,7 @@
 #include "gbcrypto.h"
 #include "keystore.h"
 
-#define ZERO_CHUNK (64u * 1024u)
+#define ZERO_CHUNK ((size_t)64u * 1024u)
 
 static const uint8_t ZEROS[ZERO_CHUNK];
 

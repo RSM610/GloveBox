@@ -5,7 +5,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-#define _DEFAULT_SOURCE /* SIGWINCH, TIOCGWINSZ */
+/* a feature-test macro, reserved by design: */
+#define _DEFAULT_SOURCE /* SIGWINCH, TIOCGWINSZ */ /* NOLINT(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp) */
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -259,14 +260,16 @@ int main(int argc, char *argv[])
     unsigned rows, cols;
     term_size(&rows, &cols);
     const unsigned style = GBCON_COLOR | (utf8_locale() ? GBCON_UTF8 : 0u);
-    bool all = false, dirty = true, verdict_shown = false;
+    bool all = false, dirty = true, verdict_shown = false, read_failed = false;
     uint64_t last_draw = 0, due = mono_ms();
     for (;;) {
         if (o.speed == 0u) {
             const uint64_t before = g.v.records;
             const gb_status_t st = gbv_step(&g, fd, true, feed, c);
-            if (st != GB_OK)
+            if (st != GB_OK) {
+                read_failed = true;
                 break;
+            }
             if (gbv_clean(&g) && !same_file(o.log, g.dev, g.ino))
                 g.problem = GBV_REPLACED;
             if (g.v.records != before || !gbv_clean(&g))
@@ -314,14 +317,7 @@ int main(int argc, char *argv[])
     term_restore();
     (void)close(fd);
     free(h.e);
-    if (o.speed == 0u)
-        gbcon_verdict(c, &g);
-    rc = c->fault ? GBV_FAULT : GBV_OK;
-    if (c->fault)
-        (void)fprintf(stdout, "gbconsole: FAULT %s\n", c->fault_text);
-    else
-        (void)fprintf(stdout, "gbconsole: OK %llu records verified\n",
-                      (unsigned long long)c->records);
+    rc = gbcon_finish(c, &g, read_failed, o.log, stdout, stderr);
     free(c);
     return rc;
 }

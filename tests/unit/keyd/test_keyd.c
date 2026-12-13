@@ -91,7 +91,7 @@ static gb_status_t fv_lock(void *ctx, gb_driver_id_t d)
     return GB_OK;
 }
 
-static gb_status_t fv_destroy(void *ctx, gb_driver_id_t d, gb_erase_rep_t *rep)
+static gb_status_t fv_destroy(void *ctx, gb_driver_id_t d, gb_erase_rep_t *out)
 {
     (void)ctx;
     op(OP_DESTROY, d);
@@ -103,12 +103,12 @@ static gb_status_t fv_destroy(void *ctx, gb_driver_id_t d, gb_erase_rep_t *rep)
         fv.open = 0;
     fv.exists[d] = false;
     gb_key_wipe(&fv.keys[d]);
-    rep->count = 1;
-    rep->first_seq = ++fv.seq;
+    out->count = 1;
+    out->first_seq = ++fv.seq;
     return GB_OK;
 }
 
-static gb_status_t fv_destroy_all(void *ctx, gb_erase_rep_t *rep)
+static gb_status_t fv_destroy_all(void *ctx, gb_erase_rep_t *out)
 {
     (void)ctx;
     op(OP_DESTROY_ALL, 0);
@@ -122,8 +122,8 @@ static gb_status_t fv_destroy_all(void *ctx, gb_erase_rep_t *rep)
             gb_key_wipe(&fv.keys[d]);
             n++;
         }
-    rep->count = n;
-    rep->first_seq = fv.seq + 1;
+    out->count = n;
+    out->first_seq = fv.seq + 1;
     fv.seq += n;
     return GB_OK;
 }

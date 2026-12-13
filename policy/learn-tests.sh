@@ -33,7 +33,7 @@ failed=0
 for t in test_codec test_acl test_crypto test_keyd test_vaultd test_store \
          test_auditd test_canaryd test_sentryd test_health test_glue test_apps \
          test_gbmaint test_export; do
-    [ -x ./$t ] || { echo "== $t not built"; continue; }
+    [ -x ./$t ] || { echo "== $t not built"; failed=$((failed + 1)); continue; }
     echo "== $t"
     time on -T test_t ./$t
     rc=$?

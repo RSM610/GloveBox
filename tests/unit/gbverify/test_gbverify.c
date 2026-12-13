@@ -547,7 +547,8 @@ static void test_state_file(void)
     TEST_ASSERT_EQUAL_INT(GBV_FAULT, run(args, 5)); /* still holds record 10 */
     free(saved);
     /* the same seq, other bytes, validly signed: not the record the host saw */
-    uint8_t *t = malloc(n);
+    /* n is the size of the log this test just wrote */
+    uint8_t *t = malloc(n); /* NOLINT(clang-analyzer-optin.taint.TaintedAlloc) */
     TEST_ASSERT_NOT_NULL(t);
     memcpy(t, log, n);
     fork_record(t, 10);

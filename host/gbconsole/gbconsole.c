@@ -513,6 +513,22 @@ void gbcon_verdict(gbcon_t *c, const gbv_t *g)
     }
 }
 
+int gbcon_finish(gbcon_t *c, const gbv_t *g, bool read_failed, const char *log, FILE *out,
+                 FILE *err)
+{
+    if (read_failed) {
+        (void)fprintf(err, "gbconsole: read error on %s\n", log);
+        return GBV_USAGE;
+    }
+    gbcon_verdict(c, g);
+    if (c->fault) {
+        (void)fprintf(out, "gbconsole: FAULT %s\n", c->fault_text);
+        return GBV_FAULT;
+    }
+    (void)fprintf(out, "gbconsole: OK %llu records verified\n", (unsigned long long)g->v.records);
+    return GBV_OK;
+}
+
 static bool mon_name(const char *s, enum gbcon_mon *m)
 {
     static const struct {
@@ -619,7 +635,8 @@ static const char *const SGR[] = {
 
 /* Border cells hold these codes (record text, escaped, never has bytes
  * below 0x20); emit draws them as UTF-8 line drawing or as ASCII. */
-enum glyph { G_H = 1, G_V, G_TL, G_TR, G_BL, G_BR, G_LAST = G_BR };
+enum glyph { G_H = 1, G_V, G_TL, G_TR, G_BL, G_BR };
+#define G_LAST G_BR
 
 /* U+2500, U+2502, U+250C, U+2510, U+2514, U+2518 */
 static const char *const GLYPH_UTF8[] = {"",

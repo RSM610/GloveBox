@@ -1034,8 +1034,9 @@ static void test_token_quota_per_app(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, put(&NAV, GB_CLASS_TOKENS, "mine", "x"));
 }
 
-/* UT-M5-02: one token record that will not open (a torn write) must not block
+/* One token record that will not open (a torn write) must not block
  * other apps' new tokens: the per-app count skips it rather than failing. */
+/* UT-M5-02 */
 static void test_token_quota_skips_unreadable(void)
 {
     TEST_ASSERT_EQUAL_UINT32(GB_OK, create(1));

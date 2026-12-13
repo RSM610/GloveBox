@@ -15,7 +15,7 @@
 
 #include <openssl/crypto.h>
 
-#define LINE_MAX_HEX (2u * GBC_WRAPPED_MAX)
+#define LINE_MAX_HEX ((size_t)2u * GBC_WRAPPED_MAX)
 #define LINE_CAP     (LINE_MAX_HEX + 8u) /* "hex:" + hex + "\n" + NUL */
 
 typedef struct {

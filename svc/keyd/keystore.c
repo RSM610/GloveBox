@@ -74,6 +74,8 @@ void ks_file_close(ks_file_t *f)
     }
 }
 
+/* the ops table fixes this callback's signature */
+/* cppcheck-suppress constParameterCallback */
 static gb_status_t file_read(void *ctx, uint32_t slot, uint8_t out[KS_SLOT_SIZE])
 {
     const ks_file_t *f = ctx;
@@ -95,6 +97,8 @@ static gb_status_t file_read(void *ctx, uint32_t slot, uint8_t out[KS_SLOT_SIZE]
     return GB_OK;
 }
 
+/* the ops table fixes this callback's signature */
+/* cppcheck-suppress constParameterCallback */
 static gb_status_t file_write(void *ctx, uint32_t slot, const uint8_t in[KS_SLOT_SIZE])
 {
     const ks_file_t *f = ctx;

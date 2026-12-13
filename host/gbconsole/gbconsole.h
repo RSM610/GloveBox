@@ -137,6 +137,13 @@ void gbcon_feed(gbcon_t *c, const gb_event_t *e);
 /* The verifier's verdict so far: a fault or problem turns the console red. */
 void gbcon_verdict(gbcon_t *c, const gbv_t *g);
 
+/* The interactive console's exit: the verdict on everything g verified (a
+ * replay quit early still reports a fault it has not shown yet), one line on
+ * out, and the exit status: GBV_OK, GBV_FAULT, or GBV_USAGE (message on err)
+ * if reading the log failed. */
+int gbcon_finish(gbcon_t *c, const gbv_t *g, bool read_failed, const char *log, FILE *out,
+                 FILE *err);
+
 /* One line from "gbctl sentry-status", read at `now`. False if it is not
  * one (the pane then says what it was). */
 bool gbcon_status(gbcon_t *c, const char *line, time_t now);

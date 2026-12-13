@@ -746,11 +746,12 @@ static gb_status_t do_key_info(const auditd_t *a, gb_keyinfo_t *k)
     return gbc_sha256(a->pub, sizeof a->pub, k->fingerprint);
 }
 
-/* Records only auditd writes, whatever a client sends (gbrm refuses them too). */
+/* Records only auditd writes, whatever a client sends (gbrm refuses them too).
+ * EV_ERASE_DONE is written from gbmaint's erase note at start, never sent. */
 static bool reserved(const gb_event_t *e)
 {
     return e->source == GB_SRC_AUDITD || e->type == EV_GENESIS || e->type == EV_ERASE_CERT ||
-           e->type == EV_AUDIT_START;
+           e->type == EV_ERASE_DONE || e->type == EV_AUDIT_START;
 }
 
 gb_status_t auditd_handle(auditd_t *a, uint8_t sub, uint32_t client, gb_msg_t *req, gb_msg_t *rep)

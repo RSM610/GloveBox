@@ -24,7 +24,7 @@
 #include "unity.h"
 
 #define VAULT_BYTES (200u * 1024u + 123u) /* not a whole number of chunks */
-#define KS_BYTES    (KS_PHYS_SLOTS * KS_SLOT_SIZE)
+#define KS_BYTES    ((size_t)KS_PHYS_SLOTS * KS_SLOT_SIZE)
 #define MKFS_MARK   "QNX6FS-FAKE"
 
 static char dir[64], ks_path[96], vault_path[96], id_path[96], note_path[96];

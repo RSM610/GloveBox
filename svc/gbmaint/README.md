@@ -24,6 +24,7 @@ Rules the code keeps:
 - A power cut resumes from the note. Until the note is DONE, keyd finds no header, or an epoch that disagrees with the identity file, and refuses everything (fail closed).
 - The note is replaced whole (write, fsync, rename, fsync the directory). Its format is one line: `GBMAINT1 <step> <epoch> <vault bytes> <keystore bytes>`.
 - An epoch that cannot go up (`UINT32_MAX - 1` or more) stops the erase before anything is overwritten.
+- The overwrite runs to the end of the partition: the size `lseek(SEEK_END)` gives, or, on a device that gives none, until a write returns `ENOSPC` or 0. Any other error, or a device shorter than its size, fails the step (`ebusy`) and the next boot tries again; an overwrite is never reported done early. The demo's handover erase runs this on the QNX target; the host tests cover a regular file, and no test has a device that gives no size.
 - gbmaint never follows a symlink to a partition, and refuses anything that is not a regular file or a block device.
 
 auditd logs `EV_ERASE_DONE` (source gbmaint, HIGH, the epoch and byte counts) from the DONE note at its next start, once per epoch (`auditd -e`). gbmaint has no channel and talks to no server.

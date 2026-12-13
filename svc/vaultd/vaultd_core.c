@@ -223,6 +223,8 @@ typedef struct {
     gb_driver_id_t d;
 } assign_ctx_t;
 
+/* the ops table fixes this callback's signature */
+/* cppcheck-suppress constParameterCallback */
 static gb_status_t assign_dir(void *ctx, const char *dir)
 {
     const assign_ctx_t *a = ctx;
