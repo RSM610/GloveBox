@@ -22,6 +22,7 @@ set -u
 [ $# = 2 ] || { echo "usage: $0 [-y] <open guest folder> <evidence folder>" >&2; exit 2; }
 VM=$(cd "$1" && pwd) || exit 2
 OUT=$2
+# shellcheck source=demo/lib.sh
 . "$(dirname "$0")/lib.sh"
 [ -x "$BIN/gbcarve/gbcarve" ] || {
     echo "$0: $BIN/gbcarve/gbcarve is missing: build the host tools first (make -f host.mk tools)" >&2
@@ -39,6 +40,7 @@ guest_start "$VM" || { echo "cannot start the guest in $VM" >&2; echo 2 > "$OUT/
 car "mkqnx6fs -q $DISK && mount -t qnx6 $DISK /hu && echo data disk ready"
 check "the head unit's data disk is formatted and mounted" "$LAST_RC"
 
+# shellcheck disable=SC2016 # expands on the car
 car 'for d in A B; do
   p=/hu/profiles/driver-$d; mkdir -p $p
   for i in 1 2 3; do echo "GBDEMO-NAV-$d-000$i" >> $p/nav_history.txt; done

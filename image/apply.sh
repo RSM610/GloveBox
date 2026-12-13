@@ -17,7 +17,7 @@
 set -eu
 
 usage() { echo "usage: $0 <mkqnximage folder> test|release [x86_64|aarch64le]" >&2; exit 2; }
-[ $# -ge 2 ] && [ $# -le 3 ] || usage
+{ [ $# -ge 2 ] && [ $# -le 3 ]; } || usage
 VM=$1 MODE=$2 ARCH=${3:-x86_64}
 case $MODE in test | release) ;; *) usage ;; esac
 case $ARCH in x86_64 | aarch64le) ;; *) usage ;; esac

@@ -103,22 +103,16 @@ enum { GB_MON_HEALTHY = 0, GB_MON_SUSPECT, GB_MON_BLIND, GB_MON_GAP };
 #define GB_F_REAUTH 0x1u
 #define GB_F_KNOWN  (GB_F_REAUTH)
 
-enum {
-    GB_CLASS_CONTACTS = 1,
-    GB_CLASS_NAV,
-    GB_CLASS_DEVICES,
-    GB_CLASS_TOKENS,
-    GB_CLASS_PREFS
-};
+enum { GB_CLASS_CONTACTS = 1, GB_CLASS_NAV, GB_CLASS_DEVICES, GB_CLASS_TOKENS, GB_CLASS_PREFS };
 #define GB_CLASS_COUNT GB_CLASS_PREFS
 
 /* ---- message type ids carried in gb_hdr_t.type ----
  * Part of the wire format: never renumber, append only. */
 enum gb_msg_type {
     GB_MT_NONE = 0,
-    GB_MT_STATUS_REP,     /* = 1, plain status reply */
-    GB_MT_SEQ_REP,        /* status + audit sequence number (AUDIT_APPEND/SELF) */
-    GB_MT_EMPTY_REQ,      /* request with no body (IGNITION_OFF, LIST, ...) */
+    GB_MT_STATUS_REP, /* = 1, plain status reply */
+    GB_MT_SEQ_REP,    /* status + audit sequence number (AUDIT_APPEND/SELF) */
+    GB_MT_EMPTY_REQ,  /* request with no body (IGNITION_OFF, LIST, ...) */
     GB_MT_LOGIN_REQ,
     GB_MT_LOGIN_REP,
     GB_MT_DRIVER_REQ,

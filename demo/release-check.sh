@@ -19,6 +19,7 @@ set -u
 [ $# = 2 ] || { echo "usage: $0 [-y] <release guest folder> <evidence folder>" >&2; exit 2; }
 VM=$(cd "$1" && pwd) || exit 2
 OUT=$2
+# shellcheck source=demo/lib.sh
 . "$(dirname "$0")/lib.sh"
 [ -x "$BIN/gbverify/gbverify" ] || {
     echo "$0: $BIN/gbverify/gbverify is missing: build the host tools first (make -f host.mk tools)" >&2
@@ -45,8 +46,8 @@ if guest_running "$VM"; then
     echo 2 > "$OUT/.status"
     exit 2
 fi
-truncate -s 0 "$VM/vault.img" "$VM/keystore.img" &&
-    truncate -s 256M "$VM/vault.img" && truncate -s 1M "$VM/keystore.img" ||
+{ truncate -s 0 "$VM/vault.img" "$VM/keystore.img" &&
+    truncate -s 256M "$VM/vault.img" && truncate -s 1M "$VM/keystore.img"; } ||
     { echo "cannot blank the guest's disks" >&2; echo 2 > "$OUT/.status"; exit 2; }
 guest_start "$VM" || { echo "cannot start the guest in $VM" >&2; echo 2 > "$OUT/.status"; exit 2; }
 "$SSH" 'mkdir -p /data/gb && cat > /data/gb/car-env.sh' < "$REPO/demo/car-env.sh" ||
@@ -83,6 +84,7 @@ car 'pidin -f a | grep -c qconn'
 check "no remote debug agent (qconn) runs" $?
 car 'ls /dev/secpolgenerate 2>&1'
 check_has "no policy learning device" "No such file"
+# shellcheck disable=SC2016 # expands on the car
 car 'for a in navapp malapp crasher tracegrab flooder fsencrypt; do command -v $a; done; echo "search done"'
 check_has "the benign app is there (the search works)" "/navapp"
 check_not "none of the attack apps, nor fsencrypt" "/malapp"
@@ -98,6 +100,7 @@ check_has "the root shell cannot take the UI's type" "Operation not permitted"
 car 'gbctl audit-key 2>&1'
 check_has "the policy refuses gbctl run as root: it cannot connect to a service (eperm)" "eperm"
 say "A copy of a system program (ls) is put on /tmp and on /data and run from there:"
+# shellcheck disable=SC2016 # expands on the car
 car 'for d in /tmp /data; do cp "$(command -v ls)" $d/rc-ls && echo "copied to $d" && $d/rc-ls -d $d && echo "RAN-FROM-$d"; rm -f $d/rc-ls; done'
 check_has "the copy reached /tmp" "copied to /tmp"
 check_has "the copy reached /data" "copied to /data"

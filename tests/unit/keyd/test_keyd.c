@@ -496,7 +496,8 @@ static void test_ignition_off_and_logout(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_IGNITION_OFF, 0));
     TEST_ASSERT_EQUAL_INT(OP_LOCK, fv.ops[0]);
     TEST_ASSERT_EQUAL_size_t(1, count_events(EV_IGNITION_OFF));
-    TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LOGOUT, d)); /* nobody active: locked anyway */
+    /* nobody active: locked anyway */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LOGOUT, d));
     TEST_ASSERT_EQUAL_UINT32(GB_ENOENT, simple(GB_SUB_KEYD_LOGOUT, d + 1u)); /* no such vault */
     TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LOGOUT, d));

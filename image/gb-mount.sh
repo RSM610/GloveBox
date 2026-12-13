@@ -28,8 +28,8 @@ if ! mount | grep -q " on $MNT "; then
     mount -t qnx6 -o crypto=enable,nosuid,noexec "$VAULT_DEV" "$MNT" ||
         fail "cannot mount $VAULT_DEV on $MNT (not provisioned? see gb-provision.sh)"
 fi
-chown gb-vaultd:gb-vaultd "$MNT" && chmod 0700 "$MNT" || fail "cannot hand $MNT to gb-vaultd"
+{ chown gb-vaultd:gb-vaultd "$MNT" && chmod 0700 "$MNT"; } || fail "cannot hand $MNT to gb-vaultd"
 [ -d "$MNT/v" ] || mkdir "$MNT/v" || fail "cannot make $MNT/v"
-chown gb-vaultd:gb-vaultd "$MNT/v" && chmod 0700 "$MNT/v" || fail "cannot hand $MNT/v to gb-vaultd"
-chown gb-keyd:gb-keyd "$KS_DEV" && chmod 0600 "$KS_DEV" || fail "cannot hand $KS_DEV to gb-keyd"
+{ chown gb-vaultd:gb-vaultd "$MNT/v" && chmod 0700 "$MNT/v"; } || fail "cannot hand $MNT/v to gb-vaultd"
+{ chown gb-keyd:gb-keyd "$KS_DEV" && chmod 0600 "$KS_DEV"; } || fail "cannot hand $KS_DEV to gb-keyd"
 exit 0

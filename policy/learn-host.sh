@@ -18,7 +18,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 set -u
-[ $# -ge 2 ] && [ $# -le 3 ] || { echo "usage: $0 <guest folder> <out folder> [test folder]" >&2; exit 2; }
+{ [ $# -ge 2 ] && [ $# -le 3 ]; } || { echo "usage: $0 <guest folder> <out folder> [test folder]" >&2; exit 2; }
 VM=$1 OUT=$2 TESTS=${3:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
 SSH=$VM/ssh.sh
@@ -42,6 +42,7 @@ reboot_guest() {
     # rules). On a stage 1 image, stop it, wait for the save, sync, and
     # power the guest off and on from the host: with secpolgenerate gone,
     # shutdown hangs on the open image (results12).
+    # shellcheck disable=SC2016 # expands on the guest
     gen=$("$SSH" 'S=/data/var/secpol/saved-state
         pidin ar 2>/dev/null | grep -q "[s]ecpolgenerate" || { echo none; exit 0; }
         before=$(wc -c < $S 2>/dev/null)

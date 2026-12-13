@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # car-env.sh - loaded on the car before each of demo.sh's commands
 # (demo.sh copies it to /data/gb/car-env.sh). Short names for launching a
 # program under the type and user it has in the image, so the commands the

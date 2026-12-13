@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2086 # NAV, PHONE, UI and BAD are option lists ("-T <type> -u <uid>:<gid>") split on purpose
 # learn.sh - stage 1 (P1, tab 5): on the open-mode image, drive the stack
 # SLM started (image/README.md) through every scenario step, so that
 # secpolgenerate records what each type needs, as each runs for real: under
@@ -71,7 +72,7 @@ wait_services() {
 try_login() { # driver share
     i=0
     while [ $i -lt 30 ]; do
-        out=$(printf '%s\n%s\n%s\n' $PIN $FOB "$2" | on $UI gbctl login "$1" phone)
+        out=$(printf '%s\n%s\n%s\n' "$PIN" "$FOB" "$2" | on $UI gbctl login "$1" phone)
         case "$out" in *result=ok*) echo "$out (try $((i + 1)))"; return 0 ;; esac
         i=$((i + 1)); sleep 2
     done
@@ -115,8 +116,8 @@ phase_run() {
     try_login 1 $SHARE1
     on $NAV navapp put NAVA 3; on $NAV navapp list; on $NAV navapp get NAVA-0001
     for c in contacts devices; do
-        on $PHONE phonesync put $c PHA 2; on $PHONE phonesync list $c
-        on $PHONE phonesync get $c PHA-0001
+        on $PHONE phonesync put "$c" PHA 2; on $PHONE phonesync list "$c"
+        on $PHONE phonesync get "$c" PHA-0001
     done
     printf '%s\n%s\n%s\n' $PIN $FOB $SHARE2 | gbctl enrol --recovery-to-stdout | tee "$OUT/enrol2.txt"
     gbctl list

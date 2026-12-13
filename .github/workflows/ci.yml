@@ -29,7 +29,7 @@ jobs:
       - name: C format
         run: git ls-files '*.c' '*.h' ':!third_party/' | xargs clang-format --dry-run --Werror
       - name: Shell scripts
-        run: git ls-files '*.sh' | xargs -r shellcheck
+        run: git ls-files '*.sh' | xargs -r shellcheck -x
       - name: Workflow files
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
 
@@ -74,12 +74,12 @@ jobs:
         # deallocuse in tests/unit: cppcheck misreads TEST_ASSERT_EQUAL_INT(0,
         # fclose(f)) without Unity's headers, and cannot parse RUN_TEST with them
         run: >
+          git ls-files 'apps/*.c' ':!:apps/*/main.c' ':!:apps/*_qnx.c' | xargs
           cppcheck --std=c11 --enable=warning,style,portability --inline-suppr
           --suppress='deallocuse:tests/unit/*'
           --error-exitcode=1 -q -I include -I svc/keyd -I svc/vaultd -I svc/auditd -I svc/sentryd -I svc/canaryd -I svc/gbmaint
           -I host/gbverify -I host/gbcarve -I host/gbconsole
           -I apps/common -I apps/malapp -I apps/flooder -I apps/crasher -I apps/gbctl lib svc host tests/unit tests/fuzz
-          $(git ls-files 'apps/*.c' ':!:apps/*/main.c' ':!:apps/*_qnx.c')
       - name: clang-tidy (CERT C, bugprone, analyzer; see .clang-tidy)
         run: |
           # the apps' main.c and *_qnx.c files, the services' *_main.c and

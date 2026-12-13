@@ -140,11 +140,11 @@ int main(int argc, char **argv)
      * open, or the server refused the request. Anything else is an error. */
     const bool accepted = r.opened && r.err == 0 && !r.bad_reply && r.st == GB_OK;
     const bool refused_open = !r.opened && (r.err == EPERM || r.err == EACCES);
-    const bool refused_server = r.opened && r.err != 0 && !r.bad_reply &&
-                                (r.st == GB_EPERM || r.st == GB_EINVAL);
-    const char *verdict = accepted                          ? "ACCEPTED"
+    const bool refused_server =
+        r.opened && r.err != 0 && !r.bad_reply && (r.st == GB_EPERM || r.st == GB_EINVAL);
+    const char *verdict = accepted                         ? "ACCEPTED"
                           : refused_open || refused_server ? "REFUSED"
-                                                            : "ERROR";
+                                                           : "ERROR";
     (void)printf("SPOOF %s %s", c->name, verdict);
     gbapp_put_result(stdout, &r);
     (void)fputc('\n', stdout);

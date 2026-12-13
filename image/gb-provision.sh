@@ -32,8 +32,8 @@ mkqnx6fs -q "$VAULT_DEV" || fail "mkqnx6fs $VAULT_DEV failed"
 
 id=$(dd if=/dev/random bs=16 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
 [ ${#id} -eq 32 ] || fail "no random device id"
-printf '%s\n1\n' "$id" > "$GB/identity.new" && chmod 0644 "$GB/identity.new" &&
-    mv "$GB/identity.new" "$GB/identity" || fail "cannot write $GB/identity"
+{ printf '%s\n1\n' "$id" > "$GB/identity.new" && chmod 0644 "$GB/identity.new" &&
+    mv "$GB/identity.new" "$GB/identity"; } || fail "cannot write $GB/identity"
 
 for d in audit st-audit st-vault st-keyd st-sentry; do
     rm -rf "${GB:?}/$d/"* "$GB/$d/".[!.]* 2>/dev/null

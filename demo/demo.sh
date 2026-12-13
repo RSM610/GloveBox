@@ -43,9 +43,9 @@ done
 VM=$(cd "$1" && pwd) || exit 2
 OPEN=$2
 OUT=$3
-ARGS="$*"
 [ "${GB_DEMO_AUTO:-0}" = 1 ] && Y=-y || Y=
 [ "$BASELINE" = 0 ] && NB=--no-baseline || NB=
+# shellcheck source=demo/lib.sh
 . "$(dirname "$0")/lib.sh"
 for t in gbcarve gbverify gbconsole; do
     [ -x "$BIN/$t/$t" ] || {
@@ -141,7 +141,7 @@ reboot_car() {
 if [ "$BASELINE" = 1 ]; then
     guest_stop "$VM" # both guests use the same ssh port
     # shellcheck disable=SC2086
-    GB_DEMO_INNER= GB_DEMO_COLOR=$GB_DEMO_COLOR "$REPO/demo/baseline.sh" $Y "$OPEN" "$OUT/baseline"
+    GB_DEMO_INNER='' GB_DEMO_COLOR=$GB_DEMO_COLOR "$REPO/demo/baseline.sh" $Y "$OPEN" "$OUT/baseline"
     check "baseline: the plain head unit leaks both drivers' data after a factory reset" $?
     pause
 fi
@@ -452,11 +452,9 @@ check "the log has sentryd's lockdown orders for the trace grab (R02) and the dr
 check "the log shows vaultd took the trace-grab and canary lockdowns" $?
 [ "$(count " ERASE_CERT ")" -ge 2 ] && [ "$(count " ERASE_DONE ")" -ge 1 ]
 check "the log has the erase certificates and the boot-time erase" $?
-grep -q 'FLOOD .*type="user_root_t"' "$OUT/audit-records.txt"
-[ $? != 0 ]
+! grep -q 'FLOOD .*type="user_root_t"' "$OUT/audit-records.txt"
 check "the demo's own shell never tripped the flood rule" $?
-grep -q 'GBDEMO' "$OUT/audit-records.txt"
-[ $? != 0 ]
+! grep -q 'GBDEMO' "$OUT/audit-records.txt"
 check "the log holds no driver data" $?
 
 say ""

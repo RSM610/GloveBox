@@ -1,3 +1,5 @@
+# shellcheck shell=sh
+# shellcheck disable=SC2034 # BIN, MARKERS and LAST_RC are for the scripts that source this file
 # lib.sh - shared by baseline.sh and demo.sh (sourced, not run).
 #
 # Each script sets OUT (its evidence folder) and calls demo_start "$@"
@@ -16,8 +18,8 @@ PACE=${GB_DEMO_PACE:-2} # seconds between steps when AUTO=1
 demo_start() { # the script's own arguments
     if [ -z "${GB_DEMO_INNER:-}" ]; then
         mkdir -p "$OUT" || exit 2
-        [ -t 1 ] && GB_DEMO_COLOR=1 || GB_DEMO_COLOR=0
-        export GB_DEMO_COLOR GB_DEMO_AUTO=$AUTO GB_DEMO_INNER=1
+        if [ -t 1 ]; then GB_DEMO_COLOR=1; else GB_DEMO_COLOR=0; fi
+        export GB_DEMO_COLOR GB_DEMO_AUTO="$AUTO" GB_DEMO_INNER=1
         rm -f "$OUT/.status"
         "$0" "$@" 2>&1 | tee "$OUT/transcript.raw"
         sed 's/\x1b\[[0-9;]*m//g' "$OUT/transcript.raw" > "$OUT/transcript.txt" &&
@@ -87,7 +89,7 @@ check() { # name result
 # The last output contains / does not contain a string.
 has() { case "$LAST" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
 check_has() { has "$2"; check "$1" $?; }
-check_not() { has "$2" && check "$1" 1 || check "$1" 0; }
+check_not() { if has "$2"; then check "$1" 1; else check "$1" 0; fi; }
 
 demo_end() {
     echo

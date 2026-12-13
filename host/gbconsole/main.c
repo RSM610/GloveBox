@@ -5,8 +5,9 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-/* a feature-test macro, reserved by design: */
-#define _DEFAULT_SOURCE /* SIGWINCH, TIOCGWINSZ */ /* NOLINT(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp) */
+/* a feature-test macro, reserved by design: SIGWINCH, TIOCGWINSZ */
+/* NOLINTNEXTLINE(bugprone-reserved-identifier,cert-dcl37-c,cert-dcl51-cpp) */
+#define _DEFAULT_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>

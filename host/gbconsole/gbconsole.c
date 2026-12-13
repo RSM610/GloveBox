@@ -575,10 +575,11 @@ bool gbcon_status(gbcon_t *c, const char *line, time_t now)
                 break;
             continue;
         }
-        char *v = strchr(t, '=');
-        if (v == NULL)
+        const size_t eq = strcspn(t, "=");
+        if (t[eq] == '\0')
             continue;
-        *v++ = '\0';
+        t[eq] = '\0';
+        const char *v = t + eq + 1;
         if (strcmp(t, "result") == 0)
             ok = strcmp(v, "ok") == 0;
         else if (strcmp(t, "state") == 0 && mon_name(v, &m))
