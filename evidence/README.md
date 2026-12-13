@@ -1,12 +1,12 @@
 # Evidence
 
-`demo-run/` is the output of one unattended run of `demo/demo.sh -y` (Dec 14, 2026) on the QEMU test image: **79 of 79 checks passed**. See `demo/README.md` for what each chapter does.
+`demo-run/` is the output of one unattended run of `demo/demo.sh -y` (Dec 14, 2026, local time; the guest's clock is UTC, so file times in the transcript read Dec 13) on the QEMU test image: **79 of 79 checks passed**. See `demo/README.md` for what each chapter does.
 
 | File | What it shows |
 |---|---|
 | `checks.txt` | One PASS/FAIL line per check, in run order |
 | `transcript.txt` | Every command the demo ran on the car (`car#`) and on the host (`host$`), with its output |
-| `baseline/` | The plain head unit: its checks, transcript, and the carve of its disk after the factory reset (10 markers found) |
+| `baseline/` | The plain head unit: its checks, transcript, and the carve of its disk after the factory reset (all four drivers' markers found, 10 matches in all) |
 | `gbcarve-s2-*.txt` | The parked car's disks searched for the drivers' data (vault, system disk), for keyd's keys (keystore, vault, system disk), and the vault's nonzero blocks (`-nonzero`: the disk is not blank — these blocks are the encryption domain, ciphertext and filesystem metadata, with none of the markers that plaintext records would carry) |
 | `gbcarve-s4-*.txt` | The system disk searched after the crashes, for driver data and keyd's keys |
 | `gbcarve-after-*.txt` | The disks searched again after the handover erase, for the drivers' data and for the old keys |
@@ -18,11 +18,11 @@
 
 ## The release image and the target unit tests
 
-`release-image/` is one run of `demo/release-check.sh -y` (Dec 13, 2026) on the release image: **19 of 19 checks passed**. It has `checks.txt`, `transcript.txt`, `gbverify.txt` (the log verified unpinned: the root shell cannot ask for the audit key on this image) and `audit-records.txt` (the decoded log; the raw log is left out).
+`release-image/` is one run of `demo/release-check.sh -y` (Dec 13, 2026) on the release image, run with the evidence folder named `rel` (CODELAB.md uses `release-results`): **19 of 19 checks passed**. It has `checks.txt`, `transcript.txt`, `gbverify.txt` (the log verified unpinned: the root shell cannot ask for the audit key on this image) and `audit-records.txt` (the decoded log; the raw log is left out).
 
 `qnx-unit-tests.txt` is `policy/learn-tests.sh` on the secure test image: the 14 target unit suites run as `test_t`, 357 tests, 0 failures.
 
-`spoof-probe.txt` is the test-only `spoofprobe` client (`apps/spoofprobe`) run on the live secure test image: five forged or impersonating audit messages, each refused at the layer that owns it (secpol connect, the gbrm role gate, and the gbrm field/source, report-type and sealed-field gates), plus a positive control showing an allowed caller is accepted on the same channel. The same checks are covered off-target by `tests/unit/gbrm/test_acl.c` and `tests/unit/gbproto/test_codec.c`.
+`spoof-probe.txt` is the test-only `spoofprobe` client (`apps/spoofprobe`) run on the live secure test image: five forged or impersonating audit messages, each refused at the layer that owns it (secpol connect, the gbrm role gate, and the gbrm field/source, report-type and sealed-field gates), plus a control showing the same channel accepts an allowed caller's `AUDIT_KEY_INFO`. That control shows the channel works and that the connect refusal is about the caller's type; that a well-formed keyd or vaultd report is accepted is shown by the unit tests, not in this file. The same checks are covered off-target by `tests/unit/gbrm/test_acl.c` and `tests/unit/gbproto/test_codec.c`.
 
 ## Check the audit log yourself
 

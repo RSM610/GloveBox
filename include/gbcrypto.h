@@ -88,7 +88,7 @@ gb_status_t gbc_hkdf_sha256(const gb_key_t *ikm, const uint8_t *salt, size_t sal
 
 /* Driver key-encryption key (SR-16): needs the PIN, the 256-bit secret
  * (phone share or decoded recovery code) and the device secret. The fob ID
- * is mixed in when there is one; it may be empty (the demo has no fob).
+ * is mixed in when there is one; it may be empty (a car without a fob).
  * Cost is at least GBC_SCRYPT_DEFAULT and at most GBC_KDF_MAX_MEM bytes;
  * callers run one derivation at a time. Inputs are
  * length-prefixed before hashing so no two input sets collide. kind goes

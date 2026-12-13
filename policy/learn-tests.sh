@@ -5,7 +5,8 @@
 #
 # Run as root on the target from the folder that holds the test binaries
 # (test_codec ... test_apps). The Glovebox services must not be running:
-# sentryd's baseline has no test_t, so it would report every test process.
+# the script checks this before the first suite. (The test image's sentryd
+# baseline does list test_t; the release image's leaves it out.)
 # On an SLM image (image/README.md) this script stops them through SLM and
 # starts them again at the end. test_t is a test type: its rules live in
 # glovebox-test-launch.secpol, which the release image leaves out. The tests

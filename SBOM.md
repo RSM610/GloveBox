@@ -10,7 +10,7 @@ Licence: **Apache-2.0** ([LICENSE](LICENSE), [NOTICE](NOTICE)). All of it is in 
 |---|---|
 | Services: keyd, vaultd, auditd, sentryd, canaryd, gbmaint | `svc/` |
 | Shared libraries: gbproto, gbrm, gbcrypto, gbaudit, gbsvc | `lib/`, `include/` |
-| Apps: gbctl, navapp, phonesync; attack apps malapp, crasher, tracegrab, flooder (test images only) | `apps/` |
+| Apps: gbctl, navapp, phonesync; attack apps malapp, crasher, tracegrab, flooder, spoofprobe (test images only) | `apps/` |
 | Host tools: gbverify, gbcarve, gbconsole | `host/` |
 | Image configuration, policy, demo scripts | `image/`, `policy/`, `demo/` |
 
@@ -35,7 +35,7 @@ There is no other vendored code.
 | `libslog2.so.1`: system logger | QNX SDP 8.0 | QNX licence | auditd |
 | `libc.so.6`, `libgcc_s.so.1` | QNX SDP 8.0 | QNX licence | every binary |
 
-navapp, phonesync, crasher, tracegrab and flooder link only `libc` and `libgcc_s`.
+navapp, phonesync, crasher, tracegrab, flooder and spoofprobe link only `libc` and `libgcc_s`.
 
 ### On the host (gbverify, gbcarve, gbconsole)
 
@@ -66,7 +66,7 @@ Set by `image/apply.sh` (boot image unless noted):
 | auditd, vaultd, canaryd, sentryd, gbmaint, gbctl | yes | yes |
 | keyd | release build (no export code) | test build (`DEBUG_EXPORT=1`) |
 | navapp, phonesync | yes | yes |
-| malapp, crasher, tracegrab, flooder | no | yes |
+| malapp, crasher, tracegrab, flooder, spoofprobe | no | yes |
 | gb-mount.sh, gb-provision.sh, sentry_baseline.conf | yes | yes |
 | libsecpolev, libfscrypto, mkqnx6fs (from the SDP, into the boot image for pathtrust) | yes | yes |
 | fsencrypt (system partition) | no | yes |

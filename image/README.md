@@ -51,7 +51,7 @@ root-fs -> gb-gbmaint -> gb-mount  -> gb-vaultd -> gb-keyd -> gb-canaryd -> gb-s
 Each service refuses a state directory or device that isn't its own with no group or other access, so these owners are required, not cosmetic.
 
 - **vaultd needs no root:** every `fs_crypto_domain_*()` call needs the caller to be in the group that owns the filesystem's mountpoint (QNX `fs_crypto` reference). `gb-mount.sh` gives the mountpoint to `gb-vaultd:gb-vaultd` each boot. That includes the boot after gbmaint has rebuilt the filesystem, because mkqnx6fs has no owner option.
-- **sentryd** reads other processes' `/proc` entries and sends L2 and L3 signals. As non-root, each is an ability its type must hold: `xprocess_query` (for root, sshd's UID 15, the platform UIDs, the services and the apps: `policy/README.md` has the list) and `signal` (9 alone). Its threads run at FIFO 30 to 40 without a `priority` ability (`pidin` shows `40f` and `30f`).
+- **sentryd** reads other processes' `/proc` entries and sends L2 and L3 signals. As non-root, each is an ability its type must hold: `xprocess_query` (for root, sshd's UID 15, the platform UIDs, the services and the apps: `policy/README.md` has the list) and `signal` (9 for L3, 23 and 25 for L2's SIGSTOP and SIGCONT). Its threads run at FIFO 30 to 40 without a `priority` ability (`pidin` shows `40f` and `30f`).
 - **gbmaint** stays root: it overwrites both raw partitions and runs mkqnx6fs, once, before anything else runs.
 
 ## Hardening (C8, SR-12)

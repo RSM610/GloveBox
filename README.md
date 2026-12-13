@@ -66,7 +66,7 @@ The identity file is two lines: the device id as 32 lowercase hex digits, and th
 | `demo/` | The end-to-end demo on the QEMU guests: `baseline.sh` (a plain head unit leaks after a factory reset) and `demo.sh` (Glovebox, every chapter checked, evidence saved) |
 | `apps/common/` | The client the apps share: one request and its reply over a Glovebox path, and the QNX devctl transport |
 | `apps/navapp/`, `apps/phonesync/` | Benign demo apps: store, list and read the active driver's records |
-| `apps/malapp/`, `apps/crasher/`, `apps/tracegrab/`, `apps/flooder/` | Attack apps for scenarios S3, S4, S5 and S6 |
+| `apps/malapp/`, `apps/crasher/`, `apps/tracegrab/`, `apps/flooder/`, `apps/spoofprobe/` | Attack apps for scenarios S3, S4, S5, S6 and S7 |
 | `apps/gbctl/` | gbctl: the login and handover CLI that stands in for the driver UI |
 | `apps/apps.mk` | QNX build of the apps (qcc) |
 | `svc/*/*.mk` | QNX build of each server (qcc) |

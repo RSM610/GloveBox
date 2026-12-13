@@ -1,6 +1,6 @@
 # policy/learn-tests.sh on the secure test image (vm-test), Dec 13 2026:
 # the 14 target unit suites, built with host.mk and qcc (x86_64), run as test_t.
-# 357 assertions, 0 failures (was 355: the two new gbrm anti-spoofing
+# 357 tests, 0 failures (was 355: the two new gbrm anti-spoofing
 # tests in tests/unit/gbrm/test_acl.c add two).
 
 == test_codec

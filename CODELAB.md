@@ -146,7 +146,7 @@ Add `start.sh` and `ssh.sh` from Part 2. You don't need to provision the car: th
 
 **Why "test" image?** Two things in it exist only so a script can drive and check the story:
 
-- The root shell may start programs under any Glovebox type (the services', the UI's and the apps'), and as sentryd's and the apps' users (`glovebox-test-launch.secpol`). The demo uses this to drive logins and attacks, and to restart sentryd with a test option.
+- The root shell may start programs under any Glovebox type (the services', the UI's and the apps'), and as the services' and the apps' users (`glovebox-test-launch.secpol`). The demo uses this to drive logins and attacks, to restart sentryd with a test option, and to run the spoofprobe attack client as keyd in S7.
 - keyd writes its keys to a list (`DEBUG_EXPORT=1`), so gbcarve can show them on the keystore disk before a handover, and gone after it.
 
 The release image has neither: Part 6 builds it.
@@ -178,9 +178,9 @@ GloveBox/demo/demo.sh -y vm-test vm-plain results       # or straight through (a
 
 - **Without `-y` it pauses after each chapter:** press Enter to go on.
 - **First, the baseline:** the plain head unit stores two drivers' data, is factory reset, and gbcarve still finds every record on its disk.
-- **Then Glovebox:** the car is provisioned, and every chapter runs with its checks: two drivers, a lost phone and the parked car's disks, a malicious app, crashes, a trace grab, the monitor stopped and losing events, the canary killed, the handover, and the audit log.
+- **Then Glovebox:** the car is provisioned, and every chapter runs with its checks: two drivers, a lost phone and the parked car's disks, a malicious app, crashes, a trace grab, the monitor stopped and losing events, the canary killed, the handover, a compromised service trying to forge the audit log, and the audit log itself.
 
-**Watch it live.** Once the car is up, the demo prints a command like `results/console.sh`. Run it in a second terminal (at least 120×35) to watch gbconsole follow the car: logins, alerts, lockdowns and the erase as they happen.
+**Watch it live.** Once the car is up, the demo prints a command like `results/console.sh`. Run it in a second terminal (at least 120×35) to watch gbconsole follow the car. Start it from `<work>`, as the demo was: its paths are relative to that folder. It shows logins, alerts, lockdowns and the erase as they happen.
 
 **When it ends**, it prints `ALL 79 CHECKS PASSED` (or what failed) and leaves the evidence in `results/`:
 

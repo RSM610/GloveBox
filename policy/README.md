@@ -48,11 +48,12 @@ Removed, as in the Dec 9 review:
 - **`test_t`, and `pipe`'s FIFO rules:** these are already in the test-launch file.
 
 Moved or changed:
-- **Root shell's `spawn_setuid`/`spawn_setgid` (114, 120 to 123), `signal:9,15` and `settypeid`:** these come from `on -u` and learn.sh's kills, so they now live in `glovebox-test-launch.secpol`.
+- **Root shell's `spawn_setuid`/`spawn_setgid` (114, 120 to 123), `signal:9,15` and `settypeid`:** these come from `on -u` and learn.sh's kills, so they now live in `glovebox-test-launch.secpol`. That file also grants `spawn_setuid`/`spawn_setgid` 110 to 113 (auditd, vaultd, keyd, canaryd), added by hand on Dec 13 so the demo's S7 can run the spoofprobe attack client as keyd at keyd's own UID; the release image leaves the whole file out.
 - **SLM's connects to `auditd_t`, `vaultd_t`, `keyd_t` and `sentryd_t`:** these come from its `waitfor` on `/dev/audit`, `/dev/vault/admin`, `/dev/keyd` and `/dev/sentry/status`. They are now a channel rule in `glovebox.secpol`.
 - **sentryd's `trace`:** it now holds `nonroot` in `glovebox.secpol`. The old grant held only for root.
 - **sentryd's `xprocess_query`:** it covers root (0), the platform UIDs, the services (110 to 114) and every app UID (120 to 123). Stage 1 saw only 122 and 123. The rule today is `xprocess_query:0,15,20-22,24-25,29-30,33-34,37-38,43-44,48,110-114,120-123`; UID 15 was added on Dec 12 (see the end of this file).
-  - Its `signal` is `9` alone (the L3 kill). This ability is limited by signal number, not by the target's UID.
+  - Its `signal` is `9,23,25`: SIGKILL for the L3 kill, SIGSTOP and SIGCONT for L2's pause and resume (QNX numbers, `<signal.h>`). This ability is limited by signal number, not by the target's UID.
+  - It also holds `channel_connect:devb_t`, learned in stage 1: its state folder (`-s /data/glovebox/st-sentry`) is on the filesystem the disk driver serves.
 - **The root shell's `gain_priv` over the custom permissions:** removed. secpolcompile now warns that it is unneeded.
 
 Added:
@@ -94,7 +95,7 @@ On the secure image, `secpolmonitor` (run with `on -T sentryd_t`, because only `
 - **Start order:** start canaryd before sentryd. sentryd raises R13 and orders an L4 lockdown if no canary event arrives within 2P + grace (1.3 s) of libsecpolev starting. Until `/dev/sentry/canary` exists, canaryd's sends just fail.
 - **The supervisor is SLM (`slm_t`).** The plan's `supervisor_t` is mkqnximage's SLM in its own type, so `glovebox.secpol` grants `slm_t` the `settypeid` it needs (secpolcompile finds no `gain_priv` is needed) for the Glovebox service types and `gbmaint_t`, and nothing more. No `default_spawn_type` is needed: every component names its type, and what SLM's scripts start stays `slm_t`.
 - **Not written yet:** the tab 9 types (`diagd_t`, `diag_trace_t`, `ota_t`, app slots).
-- **Non-root services (Dec 10):** from this run on, every service runs as its own user (`image/README.md`). The abilities that this needs (`pathspace` for attaching paths, and for sentryd `signal` and `xprocess_query`) come from stage 1, which now runs them that way. sentryd needs no `priority` ability: its FIFO 30 to 40 threads run at those priorities without one (`pidin` shows `40f` and `30f`). Its `signal` is `9` alone, and its `xprocess_query` covers the UIDs listed in the Dec 10 review above.
+- **Non-root services (Dec 10):** from this run on, every service runs as its own user (`image/README.md`). The abilities that this needs (`pathspace` for attaching paths, and for sentryd `signal` and `xprocess_query`) come from stage 1, which now runs them that way. sentryd needs no `priority` ability: its FIFO 30 to 40 threads run at those priorities without one (`pidin` shows `40f` and `30f`). Its `signal` is now `9,23,25` (L3, and L2's SIGSTOP and SIGCONT), and its `xprocess_query` covers the UIDs listed in the Dec 10 review above.
 - **Review additions for this run:** `untrusted_exec` (pathtrust): keep it only for types that must run something from outside the boot image (the login shell and sshd). `test_t` does not hold it: the login shell that execs the suites from `/data` with `on -T test_t` supplies it. Never keep it for `untrusted_app_t` or a Glovebox type, because their binaries are in the IFS.
 - **QNX 8.0 fixes in the code:** the first learn and check runs (Dec 8) found six places where QNX 8.0 behaves differently from what the code assumed, and used binaries patched outside the repository. All six fixes are in the code now. None of them changes what a process may do, so the rules learned then still held.
 

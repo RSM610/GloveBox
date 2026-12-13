@@ -19,7 +19,7 @@ Rules the code keeps:
 - The key, anchor and log must be regular files with one link, owned by auditd's user, and not writable by anyone else (the key: not readable either). New key and anchor files are written to a fresh temporary file, fsynced, renamed, and the directory fsynced.
 - `AUDIT_SIGN_CERT` logs an `EV_ERASE_CERT` record holding the certificate body, fsyncs it, then signs the certificate with the record's `seq`.
 - `AUDIT_SELF` is limited to 10 in any one-second window per client; the rest are refused and logged once as `EV_REPORT_DROPPED` with their count. Drops are logged under the source that made them; the count of a rate slot reused while the log cannot take it is kept and logged at the next tick, and counts still open at a stop are logged before it.
-- `AUDIT_SELF` takes everything keyd and vaultd may report to sentryd, and `EV_ERASE_DONE`: while sentryd is down nothing they do goes unlogged.
+- `AUDIT_SELF` takes everything keyd and vaultd may report to sentryd: while sentryd is down nothing they do goes unlogged. It refuses `EV_ERASE_DONE` (and the other auditd-only types): only auditd writes that record, from gbmaint's note (below).
 - HIGH and CRITICAL records and certificates are fsynced at once; others within a second through `auditd_tick`. The slog2 mirror is called only after a record is in the log (and fsynced, for these).
 - `auditd_handle` checks the message shape again (as validation steps 1 to 5 do), so a direct call with a bad field is refused before anything is used.
 - `auditd_t` is not thread-safe: the resource manager holds one mutex around every call.

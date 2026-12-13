@@ -8,9 +8,10 @@
 # non-zero sealed fields (seq, prev_hash, sig), both pass the wire encoder
 # on purpose: it is the server, not the client, that must reject them.
 #
-# Glovebox refuses a spoofed record at four independent layers, each proven
-# by one case below (unit tests in tests/unit/gbrm/test_acl.c and
-# tests/unit/gbproto/test_codec.c cover the same checks off-target):
+# Glovebox refuses a spoofed record at three independent layers (numbered
+# 2 to 4 below), each shown by at least one case. The unit tests in
+# tests/unit/gbrm/test_acl.c and tests/unit/gbproto/test_codec.c cover the
+# same checks off-target:
 #
 #   layer 2  secpol channel-connect: only certain caller types may open
 #            audit_ch_t (/dev/audit) at all. The caller type comes from the
@@ -32,7 +33,12 @@
 #
 # Each line reads: SPOOF <case> <REFUSED|ACCEPTED> result=<server status>
 # [errno=<n>] [open_failed=1]. For an attack case REFUSED is the correct,
-# safe outcome and the process exits 0.
+# safe outcome and the process exits 0. spoofprobe prints REFUSED for any
+# result other than acceptance, so result= and errno= are what show which
+# layer refused: eperm with open_failed=1 is the policy refusing the connect,
+# eperm alone is gbrm's role gate, einval is gbrm's field gate. This run sends
+# append-wrong-role as test_t; the demo's S7 sends it as keyd. Either way it
+# is the caller's role, not the content, that is refused.
 
 == attack matrix (every forged message is refused) ==
 
@@ -70,11 +76,12 @@ exit=0
 
 == positive control (an allowed caller IS accepted on the same channel) ==
 
-# The refusals above are specific to the forgery, not a blanket failure of
-# the channel. The same AUDIT_KEY_INFO request that untrusted_app_t is
+# The same AUDIT_KEY_INFO request that untrusted_app_t is
 # refused at the connect layer is ACCEPTED for test_t, whose role (TEST) is
-# allowed AUDIT_KEY_INFO. This proves the transport and the device work and
-# that layer 2 refused untrusted_app_t specifically on its type.
+# allowed AUDIT_KEY_INFO. This shows the transport and the device work and
+# that layer 2 refused untrusted_app_t on its type. It does not show an
+# accepted keyd self-report; the off-target unit tests do (test_acl.c accepts
+# a well-formed AUDIT_SELF from keyd and vaultd, and refuses the forged ones).
 # on -T test_t spoofprobe connect-audit
 SPOOF connect-audit ACCEPTED result=ok
 exit=1

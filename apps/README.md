@@ -1,6 +1,6 @@
 # Demo and attack apps (M11)
 
-The programs the scenarios run (tab 7, S1 to S6): two benign apps, four attack apps, and `gbctl`, the login and handover CLI that stands in for the driver UI. Interface: tab 3 v1. Types and grants: tab 5.
+The programs the scenarios run (tab 7, S1 to S7): two benign apps, five attack apps, and `gbctl`, the login and handover CLI that stands in for the driver UI. Interface: tab 3 v1. Types and grants: tab 5.
 
 | App | Type (tab 5) | What it does | Scenario |
 | --- | --- | --- | --- |
@@ -10,17 +10,21 @@ The programs the scenarios run (tab 7, S1 to S6): two benign apps, four attack a
 | `crasher` | `untrusted_app_t` | Fills memory with a marker, holds it, then crashes | S4 |
 | `tracegrab` | `untrusted_app_t` | Tries to take the kernel trace system: `TraceEvent` start (the refusal check), and `tracelogger` | S5 |
 | `flooder` | `untrusted_app_t` | Makes refused `clock_settime()` attempts (the `clockset` ability) at a set rate. In S6 sentryd kills it for the burst of refusals (R10); the lost events in S6 come from the two-buffer sentryd, not from this app | S6 |
+| `spoofprobe` | run as `untrusted_app_t` or `keyd_t` | Sends one forged or impersonating audit message to `/dev/audit` over the normal client path: `connect-audit`, `append-wrong-role`, `forge-source`, `forge-erase-done`, `forge-sig` (test image only) | S7 |
 | `gbctl` | `ui_t` | enrol, login (phone or recovery code), logout, ignition-off, list, replace-phone, remove-driver and handover, all through keyd; `audit-key` asks auditd for its key's fingerprint (`AUDIT_KEY_INFO`); `sentry-status [--every SECONDS [--count N]]` asks sentryd for its health (`SENTRY_STATUS`), one line, or one line per period from one process for gbconsole's feed | S1, S2 |
 
 Every app prints one line per action, in `KEY=value` form, so a scenario script can check the result with `grep`. Exit status: 0 done (for an attack app: every attempt was refused), 1 refused by Glovebox or the policy (for an attack app: an attempt was ALLOWED, so the policy is wrong), 2 error or usage.
 
 An attack app reports `denied` only when something refused it on permission grounds: the open failed with `EACCES` or `EPERM`, the command failed with `EPERM`, or vaultd answered `GB_EPERM` (for `flooder` and `tracegrab start`: `EPERM`). Anything else proves nothing about the policy and is an error (exit 2): nothing serves the path, the vault is locked or broken, an errno tab 3 does not list, a bad reply. `tracegrab logger` can only show that `tracelogger` did not take the trace system (exit 2), never why: QNX 8.0 `tracelogger` exits -1 for any error and must run as root. The S5 refusal check is `tracegrab start`.
 
+`spoofprobe` does not follow these rules: it prints `REFUSED` (exit 0) for any result other than acceptance, including no server or no reply, and `ACCEPTED` (exit 1) only when auditd took the message. Its `result=` and `errno=` fields show which layer refused (`evidence/spoof-probe.txt` explains them).
+
 | File | What |
 | --- | --- |
 | `common/gbapp.h`, `common/gbapp.c` | One request and its reply over a Glovebox path; the vault record commands `navapp` and `phonesync` share |
 | `common/gbapp_qnx.h`, `common/gbapp_qnx.c` | The QNX transport: `open()` the path, one `devctl()`, `close()` |
 | `navapp/main.c`, `phonesync/main.c` | The two benign apps |
+| `spoofprobe/main.c` | S7: builds each forged message and sends it with `gbapp_call()` |
 | `malapp/malapp.c`, `malapp/main.c` | S3 steps; `main.c` holds the parts that need QNX (`resmgr_attach`, the raw read, `posix_spawn`) |
 | `flooder/flooder.c`, `flooder/main.c` | Pacing; `main.c` makes the `clock_settime()` attempt |
 | `crasher/crasher.c`, `crasher/main.c` | Arguments and the memory fill; `main.c` holds and crashes |

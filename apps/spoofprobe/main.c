@@ -24,9 +24,11 @@
  *
  * Output is one deterministic line per run:
  *   SPOOF <case> <REFUSED|ACCEPTED> result=<status> [errno=<n> ...]
- * REFUSED is the expected, safe outcome. Exit status is 0 when the attempt
- * was refused and 1 when it was accepted (a security failure); 2 on a usage
- * or transport error.
+ * REFUSED means the server did not accept the message: any other result,
+ * including no server or no reply, prints REFUSED too, so result= and errno=
+ * say which layer refused it. Exit status is 0 when the attempt was not
+ * accepted, 1 when it was accepted (a security failure), and 2 on a usage
+ * error.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
