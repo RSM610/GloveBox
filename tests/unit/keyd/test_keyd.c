@@ -34,6 +34,7 @@ static struct {
     gb_driver_id_t op_driver[256];
     size_t nops;
     bool fail_lock;
+    bool unlock_lost; /* the vault opens, but keyd hears GB_EBUSY */
     bool fail_destroy;
     bool fail_destroy_all;
     uint64_t seq;
@@ -75,7 +76,7 @@ static gb_status_t fv_unlock(void *ctx, gb_driver_id_t d, const gb_key_t *vkey, 
         return GB_ECRYPTO; /* keyd sent the wrong key */
     fv.lockdown = false;
     fv.open = d;
-    return GB_OK;
+    return fv.unlock_lost ? GB_EBUSY : GB_OK;
 }
 
 static gb_status_t fv_lock(void *ctx, gb_driver_id_t d)
@@ -495,7 +496,8 @@ static void test_ignition_off_and_logout(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_IGNITION_OFF, 0));
     TEST_ASSERT_EQUAL_INT(OP_LOCK, fv.ops[0]);
     TEST_ASSERT_EQUAL_size_t(1, count_events(EV_IGNITION_OFF));
-    TEST_ASSERT_EQUAL_UINT32(GB_ENOENT, simple(GB_SUB_KEYD_LOGOUT, d)); /* nobody active now */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LOGOUT, d)); /* nobody active: locked anyway */
+    TEST_ASSERT_EQUAL_UINT32(GB_ENOENT, simple(GB_SUB_KEYD_LOGOUT, d + 1u)); /* no such vault */
     TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
     TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LOGOUT, d));
     /* a failed lock is reported back, not hidden */
@@ -1094,6 +1096,54 @@ static void test_restart_locks_every_vault(void)
     TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
 }
 
+/* audit round 4, C1: vaultd opens the vault but keyd never hears so. keyd
+ * owes a lock from then on: ignition-off, a logout of that driver, or the
+ * next command closes it; the log never says "locked" while it is open. */
+/* UT-M4-04 */
+static void test_lost_unlock_reply_still_locks(void)
+{
+    gb_driver_id_t d = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_IGNITION_OFF, 0)); /* enrol opened it */
+    nevents = 0;
+
+    fv.unlock_lost = true; /* ignition-off */
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    fv.unlock_lost = false;
+    TEST_ASSERT_EQUAL_UINT32(d, fv.open);
+    TEST_ASSERT_EQUAL_UINT32(0, kd.active);
+    TEST_ASSERT_TRUE(kd.lock_owed);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_IGNITION_OFF, 0));
+    TEST_ASSERT_EQUAL_UINT32(0, fv.open);
+    TEST_ASSERT_FALSE(kd.lock_owed);
+    TEST_ASSERT_EQUAL_size_t(1, count_events(EV_IGNITION_OFF));
+
+    fv.unlock_lost = true; /* logout of that driver */
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    fv.unlock_lost = false;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LOGOUT, d));
+    TEST_ASSERT_EQUAL_UINT32(0, fv.open);
+
+    fv.unlock_lost = true; /* any next command, even one that only reads */
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    fv.unlock_lost = false;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LIST, 0));
+    TEST_ASSERT_EQUAL_UINT32(0, fv.open);
+    TEST_ASSERT_FALSE(kd.lock_owed);
+
+    fv.unlock_lost = true; /* and a retried login simply works */
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    fv.unlock_lost = false;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(d, fv.open);
+    TEST_ASSERT_EQUAL_UINT32(d, kd.active);
+
+    /* ignition-off with vaultd refusing to lock: an error, no record */
+    fv.fail_lock = true;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, simple(GB_SUB_KEYD_IGNITION_OFF, 0));
+    TEST_ASSERT_EQUAL_size_t(1, count_events(EV_IGNITION_OFF));
+}
+
 /* audit #3, review R7: the HANDOVER_STARTED header lands in one copy and
  * the second copy fails. keyd stores the old header again, so the disk and
  * memory both say NORMAL and the owner is told it failed: no erase at the
@@ -1406,6 +1456,7 @@ int main(void)
     RUN_TEST(test_zero_header_with_drivers_fails_closed);
     RUN_TEST(test_keystore_file_rules);
     RUN_TEST(test_restart_locks_every_vault);
+    RUN_TEST(test_lost_unlock_reply_still_locks);
     RUN_TEST(test_handover_half_written_marker);
     RUN_TEST(test_half_written_enrolment_and_replacement);
     RUN_TEST(test_session_ends_at_lockdown);

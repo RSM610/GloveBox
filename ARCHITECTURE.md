@@ -93,7 +93,7 @@ sequenceDiagram
     Note over V: apps now reach this driver's records only,<br/>each request checked against the app's permissions
 ```
 
-Only one vault is open at a time, and keyd locks the old one before it unlocks the new one. Logout and ignition-off are never refused: they lock every vault.
+Only one vault is open at a time, and keyd locks the old one before it unlocks the new one. Logout and ignition-off are never refused: ignition-off locks every vault, logout that driver's vault, whether or not keyd thinks it open.
 
 ## The monitor
 

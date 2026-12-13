@@ -161,6 +161,15 @@ car 'gb-provision.sh --yes 2>&1 | tail -n 3'
 check "provisioning finished" "$LAST_RC"
 reboot_car
 car 'pidin -f a_n | grep -E "(auditd|vaultd|keyd|canaryd|sentryd)_t"; ls -ln /dev/hd2 /data/vault'
+n=0
+for t in auditd_t vaultd_t keyd_t canaryd_t sentryd_t; do has " $t " && n=$((n + 1)); done
+[ $n = 5 ]
+check "the five services run, each under its own secpol type" $?
+printf '%s\n' "$LAST" | grep -Eq '^brw------- +[0-9]+ +112 +112 .*/dev/hd2'
+check "the keystore disk is keyd's alone (uid 112, mode 0600)" $?
+printf '%s\n' "$LAST" | grep -Eq '^drwx------ +[0-9]+ +111 +111 .* v *$'
+check "the vault folder is vaultd's alone (uid 111, mode 0700)" $?
+say "The host starts the live audit feed: it copies the car's log as it grows."
 
 rm -rf "$OUT/feed" "$OUT/feed.out"
 start_feed
@@ -360,7 +369,10 @@ car "secrets $PIN_A $FOB $SHARE_A2 | ui gbctl remove-driver 2 --yes"
 check_has "driver B removed, with an erase certificate" "REMOVE_DRIVER driver=2 result=ok certificates=1"
 car "secrets $PIN_A $FOB $SHARE_A2 | ui gbctl handover --yes; ui gbctl list"
 check_has "handover accepted, with an erase certificate" "HANDOVER result=ok certificates=1"
-check_has "the car refuses everything until the erase" "DRIVERS result=ebusy"
+check_has "until the erase, the car will not list drivers" "DRIVERS result=ebusy"
+car "secrets $PIN_A $FOB $SHARE_A2 | ui gbctl login 1 phone; secrets $PIN_N $FOB $SHARE_N | ui gbctl enrol --recovery-to-stdout | grep ^ENROL"
+check_has "until the erase, the old owner cannot log in" "wrapper=phone result=ebusy"
+check_has "until the erase, nobody can enrol" "ENROL result=ebusy"
 keyd_secrets
 reboot_car
 car 'cat /data/glovebox/log/gbmaint.log | tail -n 2'
@@ -395,16 +407,16 @@ say "could reach the log."
 say ""
 say "A downloaded app is not even allowed to open the audit device:"
 car "untrusted spoofprobe connect-audit"
-check_has "a downloaded app cannot connect to the audit log (secpol)" "SPOOF connect-audit REFUSED"
+check_has "a downloaded app cannot connect to the audit log (secpol)" "SPOOF connect-audit REFUSED result=eperm open_failed=1"
 say "The rest run with keyd's own identity, as if keyd itself were compromised:"
 car "as_keyd spoofprobe append-wrong-role"
-check_has "keyd cannot append a record (only the monitor forwards records)" "SPOOF append-wrong-role REFUSED"
+check_has "keyd cannot append a record (only the monitor forwards records)" "SPOOF append-wrong-role REFUSED result=eperm errno=1"
 car "as_keyd spoofprobe forge-source"
-check_has "keyd cannot post a record as another service (the source is checked)" "SPOOF forge-source REFUSED"
+check_has "keyd cannot post a record as another service (the source is checked)" "SPOOF forge-source REFUSED result=einval errno=22"
 car "as_keyd spoofprobe forge-erase-done"
-check_has "keyd cannot fake an auditd-only event (an erase record)" "SPOOF forge-erase-done REFUSED"
+check_has "keyd cannot fake an auditd-only event (an erase record)" "SPOOF forge-erase-done REFUSED result=einval errno=22"
 car "as_keyd spoofprobe forge-sig"
-check_has "keyd cannot forge the seal auditd puts on each record" "SPOOF forge-sig REFUSED"
+check_has "keyd cannot forge the seal auditd puts on each record" "SPOOF forge-sig REFUSED result=einval errno=22"
 say ""
 say "The caller's type comes from the kernel, not the message, so it cannot be"
 say "faked; auditd alone signs and chains each record. The whole log is verified"

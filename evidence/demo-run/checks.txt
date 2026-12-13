@@ -3,6 +3,9 @@ PASS the image enforces its policy (no policy learning on this image)
 PASS provisioning finished
 PASS the car rebooted
 PASS SLM started all five Glovebox services
+PASS the five services run, each under its own secpol type
+PASS the keystore disk is keyd's alone (uid 112, mode 0600)
+PASS the vault folder is vaultd's alone (uid 111, mode 0700)
 PASS the live feed has the audit key's fingerprint
 PASS the car reports the same audit key fingerprint (gbctl audit-key)
 PASS driver A enrolled as the owner
@@ -51,7 +54,9 @@ PASS the vaults are locked after the canary went quiet (L4)
 PASS driver A can log in again once the monitor is healthy
 PASS driver B removed, with an erase certificate
 PASS handover accepted, with an erase certificate
-PASS the car refuses everything until the erase
+PASS until the erase, the car will not list drivers
+PASS until the erase, the old owner cannot log in
+PASS until the erase, nobody can enrol
 PASS the car rebooted
 PASS SLM started all five Glovebox services
 PASS the boot-time erase ran

@@ -1,4 +1,4 @@
-image "results/after-handover/vault.img", bytes 0 to 268435456 (268435456 bytes)
+image "results-dec14b/after-handover/vault.img", bytes 0 to 268435456 (268435456 bytes)
 none  "GBDEMO-NAV-A" ascii
 none  "GBDEMO-NAV-A" utf-16le
 none  "GBDEMO-NAV-A" utf-16be

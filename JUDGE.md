@@ -30,7 +30,7 @@ Host tools (Linux, no QNX needed): **gbverify** checks a copy of the audit log, 
 
 ## What the demo proves
 
-`demo/demo.sh` runs the whole story on the QEMU test image. What each chapter claims is a scripted PASS/FAIL check, and the evidence is saved. In the run in [evidence/demo-run/](evidence/demo-run/checks.txt), **79 of 79 checks passed**.
+`demo/demo.sh` runs the whole story on the QEMU test image. What each chapter claims is a scripted PASS/FAIL check, and the evidence is saved. In the run in [evidence/demo-run/](evidence/demo-run/checks.txt), **84 of 84 checks passed**.
 
 | Chapter | What happens | Shown by |
 |---|---|---|
@@ -55,14 +55,14 @@ Host tools (Linux, no QNX needed): **gbverify** checks a copy of the audit log, 
 make -f host.mk test        # every unit test, warnings as errors
 make -f host.mk tools       # gbverify, gbcarve, gbconsole
 build/host-cc-none/host/gbverify/gbverify \
-    -f 12510c129fe398f51564cdc59db1d492ec3a4817db4d8b34a9eb807ee2adc09c evidence/demo-run/audit.log
+    -f 709635b0020bde424262c33bd0f2e919518890e7e5d6c9f7d514a0a44694fc66 evidence/demo-run/audit.log
 ```
 
-The last command verifies the demo car's audit log, all 14,369 records. To see the same log in the console, run gbconsole with the same `-f` fingerprint:
+The last command verifies the demo car's audit log, all 14,098 records. To see the same log in the console, run gbconsole with the same `-f` fingerprint:
 
 ```sh
 build/host-cc-none/host/gbconsole/gbconsole \
-    -f 12510c129fe398f51564cdc59db1d492ec3a4817db4d8b34a9eb807ee2adc09c evidence/demo-run/audit.log
+    -f 709635b0020bde424262c33bd0f2e919518890e7e5d6c9f7d514a0a44694fc66 evidence/demo-run/audit.log
 ```
 
 **The full demo (QNX SDP 8.0 needed).** No prebuilt image is published. [CODELAB.md](CODELAB.md) builds both guests step by step; then run (about 6 minutes unattended):
@@ -79,7 +79,7 @@ Leave out `-y` to step through it with Enter. `demo/README.md` has the details.
 - Line coverage of 93.78% of the portable code (gate 80%). The QNX-only files (`*_main.c`, `main.c`, `*_qnx.c`, about 3,670 of 15,800 lines) are not in it; they are exercised by the demo on QNX.
 - libFuzzer targets for the wire codec, the access checks, the audit log format and the crypto layer.
 - A trace check that every required test ID has a passing test.
-- 14 of the 18 unit-test suites also run on the QNX target, under the secure test policy (`policy/learn-tests.sh`; the other 4 are the host tools and gbsvc, which is linked into the QNX services but has host tests only). The last run, 357 tests and 0 failures, is in `evidence/qnx-unit-tests.txt`.
+- 14 of the 18 unit-test suites also run on the QNX target, under the secure test policy (`policy/learn-tests.sh`; the other 4 are the host tools and gbsvc, which is linked into the QNX services but has host tests only). The last run, 358 tests and 0 failures, is in `evidence/qnx-unit-tests.txt`.
 
 ## Test image and release image
 

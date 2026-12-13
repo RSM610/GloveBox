@@ -128,7 +128,7 @@ static void test_vault_state(void)
     TEST_ASSERT_FALSE(con.lockdown); /* keyd's: the session, not a lockdown */
     TEST_ASSERT_EQUAL_UINT32(0, con.active);
     feed(EV_LOGIN_OK, SEV_INFO, GB_SRC_KEYD, 1, "phone");
-    feed(EV_IGNITION_OFF, SEV_INFO, GB_SRC_KEYD, 1, "vault locked");
+    feed(EV_IGNITION_OFF, SEV_INFO, GB_SRC_KEYD, 1, "every vault locked");
     TEST_ASSERT_EQUAL_UINT32(0, con.active);
 
     /* sentryd's L4 order, then vaultd's start lock: plain locked again */

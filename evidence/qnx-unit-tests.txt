@@ -1,7 +1,7 @@
-# policy/learn-tests.sh on the secure test image (vm-test), Dec 13 2026:
+# policy/learn-tests.sh on the secure test image (vm-test), Dec 14 2026:
 # the 14 target unit suites, built with host.mk and qcc (x86_64), run as test_t.
-# 357 tests, 0 failures (was 355: the two new gbrm anti-spoofing
-# tests in tests/unit/gbrm/test_acl.c add two).
+# 358 tests, 0 failures (was 357: test_lost_unlock_reply_still_locks in
+# tests/unit/keyd/test_keyd.c adds one).
 
 == test_codec
 tests/unit/gbproto/test_codec.c:505:test_roundtrip_every_type:PASS
@@ -34,31 +34,31 @@ tests/unit/gbproto/test_codec.c:530:test_reject_other_ranges:PASS
 -----------------------
 26 Tests 0 Failures 0 Ignored 
 OK
-    0.01s real     0.01s user     0.00s system
+    0.00s real     0.00s user     0.00s system
 exit 0
 == test_acl
-tests/unit/gbrm/test_acl.c:554:test_full_matrix_matches_tab3:PASS
-tests/unit/gbrm/test_acl.c:555:test_every_command_has_known_types:PASS
-tests/unit/gbrm/test_acl.c:556:test_accepts_valid_request:PASS
-tests/unit/gbrm/test_acl.c:557:test_length_and_version_fail_first:PASS
-tests/unit/gbrm/test_acl.c:558:test_wrong_path_is_step3:PASS
-tests/unit/gbrm/test_acl.c:559:test_app_on_admin_is_step4:PASS
-tests/unit/gbrm/test_acl.c:560:test_wrong_message_type:PASS
-tests/unit/gbrm/test_acl.c:561:test_class_must_match_path:PASS
-tests/unit/gbrm/test_acl.c:562:test_get_carries_no_value:PASS
-tests/unit/gbrm/test_acl.c:563:test_handover_and_removal_targets:PASS
-tests/unit/gbrm/test_acl.c:564:test_audit_self_rules:PASS
-tests/unit/gbrm/test_acl.c:565:test_sealed_fields_must_be_empty:PASS
-tests/unit/gbrm/test_acl.c:566:test_forged_seal_fields_rejected:PASS
-tests/unit/gbrm/test_acl.c:567:test_forged_source_rejected:PASS
-tests/unit/gbrm/test_acl.c:568:test_create_takes_no_flags:PASS
-tests/unit/gbrm/test_acl.c:569:test_short_message_is_counted_not_reported:PASS
-tests/unit/gbrm/test_acl.c:570:test_path_out_of_range:PASS
-tests/unit/gbrm/test_acl.c:571:test_audit_append_rules:PASS
-tests/unit/gbrm/test_acl.c:572:test_sentry_report_types:PASS
-tests/unit/gbrm/test_acl.c:573:test_list_class_must_match:PASS
-tests/unit/gbrm/test_acl.c:574:test_null_arguments:PASS
-tests/unit/gbrm/test_acl.c:575:test_role_from_type:PASS
+tests/unit/gbrm/test_acl.c:556:test_full_matrix_matches_tab3:PASS
+tests/unit/gbrm/test_acl.c:557:test_every_command_has_known_types:PASS
+tests/unit/gbrm/test_acl.c:558:test_accepts_valid_request:PASS
+tests/unit/gbrm/test_acl.c:559:test_length_and_version_fail_first:PASS
+tests/unit/gbrm/test_acl.c:560:test_wrong_path_is_step3:PASS
+tests/unit/gbrm/test_acl.c:561:test_app_on_admin_is_step4:PASS
+tests/unit/gbrm/test_acl.c:562:test_wrong_message_type:PASS
+tests/unit/gbrm/test_acl.c:563:test_class_must_match_path:PASS
+tests/unit/gbrm/test_acl.c:564:test_get_carries_no_value:PASS
+tests/unit/gbrm/test_acl.c:565:test_handover_and_removal_targets:PASS
+tests/unit/gbrm/test_acl.c:566:test_audit_self_rules:PASS
+tests/unit/gbrm/test_acl.c:567:test_sealed_fields_must_be_empty:PASS
+tests/unit/gbrm/test_acl.c:568:test_forged_seal_fields_rejected:PASS
+tests/unit/gbrm/test_acl.c:569:test_forged_source_rejected:PASS
+tests/unit/gbrm/test_acl.c:570:test_create_takes_no_flags:PASS
+tests/unit/gbrm/test_acl.c:571:test_short_message_is_counted_not_reported:PASS
+tests/unit/gbrm/test_acl.c:572:test_path_out_of_range:PASS
+tests/unit/gbrm/test_acl.c:573:test_audit_append_rules:PASS
+tests/unit/gbrm/test_acl.c:574:test_sentry_report_types:PASS
+tests/unit/gbrm/test_acl.c:575:test_list_class_must_match:PASS
+tests/unit/gbrm/test_acl.c:576:test_null_arguments:PASS
+tests/unit/gbrm/test_acl.c:577:test_role_from_type:PASS
 
 -----------------------
 22 Tests 0 Failures 0 Ignored 
@@ -91,100 +91,101 @@ tests/unit/gbcrypto/test_crypto.c:664:test_hkdf_vectors:PASS
 -----------------------
 21 Tests 0 Failures 0 Ignored 
 OK
-    4.27s real     4.08s user     0.00s system
+    2.13s real     2.03s user     0.00s system
 exit 0
 == test_keyd
-tests/unit/keyd/test_keyd.c:1383:test_login_inputs:PASS
-tests/unit/keyd/test_keyd.c:1384:test_backoff_doubles_and_persists:PASS
-tests/unit/keyd/test_keyd.c:1385:test_write_failure_gives_no_guess:PASS
-tests/unit/keyd/test_keyd.c:1386:test_lockout_shared_across_paths:PASS
-tests/unit/keyd/test_keyd.c:1387:test_lockout_cap:PASS
-tests/unit/keyd/test_keyd.c:1388:test_switch_lock_first:PASS
-tests/unit/keyd/test_keyd.c:1389:test_both_wrappers_open:PASS
-tests/unit/keyd/test_keyd.c:1390:test_replace_phone:PASS
-tests/unit/keyd/test_keyd.c:1391:test_replace_needs_recovery_login:PASS
-tests/unit/keyd/test_keyd.c:1392:test_enrol_rules_and_list:PASS
-tests/unit/keyd/test_keyd.c:1393:test_first_enrol_rolls_back:PASS
-tests/unit/keyd/test_keyd.c:1394:test_orphan_vault_cleared_on_enrol:PASS
-tests/unit/keyd/test_keyd.c:1395:test_interrupted_first_enrol_undone_at_start:PASS
-tests/unit/keyd/test_keyd.c:1396:test_ignition_off_and_logout:PASS
-tests/unit/keyd/test_keyd.c:1397:test_remove_driver:PASS
-tests/unit/keyd/test_keyd.c:1398:test_remove_corrupt_slot_and_retry:PASS
-tests/unit/keyd/test_keyd.c:1399:test_handover:PASS
-tests/unit/keyd/test_keyd.c:1400:test_handover_failure_refuses_until_finished:PASS
-tests/unit/keyd/test_keyd.c:1401:test_handover_resumes_after_restart:PASS
-tests/unit/keyd/test_keyd.c:1402:test_handover_header_write_fails:PASS
-tests/unit/keyd/test_keyd.c:1403:test_handover_header_write_fails_live_retry:PASS
-tests/unit/keyd/test_keyd.c:1404:test_torn_slot_write_survived:PASS
-tests/unit/keyd/test_keyd.c:1405:test_corrupt_keystore_fails_closed:PASS
-tests/unit/keyd/test_keyd.c:1406:test_zero_header_with_drivers_fails_closed:PASS
-tests/unit/keyd/test_keyd.c:1407:test_keystore_file_rules:PASS
-tests/unit/keyd/test_keyd.c:1408:test_restart_locks_every_vault:PASS
-tests/unit/keyd/test_keyd.c:1409:test_handover_half_written_marker:PASS
-tests/unit/keyd/test_keyd.c:1410:test_half_written_enrolment_and_replacement:PASS
-tests/unit/keyd/test_keyd.c:1411:test_session_ends_at_lockdown:PASS
-tests/unit/keyd/test_keyd.c:1412:test_wrapper_keeps_its_cost:PASS
-tests/unit/keyd/test_keyd.c:1413:test_io_errors_said_as_they_are:PASS
-tests/unit/keyd/test_keyd.c:1414:test_erase_cut_short_keeps_driver_gone:PASS
-tests/unit/keyd/test_keyd.c:1415:test_handle_rechecks_shape:PASS
-tests/unit/keyd/test_keyd.c:1416:test_request_wiped:PASS
-tests/unit/keyd/test_keyd.c:1417:test_handover_locks_vaults_first:PASS
-tests/unit/keyd/test_keyd.c:1418:test_remove_io_error_and_cut_short_erase:PASS
-tests/unit/keyd/test_keyd.c:1419:test_memory_failure_costs_no_attempt:PASS
+tests/unit/keyd/test_keyd.c:1433:test_login_inputs:PASS
+tests/unit/keyd/test_keyd.c:1434:test_backoff_doubles_and_persists:PASS
+tests/unit/keyd/test_keyd.c:1435:test_write_failure_gives_no_guess:PASS
+tests/unit/keyd/test_keyd.c:1436:test_lockout_shared_across_paths:PASS
+tests/unit/keyd/test_keyd.c:1437:test_lockout_cap:PASS
+tests/unit/keyd/test_keyd.c:1438:test_switch_lock_first:PASS
+tests/unit/keyd/test_keyd.c:1439:test_both_wrappers_open:PASS
+tests/unit/keyd/test_keyd.c:1440:test_replace_phone:PASS
+tests/unit/keyd/test_keyd.c:1441:test_replace_needs_recovery_login:PASS
+tests/unit/keyd/test_keyd.c:1442:test_enrol_rules_and_list:PASS
+tests/unit/keyd/test_keyd.c:1443:test_first_enrol_rolls_back:PASS
+tests/unit/keyd/test_keyd.c:1444:test_orphan_vault_cleared_on_enrol:PASS
+tests/unit/keyd/test_keyd.c:1445:test_interrupted_first_enrol_undone_at_start:PASS
+tests/unit/keyd/test_keyd.c:1446:test_ignition_off_and_logout:PASS
+tests/unit/keyd/test_keyd.c:1447:test_remove_driver:PASS
+tests/unit/keyd/test_keyd.c:1448:test_remove_corrupt_slot_and_retry:PASS
+tests/unit/keyd/test_keyd.c:1449:test_handover:PASS
+tests/unit/keyd/test_keyd.c:1450:test_handover_failure_refuses_until_finished:PASS
+tests/unit/keyd/test_keyd.c:1451:test_handover_resumes_after_restart:PASS
+tests/unit/keyd/test_keyd.c:1452:test_handover_header_write_fails:PASS
+tests/unit/keyd/test_keyd.c:1453:test_handover_header_write_fails_live_retry:PASS
+tests/unit/keyd/test_keyd.c:1454:test_torn_slot_write_survived:PASS
+tests/unit/keyd/test_keyd.c:1455:test_corrupt_keystore_fails_closed:PASS
+tests/unit/keyd/test_keyd.c:1456:test_zero_header_with_drivers_fails_closed:PASS
+tests/unit/keyd/test_keyd.c:1457:test_keystore_file_rules:PASS
+tests/unit/keyd/test_keyd.c:1458:test_restart_locks_every_vault:PASS
+tests/unit/keyd/test_keyd.c:1459:test_lost_unlock_reply_still_locks:PASS
+tests/unit/keyd/test_keyd.c:1460:test_handover_half_written_marker:PASS
+tests/unit/keyd/test_keyd.c:1461:test_half_written_enrolment_and_replacement:PASS
+tests/unit/keyd/test_keyd.c:1462:test_session_ends_at_lockdown:PASS
+tests/unit/keyd/test_keyd.c:1463:test_wrapper_keeps_its_cost:PASS
+tests/unit/keyd/test_keyd.c:1464:test_io_errors_said_as_they_are:PASS
+tests/unit/keyd/test_keyd.c:1465:test_erase_cut_short_keeps_driver_gone:PASS
+tests/unit/keyd/test_keyd.c:1466:test_handle_rechecks_shape:PASS
+tests/unit/keyd/test_keyd.c:1467:test_request_wiped:PASS
+tests/unit/keyd/test_keyd.c:1468:test_handover_locks_vaults_first:PASS
+tests/unit/keyd/test_keyd.c:1469:test_remove_io_error_and_cut_short_erase:PASS
+tests/unit/keyd/test_keyd.c:1470:test_memory_failure_costs_no_attempt:PASS
 
 -----------------------
-37 Tests 0 Failures 0 Ignored 
+38 Tests 0 Failures 0 Ignored 
 OK
-  113.22s real    92.81s user     0.00s system
+   59.41s real    48.66s user     0.00s system
 exit 0
 == test_vaultd
-tests/unit/vaultd/test_vaultd.c:1541:test_state_machine:PASS
-tests/unit/vaultd/test_vaultd.c:1542:test_lockdown_exit_rules:PASS
-tests/unit/vaultd/test_vaultd.c:1543:test_unlock_checks_monitor:PASS
-tests/unit/vaultd/test_vaultd.c:1544:test_handle_rechecks_ranges:PASS
-tests/unit/vaultd/test_vaultd.c:1545:test_lockdown_needs_new_heartbeat:PASS
-tests/unit/vaultd/test_vaultd.c:1546:test_one_vault_open:PASS
-tests/unit/vaultd/test_vaultd.c:1547:test_permission_matrix:PASS
-tests/unit/vaultd/test_vaultd.c:1548:test_tokens_are_per_app:PASS
-tests/unit/vaultd/test_vaultd.c:1549:test_token_quota_per_app:PASS
-tests/unit/vaultd/test_vaultd.c:1550:test_token_quota_skips_unreadable:PASS
-tests/unit/vaultd/test_vaultd.c:1551:test_caller_type_checked:PASS
-tests/unit/vaultd/test_vaultd.c:1552:test_records_round_trip:PASS
-tests/unit/vaultd/test_vaultd.c:1553:test_disk_holds_no_plaintext:PASS
-tests/unit/vaultd/test_vaultd.c:1554:test_tampering_fails_closed:PASS
-tests/unit/vaultd/test_vaultd.c:1555:test_driver_binding_same_key:PASS
-tests/unit/vaultd/test_vaultd.c:1556:test_missing_key_fails_closed:PASS
-tests/unit/vaultd/test_vaultd.c:1557:test_lockdown_flag_fails_closed:PASS
-tests/unit/vaultd/test_vaultd.c:1558:test_state_file_rewritten:PASS
-tests/unit/vaultd/test_vaultd.c:1559:test_lockdown_written_once_and_retried:PASS
-tests/unit/vaultd/test_vaultd.c:1560:test_destroy_and_certificate:PASS
-tests/unit/vaultd/test_vaultd.c:1561:test_certificate_retry:PASS
-tests/unit/vaultd/test_vaultd.c:1562:test_destroy_all:PASS
-tests/unit/vaultd/test_vaultd.c:1563:test_destroy_all_partial_failure:PASS
-tests/unit/vaultd/test_vaultd.c:1564:test_destroy_all_survives_restart:PASS
-tests/unit/vaultd/test_vaultd.c:1565:test_bad_run_file:PASS
-tests/unit/vaultd/test_vaultd.c:1566:test_destroy_all_counted_marker_left:PASS
-tests/unit/vaultd/test_vaultd.c:1567:test_destroy_all_save_fails_after_cert:PASS
-tests/unit/vaultd/test_vaultd.c:1568:test_destroy_survives_crash:PASS
-tests/unit/vaultd/test_vaultd.c:1569:test_destroy_retry_after_restart:PASS
-tests/unit/vaultd/test_vaultd.c:1570:test_reused_id_gets_own_certificate:PASS
-tests/unit/vaultd/test_vaultd.c:1571:test_restart_keeps_vaults:PASS
-tests/unit/vaultd/test_vaultd.c:1572:test_interrupted_create:PASS
-tests/unit/vaultd/test_vaultd.c:1573:test_class_limit:PASS
-tests/unit/vaultd/test_vaultd.c:1574:test_request_wiped:PASS
-tests/unit/vaultd/test_vaultd.c:1575:test_init_checks:PASS
-tests/unit/vaultd/test_vaultd.c:1576:test_destroy_all_locks_first:PASS
-tests/unit/vaultd/test_vaultd.c:1577:test_memory_failure_is_not_a_wrong_key:PASS
-tests/unit/vaultd/test_vaultd.c:1578:test_start_state_write_owed:PASS
-tests/unit/vaultd/test_vaultd.c:1579:test_domain_lifecycle:PASS
-tests/unit/vaultd/test_vaultd.c:1580:test_domain_start:PASS
-tests/unit/vaultd/test_vaultd.c:1581:test_domain_lock_owed:PASS
-tests/unit/vaultd/test_vaultd.c:1582:test_domain_destroy_and_leftovers:PASS
+tests/unit/vaultd/test_vaultd.c:1542:test_state_machine:PASS
+tests/unit/vaultd/test_vaultd.c:1543:test_lockdown_exit_rules:PASS
+tests/unit/vaultd/test_vaultd.c:1544:test_unlock_checks_monitor:PASS
+tests/unit/vaultd/test_vaultd.c:1545:test_handle_rechecks_ranges:PASS
+tests/unit/vaultd/test_vaultd.c:1546:test_lockdown_needs_new_heartbeat:PASS
+tests/unit/vaultd/test_vaultd.c:1547:test_one_vault_open:PASS
+tests/unit/vaultd/test_vaultd.c:1548:test_permission_matrix:PASS
+tests/unit/vaultd/test_vaultd.c:1549:test_tokens_are_per_app:PASS
+tests/unit/vaultd/test_vaultd.c:1550:test_token_quota_per_app:PASS
+tests/unit/vaultd/test_vaultd.c:1551:test_token_quota_skips_unreadable:PASS
+tests/unit/vaultd/test_vaultd.c:1552:test_caller_type_checked:PASS
+tests/unit/vaultd/test_vaultd.c:1553:test_records_round_trip:PASS
+tests/unit/vaultd/test_vaultd.c:1554:test_disk_holds_no_plaintext:PASS
+tests/unit/vaultd/test_vaultd.c:1555:test_tampering_fails_closed:PASS
+tests/unit/vaultd/test_vaultd.c:1556:test_driver_binding_same_key:PASS
+tests/unit/vaultd/test_vaultd.c:1557:test_missing_key_fails_closed:PASS
+tests/unit/vaultd/test_vaultd.c:1558:test_lockdown_flag_fails_closed:PASS
+tests/unit/vaultd/test_vaultd.c:1559:test_state_file_rewritten:PASS
+tests/unit/vaultd/test_vaultd.c:1560:test_lockdown_written_once_and_retried:PASS
+tests/unit/vaultd/test_vaultd.c:1561:test_destroy_and_certificate:PASS
+tests/unit/vaultd/test_vaultd.c:1562:test_certificate_retry:PASS
+tests/unit/vaultd/test_vaultd.c:1563:test_destroy_all:PASS
+tests/unit/vaultd/test_vaultd.c:1564:test_destroy_all_partial_failure:PASS
+tests/unit/vaultd/test_vaultd.c:1565:test_destroy_all_survives_restart:PASS
+tests/unit/vaultd/test_vaultd.c:1566:test_bad_run_file:PASS
+tests/unit/vaultd/test_vaultd.c:1567:test_destroy_all_counted_marker_left:PASS
+tests/unit/vaultd/test_vaultd.c:1568:test_destroy_all_save_fails_after_cert:PASS
+tests/unit/vaultd/test_vaultd.c:1569:test_destroy_survives_crash:PASS
+tests/unit/vaultd/test_vaultd.c:1570:test_destroy_retry_after_restart:PASS
+tests/unit/vaultd/test_vaultd.c:1571:test_reused_id_gets_own_certificate:PASS
+tests/unit/vaultd/test_vaultd.c:1572:test_restart_keeps_vaults:PASS
+tests/unit/vaultd/test_vaultd.c:1573:test_interrupted_create:PASS
+tests/unit/vaultd/test_vaultd.c:1574:test_class_limit:PASS
+tests/unit/vaultd/test_vaultd.c:1575:test_request_wiped:PASS
+tests/unit/vaultd/test_vaultd.c:1576:test_init_checks:PASS
+tests/unit/vaultd/test_vaultd.c:1577:test_destroy_all_locks_first:PASS
+tests/unit/vaultd/test_vaultd.c:1578:test_memory_failure_is_not_a_wrong_key:PASS
+tests/unit/vaultd/test_vaultd.c:1579:test_start_state_write_owed:PASS
+tests/unit/vaultd/test_vaultd.c:1580:test_domain_lifecycle:PASS
+tests/unit/vaultd/test_vaultd.c:1581:test_domain_start:PASS
+tests/unit/vaultd/test_vaultd.c:1582:test_domain_lock_owed:PASS
+tests/unit/vaultd/test_vaultd.c:1583:test_domain_destroy_and_leftovers:PASS
 
 -----------------------
 42 Tests 0 Failures 0 Ignored 
 OK
-   10.64s real     1.14s user     0.00s system
+    4.54s real     0.48s user     0.00s system
 exit 0
 == test_store
 tests/unit/vaultd/test_store.c:433:test_arguments:PASS
@@ -203,49 +204,49 @@ tests/unit/vaultd/test_store.c:444:test_create_assigns_first:PASS
 -----------------------
 12 Tests 0 Failures 0 Ignored 
 OK
-    0.29s real     0.03s user     0.00s system
+    0.14s real     0.02s user     0.00s system
 exit 0
 == test_auditd
-tests/unit/auditd/test_auditd.c:1293:test_record_layout:PASS
-tests/unit/auditd/test_auditd.c:1294:test_thousand_records_verify:PASS
-tests/unit/auditd/test_auditd.c:1295:test_tamper_named:PASS
-tests/unit/auditd/test_auditd.c:1296:test_splice_from_other_log:PASS
-tests/unit/auditd/test_auditd.c:1297:test_restart_continues:PASS
-tests/unit/auditd/test_auditd.c:1298:test_torn_tail_dropped:PASS
-tests/unit/auditd/test_auditd.c:1299:test_cuts_before_anchor_refused:PASS
-tests/unit/auditd/test_auditd.c:1300:test_anchor_tampering:PASS
-tests/unit/auditd/test_auditd.c:1301:test_key_without_anchor_refused:PASS
-tests/unit/auditd/test_auditd.c:1302:test_first_start_cut_before_key:PASS
-tests/unit/auditd/test_auditd.c:1303:test_directory_must_be_private:PASS
-tests/unit/auditd/test_auditd.c:1304:test_garbage_after_anchor_dropped:PASS
-tests/unit/auditd/test_auditd.c:1305:test_reused_slot_drops_kept:PASS
-tests/unit/auditd/test_auditd.c:1306:test_tampered_log_left_alone:PASS
-tests/unit/auditd/test_auditd.c:1307:test_key_rules:PASS
-tests/unit/auditd/test_auditd.c:1308:test_stale_tmp_key:PASS
-tests/unit/auditd/test_auditd.c:1309:test_first_start_crash:PASS
-tests/unit/auditd/test_auditd.c:1310:test_deleted_log_not_recreated:PASS
-tests/unit/auditd/test_auditd.c:1311:test_first_anchor_fails:PASS
-tests/unit/auditd/test_auditd.c:1312:test_failed_write_rolled_back:PASS
-tests/unit/auditd/test_auditd.c:1313:test_self_rate_limit:PASS
-tests/unit/auditd/test_auditd.c:1314:test_rate_limit_sliding:PASS
-tests/unit/auditd/test_auditd.c:1315:test_drops_keep_their_source:PASS
-tests/unit/auditd/test_auditd.c:1316:test_rate_slots_reused:PASS
-tests/unit/auditd/test_auditd.c:1317:test_sign_cert:PASS
-tests/unit/auditd/test_auditd.c:1318:test_reserved_types_refused:PASS
-tests/unit/auditd/test_auditd.c:1319:test_sync_policy:PASS
-tests/unit/auditd/test_auditd.c:1320:test_library_edges:PASS
-tests/unit/auditd/test_auditd.c:1321:test_second_genesis_refused:PASS
-tests/unit/auditd/test_auditd.c:1322:test_handle_rechecks_shape:PASS
-tests/unit/auditd/test_auditd.c:1323:test_init_checks:PASS
-tests/unit/auditd/test_auditd.c:1324:test_anchor_owed:PASS
-tests/unit/auditd/test_auditd.c:1325:test_torn_count_survives_crash:PASS
-tests/unit/auditd/test_auditd.c:1326:test_drops_logged_at_stop:PASS
-tests/unit/auditd/test_auditd.c:1327:test_erase_done_logged_once:PASS
+tests/unit/auditd/test_auditd.c:1295:test_record_layout:PASS
+tests/unit/auditd/test_auditd.c:1296:test_thousand_records_verify:PASS
+tests/unit/auditd/test_auditd.c:1297:test_tamper_named:PASS
+tests/unit/auditd/test_auditd.c:1298:test_splice_from_other_log:PASS
+tests/unit/auditd/test_auditd.c:1299:test_restart_continues:PASS
+tests/unit/auditd/test_auditd.c:1300:test_torn_tail_dropped:PASS
+tests/unit/auditd/test_auditd.c:1301:test_cuts_before_anchor_refused:PASS
+tests/unit/auditd/test_auditd.c:1302:test_anchor_tampering:PASS
+tests/unit/auditd/test_auditd.c:1303:test_key_without_anchor_refused:PASS
+tests/unit/auditd/test_auditd.c:1304:test_first_start_cut_before_key:PASS
+tests/unit/auditd/test_auditd.c:1305:test_directory_must_be_private:PASS
+tests/unit/auditd/test_auditd.c:1306:test_garbage_after_anchor_dropped:PASS
+tests/unit/auditd/test_auditd.c:1307:test_reused_slot_drops_kept:PASS
+tests/unit/auditd/test_auditd.c:1308:test_tampered_log_left_alone:PASS
+tests/unit/auditd/test_auditd.c:1309:test_key_rules:PASS
+tests/unit/auditd/test_auditd.c:1310:test_stale_tmp_key:PASS
+tests/unit/auditd/test_auditd.c:1311:test_first_start_crash:PASS
+tests/unit/auditd/test_auditd.c:1312:test_deleted_log_not_recreated:PASS
+tests/unit/auditd/test_auditd.c:1313:test_first_anchor_fails:PASS
+tests/unit/auditd/test_auditd.c:1314:test_failed_write_rolled_back:PASS
+tests/unit/auditd/test_auditd.c:1315:test_self_rate_limit:PASS
+tests/unit/auditd/test_auditd.c:1316:test_rate_limit_sliding:PASS
+tests/unit/auditd/test_auditd.c:1317:test_drops_keep_their_source:PASS
+tests/unit/auditd/test_auditd.c:1318:test_rate_slots_reused:PASS
+tests/unit/auditd/test_auditd.c:1319:test_sign_cert:PASS
+tests/unit/auditd/test_auditd.c:1320:test_reserved_types_refused:PASS
+tests/unit/auditd/test_auditd.c:1321:test_sync_policy:PASS
+tests/unit/auditd/test_auditd.c:1322:test_library_edges:PASS
+tests/unit/auditd/test_auditd.c:1323:test_second_genesis_refused:PASS
+tests/unit/auditd/test_auditd.c:1324:test_handle_rechecks_shape:PASS
+tests/unit/auditd/test_auditd.c:1325:test_init_checks:PASS
+tests/unit/auditd/test_auditd.c:1326:test_anchor_owed:PASS
+tests/unit/auditd/test_auditd.c:1327:test_torn_count_survives_crash:PASS
+tests/unit/auditd/test_auditd.c:1328:test_drops_logged_at_stop:PASS
+tests/unit/auditd/test_auditd.c:1329:test_erase_done_logged_once:PASS
 
 -----------------------
 35 Tests 0 Failures 0 Ignored 
 OK
-    2.99s real     0.61s user     0.00s system
+    1.02s real     0.26s user     0.00s system
 exit 0
 == test_canaryd
 tests/unit/canaryd/test_canaryd.c:338:test_first_tick_at_once:PASS
@@ -262,7 +263,7 @@ tests/unit/canaryd/test_canaryd.c:347:test_restart_accepted:PASS
 -----------------------
 10 Tests 0 Failures 0 Ignored 
 OK
-    0.01s real     0.01s user     0.00s system
+    0.00s real     0.00s user     0.00s system
 exit 0
 == test_sentryd
 tests/unit/sentryd/test_sentryd.c:1203:test_r01_denied_ability:PASS
@@ -322,7 +323,7 @@ tests/unit/sentryd/test_sentryd.c:1255:test_init_checks_baseline_strings:PASS
 -----------------------
 53 Tests 0 Failures 0 Ignored 
 OK
-    0.04s real     0.03s user     0.00s system
+    0.02s real     0.01s user     0.00s system
 exit 0
 == test_health
 tests/unit/sentryd/test_health.c:1131:test_start_blind_quietly:PASS
@@ -370,7 +371,7 @@ tests/unit/sentryd/test_health.c:1171:test_ticking_ahead_of_clock:PASS
 -----------------------
 41 Tests 0 Failures 0 Ignored 
 OK
-    0.02s real     0.01s user     0.00s system
+    0.01s real     0.01s user     0.00s system
 exit 0
 == test_glue
 tests/unit/sentryd/test_glue.c:938:test_errno_table:PASS
@@ -399,38 +400,38 @@ tests/unit/sentryd/test_glue.c:959:test_args:PASS
 -----------------------
 22 Tests 0 Failures 0 Ignored 
 OK
-    0.06s real     0.01s user     0.00s system
+    0.02s real     0.00s user     0.00s system
 exit 0
 == test_apps
-tests/unit/apps/test_apps.c:1375:test_call_sends_one_clean_request:PASS
-tests/unit/apps/test_apps.c:1376:test_call_refused_open:PASS
-tests/unit/apps/test_apps.c:1377:test_call_devctl_errno_table:PASS
-tests/unit/apps/test_apps.c:1378:test_call_bad_replies:PASS
-tests/unit/apps/test_apps.c:1379:test_call_refuses_bad_requests:PASS
-tests/unit/apps/test_apps.c:1380:test_names_classes_markers:PASS
-tests/unit/apps/test_apps.c:1381:test_vault_cli_arguments:PASS
-tests/unit/apps/test_apps.c:1382:test_vault_refusals_and_paging:PASS
-tests/unit/apps/test_apps.c:1383:test_s1_driver_switch_hides_a:PASS
-tests/unit/apps/test_apps.c:1384:test_granted_app_kept_to_its_classes:PASS
-tests/unit/apps/test_apps.c:1385:test_s3_malapp_everything_denied:PASS
-tests/unit/apps/test_apps.c:1386:test_malapp_exec_result:PASS
-tests/unit/apps/test_apps.c:1387:test_malapp_no_proof_is_not_denied:PASS
-tests/unit/apps/test_apps.c:1388:test_malapp_flags_a_working_attack:PASS
-tests/unit/apps/test_apps.c:1389:test_malapp_errors_and_usage:PASS
-tests/unit/apps/test_apps.c:1390:test_flooder_paces_to_the_rate:PASS
-tests/unit/apps/test_apps.c:1391:test_flooder_stops_when_allowed:PASS
-tests/unit/apps/test_apps.c:1392:test_flooder_only_eperm_is_a_refusal:PASS
-tests/unit/apps/test_apps.c:1393:test_crasher_fill_and_arguments:PASS
-tests/unit/apps/test_apps.c:1394:test_gbctl_enrol_and_login:PASS
-tests/unit/apps/test_apps.c:1395:test_gbctl_rejects_bad_secrets:PASS
-tests/unit/apps/test_apps.c:1396:test_gbctl_erase_needs_yes:PASS
-tests/unit/apps/test_apps.c:1397:test_gbctl_recovery_code_never_lost_or_leaked:PASS
-tests/unit/apps/test_apps.c:1398:test_gbctl_simple_commands:PASS
+tests/unit/apps/test_apps.c:1377:test_call_sends_one_clean_request:PASS
+tests/unit/apps/test_apps.c:1378:test_call_refused_open:PASS
+tests/unit/apps/test_apps.c:1379:test_call_devctl_errno_table:PASS
+tests/unit/apps/test_apps.c:1380:test_call_bad_replies:PASS
+tests/unit/apps/test_apps.c:1381:test_call_refuses_bad_requests:PASS
+tests/unit/apps/test_apps.c:1382:test_names_classes_markers:PASS
+tests/unit/apps/test_apps.c:1383:test_vault_cli_arguments:PASS
+tests/unit/apps/test_apps.c:1384:test_vault_refusals_and_paging:PASS
+tests/unit/apps/test_apps.c:1385:test_s1_driver_switch_hides_a:PASS
+tests/unit/apps/test_apps.c:1386:test_granted_app_kept_to_its_classes:PASS
+tests/unit/apps/test_apps.c:1387:test_s3_malapp_everything_denied:PASS
+tests/unit/apps/test_apps.c:1388:test_malapp_exec_result:PASS
+tests/unit/apps/test_apps.c:1389:test_malapp_no_proof_is_not_denied:PASS
+tests/unit/apps/test_apps.c:1390:test_malapp_flags_a_working_attack:PASS
+tests/unit/apps/test_apps.c:1391:test_malapp_errors_and_usage:PASS
+tests/unit/apps/test_apps.c:1392:test_flooder_paces_to_the_rate:PASS
+tests/unit/apps/test_apps.c:1393:test_flooder_stops_when_allowed:PASS
+tests/unit/apps/test_apps.c:1394:test_flooder_only_eperm_is_a_refusal:PASS
+tests/unit/apps/test_apps.c:1395:test_crasher_fill_and_arguments:PASS
+tests/unit/apps/test_apps.c:1396:test_gbctl_enrol_and_login:PASS
+tests/unit/apps/test_apps.c:1397:test_gbctl_rejects_bad_secrets:PASS
+tests/unit/apps/test_apps.c:1398:test_gbctl_erase_needs_yes:PASS
+tests/unit/apps/test_apps.c:1399:test_gbctl_recovery_code_never_lost_or_leaked:PASS
+tests/unit/apps/test_apps.c:1400:test_gbctl_simple_commands:PASS
 
 -----------------------
 24 Tests 0 Failures 0 Ignored 
 OK
-    0.45s real     0.07s user     0.00s system
+    0.20s real     0.03s user     0.00s system
 exit 0
 == test_gbmaint
 tests/unit/gbmaint/test_gbmaint.c:398:test_nothing_pending:PASS
@@ -445,7 +446,7 @@ tests/unit/gbmaint/test_gbmaint.c:405:test_codecs_and_zero:PASS
 -----------------------
 8 Tests 0 Failures 0 Ignored 
 OK
-    1.08s real     0.25s user     0.00s system
+    0.39s real     0.10s user     0.00s system
 exit 0
 == test_export
 tests/unit/keyd/test_export.c:198:test_export_found_before_and_gone_after:PASS
@@ -456,5 +457,5 @@ tests/unit/keyd/test_export.c:201:test_export_skips_blank_secret:PASS
 -----------------------
 4 Tests 0 Failures 0 Ignored 
 OK
-    0.17s real     0.01s user     0.00s system
+    0.05s real     0.00s user     0.00s system
 exit 0

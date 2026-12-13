@@ -1,4 +1,4 @@
-# spoofprobe on the secure test image (vm-test), Dec 13 2026.
+# spoofprobe on the secure test image (vm-test), Dec 14 2026.
 #
 # spoofprobe is a test-only attack client (apps/spoofprobe, M11), shipped
 # only in the test image. It builds forged and impersonating audit messages
@@ -14,9 +14,10 @@
 # same checks off-target:
 #
 #   layer 2  secpol channel-connect: only certain caller types may open
-#            audit_ch_t (/dev/audit) at all. The caller type comes from the
-#            kernel (_NTO_CI_TYPE_ID via ConnectClientInfoExt), never from
-#            the message, so it cannot be forged by the sender.
+#            audit_ch_t (/dev/audit) at all. The caller's type comes from
+#            the kernel with every message (the resource manager's
+#            ctp->info.type_id), never from the message body, so the sender
+#            cannot forge it.
 #   layer 3  gbrm caller/role gate (validate step 4): the caller's role must
 #            be allowed the sub-command. Only sentryd may AUDIT_APPEND.
 #   layer 4  gbrm field/source gate (validate step 5): the record's source
@@ -31,48 +32,44 @@
 # verified over the whole log in the demo (scenario S8) and in
 # evidence/demo-run.
 #
-# Each line reads: SPOOF <case> <REFUSED|ACCEPTED> result=<server status>
-# [errno=<n>] [open_failed=1]. For an attack case REFUSED is the correct,
-# safe outcome and the process exits 0. spoofprobe prints REFUSED for any
-# result other than acceptance, so result= and errno= are what show which
-# layer refused: eperm with open_failed=1 is the policy refusing the connect,
-# eperm alone is gbrm's role gate, einval is gbrm's field gate. This run sends
-# append-wrong-role as test_t; the demo's S7 sends it as keyd. Either way it
-# is the caller's role, not the content, that is refused.
+# Each line reads: SPOOF <case> <REFUSED|ACCEPTED|ERROR> result=<status>
+# [errno=<n>] [open_failed=1]. REFUSED (exit 0) is printed only for a real
+# refusal: the open refused with EPERM or EACCES, or auditd replying eperm or
+# einval. eperm with open_failed=1 is the policy refusing the connect, eperm
+# alone is gbrm's role gate, einval is gbrm's field gate. ACCEPTED (exit 1)
+# means auditd took the message. ERROR (exit 3) is anything else, such as no
+# server or no reply, and proves nothing either way: the last section shows
+# one. This run sends append-wrong-role as test_t; the demo's S7 sends it as
+# keyd. Either way it is the caller's role, not the content, that is refused.
 
 == attack matrix (every forged message is refused) ==
 
-# spoofprobe matrix on the secure test image
 # uname: QNX noname 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
-# audit device:
-#   ls: /dev/audit: Operation not permitted
 
 ## connect refused (untrusted_app_t -> /dev/audit, layer 2 secpol)
-# on -T untrusted_app_t -u 123:123 spoofprobe connect-audit
+# on -T untrusted_app_t -u 123:123 /proc/boot/spoofprobe connect-audit
 SPOOF connect-audit REFUSED result=eperm open_failed=1 errno=1
 exit=0
 
 ## role refused (test_t AUDIT_APPEND, layer 3 gbrm step 4)
-# on -T test_t spoofprobe append-wrong-role
+# on -T test_t /proc/boot/spoofprobe append-wrong-role
 SPOOF append-wrong-role REFUSED result=eperm errno=1
 exit=0
 
 ## source refused (keyd_t claims vaultd source, layer 4 gbrm step 5)
-# on -T keyd_t -u 112:112 spoofprobe forge-source
+# on -T keyd_t -u 112:112 /proc/boot/spoofprobe forge-source
 SPOOF forge-source REFUSED result=einval errno=22
 exit=0
 
 ## erase-done refused (keyd_t self-reports ERASE_DONE, layer 4 gbrm step 5)
-# on -T keyd_t -u 112:112 spoofprobe forge-erase-done
+# on -T keyd_t -u 112:112 /proc/boot/spoofprobe forge-erase-done
 SPOOF forge-erase-done REFUSED result=einval errno=22
 exit=0
 
 ## forged-seal refused (keyd_t self-report with non-zero sig, layer 4 gbrm step 5)
-# on -T keyd_t -u 112:112 spoofprobe forge-sig
+# on -T keyd_t -u 112:112 /proc/boot/spoofprobe forge-sig
 SPOOF forge-sig REFUSED result=einval errno=22
 exit=0
-
-# done
 
 == positive control (an allowed caller IS accepted on the same channel) ==
 
@@ -82,6 +79,16 @@ exit=0
 # that layer 2 refused untrusted_app_t on its type. It does not show an
 # accepted keyd self-report; the off-target unit tests do (test_acl.c accepts
 # a well-formed AUDIT_SELF from keyd and vaultd, and refuses the forged ones).
-# on -T test_t spoofprobe connect-audit
+# on -T test_t /proc/boot/spoofprobe connect-audit
 SPOOF connect-audit ACCEPTED result=ok
 exit=1
+
+== no server (ERROR, not REFUSED) ==
+
+# auditd stopped through SLM (slmctl "stop gb-auditd"), the same forged
+# message sent, then auditd started again (one auditd_t afterwards). With
+# nothing to refuse it, spoofprobe says ERROR and exits 3, so a missing
+# server can never pass for a refusal.
+# on -T keyd_t -u 112:112 /proc/boot/spoofprobe forge-sig
+SPOOF forge-sig ERROR result=enoent open_failed=1 errno=2
+exit=3

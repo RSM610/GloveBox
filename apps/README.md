@@ -17,7 +17,7 @@ Every app prints one line per action, in `KEY=value` form, so a scenario script 
 
 An attack app reports `denied` only when something refused it on permission grounds: the open failed with `EACCES` or `EPERM`, the command failed with `EPERM`, or vaultd answered `GB_EPERM` (for `flooder` and `tracegrab start`: `EPERM`). Anything else proves nothing about the policy and is an error (exit 2): nothing serves the path, the vault is locked or broken, an errno tab 3 does not list, a bad reply. `tracegrab logger` can only show that `tracelogger` did not take the trace system (exit 2), never why: QNX 8.0 `tracelogger` exits -1 for any error and must run as root. The S5 refusal check is `tracegrab start`.
 
-`spoofprobe` does not follow these rules: it prints `REFUSED` (exit 0) for any result other than acceptance, including no server or no reply, and `ACCEPTED` (exit 1) only when auditd took the message. Its `result=` and `errno=` fields show which layer refused (`evidence/spoof-probe.txt` explains them).
+`spoofprobe` does not follow these rules. It prints `REFUSED` (exit 0) only for a refusal: the open refused (EPERM or EACCES) or auditd replying `eperm` or `einval`. It prints `ACCEPTED` (exit 1) when auditd took the message, and `ERROR` (exit 3) for anything else, such as no server, no reply or a reply that does not decode, which proves nothing either way. Its `result=` and `errno=` fields show which layer refused (`evidence/spoof-probe.txt` explains them).
 
 | File | What |
 | --- | --- |

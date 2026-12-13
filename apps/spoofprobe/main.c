@@ -23,15 +23,17 @@
  * pass the encoder's checks on purpose, so the server is what refuses them.
  *
  * Output is one deterministic line per run:
- *   SPOOF <case> <REFUSED|ACCEPTED> result=<status> [errno=<n> ...]
- * REFUSED means the server did not accept the message: any other result,
- * including no server or no reply, prints REFUSED too, so result= and errno=
- * say which layer refused it. Exit status is 0 when the attempt was not
- * accepted, 1 when it was accepted (a security failure), and 2 on a usage
- * error.
+ *   SPOOF <case> <REFUSED|ACCEPTED|ERROR> result=<status> [errno=<n> ...]
+ * REFUSED: a layer said no. Either the open was refused (EPERM or EACCES:
+ * secpol), or the server replied EPERM or EINVAL (gbrm). result= and errno=
+ * say which. ACCEPTED: the server said yes (a security failure). ERROR:
+ * anything else, such as no server, no reply, a reply that does not decode
+ * or a message that did not encode. That proves nothing either way.
+ * Exit status: 0 REFUSED, 1 ACCEPTED, 2 usage error, 3 ERROR.
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -133,12 +135,18 @@ int main(int argc, char **argv)
     c->build(&req);
     const gbapp_result_t r = gbapp_call(&link, c->path, c->sub, &req, &rep);
 
-    /* Accepted means the server said yes: it opened, replied, the reply
-     * decoded as the expected type, and the status was ok. Anything else is
-     * a refusal, which is what every one of these cases should produce. */
-    const int accepted = r.opened && r.err == 0 && !r.bad_reply && r.st == GB_OK;
-    (void)printf("SPOOF %s %s", c->name, accepted ? "ACCEPTED" : "REFUSED");
+    /* Accepted: it opened, the server replied, the reply decoded as the
+     * expected type, and the status was ok. Refused: secpol refused the
+     * open, or the server refused the request. Anything else is an error. */
+    const bool accepted = r.opened && r.err == 0 && !r.bad_reply && r.st == GB_OK;
+    const bool refused_open = !r.opened && (r.err == EPERM || r.err == EACCES);
+    const bool refused_server = r.opened && r.err != 0 && !r.bad_reply &&
+                                (r.st == GB_EPERM || r.st == GB_EINVAL);
+    const char *verdict = accepted                          ? "ACCEPTED"
+                          : refused_open || refused_server ? "REFUSED"
+                                                            : "ERROR";
+    (void)printf("SPOOF %s %s", c->name, verdict);
     gbapp_put_result(stdout, &r);
     (void)fputc('\n', stdout);
-    return accepted ? 1 : 0;
+    return accepted ? 1 : refused_open || refused_server ? 0 : 3;
 }

@@ -86,6 +86,18 @@ static gb_status_t lock_all(keyd_t *k)
     return GB_OK;
 }
 
+/* A lock keyd owes (after a start, or a login whose answer was lost): every
+ * vault locked, and keyd forgets the one it thought open. */
+static gb_status_t settle_lock(keyd_t *k)
+{
+    if (!k->lock_owed)
+        return GB_OK;
+    const gb_status_t st = lock_all(k);
+    if (st == GB_OK)
+        vault_closed(k);
+    return st;
+}
+
 /* Lockout after every KEYD_FAILS_PER_STEP failures: 30 s, 60 s, 120 s ... */
 static uint64_t lockout_for(uint32_t fail_count)
 {
@@ -432,8 +444,15 @@ static gb_status_t do_login(keyd_t *k, const gb_login_req_t *q, gb_login_rep_t *
     st = k->env.vault.unlock(k->env.vault.ctx, q->driver, &vkey, GB_F_REAUTH);
     if (st != GB_OK) {
         gb_key_wipe(&vkey);
-        if (k->active == q->driver && st != GB_EBUSY)
-            vault_closed(k); /* vaultd closed it (LOCKDOWN or a wrong key) */
+        if (st == GB_ECRYPTO || st == GB_ELOCKED || st == GB_ENOENT) {
+            if (k->active == q->driver)
+                vault_closed(k); /* vaultd closed it (LOCKDOWN or a wrong key) */
+        } else {
+            /* No definite answer (busy, or the reply was lost): vaultd may
+             * have opened the vault. Every vault is locked before the next
+             * command, and ignition-off locks every vault anyway. */
+            k->lock_owed = true;
+        }
         return st;
     }
     k->active = q->driver;
@@ -697,7 +716,7 @@ gb_status_t keyd_handle(keyd_t *k, uint8_t sub, gb_msg_t *req, gb_msg_t *rep)
         st = finish_handover(k, &rep->u.erase_rep);
     else if (k->erase_pending || k->hdr.state != KS_NORMAL ||
              /* a vault may still be open from before this start */
-             (k->lock_owed && lock_all(k) != GB_OK && sub != GB_SUB_KEYD_LIST))
+             (settle_lock(k) != GB_OK && sub != GB_SUB_KEYD_LIST))
         st = GB_EBUSY; /* mid-handover or erase pending: refuse everything */
     else {
         switch (sub) {
@@ -705,7 +724,11 @@ gb_status_t keyd_handle(keyd_t *k, uint8_t sub, gb_msg_t *req, gb_msg_t *rep)
             st = do_login(k, &req->u.login_req, &rep->u.login_rep);
             break;
         case GB_SUB_KEYD_LOGOUT:
-            st = req->u.driver_req.driver == k->active ? lock_active(k) : GB_ENOENT;
+            /* That driver's vault, even if keyd does not think it open */
+            if (req->u.driver_req.driver == k->active)
+                st = lock_active(k);
+            else
+                st = k->env.vault.lock(k->env.vault.ctx, req->u.driver_req.driver);
             break;
         case GB_SUB_KEYD_ENROL:
             st = do_enrol(k, &req->u.enrol_req, &rep->u.enrol_rep);
@@ -720,10 +743,14 @@ gb_status_t keyd_handle(keyd_t *k, uint8_t sub, gb_msg_t *req, gb_msg_t *rep)
             st = do_handover(k, &req->u.owner_req, &rep->u.erase_rep);
             break;
         case GB_SUB_KEYD_IGNITION_OFF: {
+            /* Every vault, not only the one keyd knows is open; reported
+             * only once vaultd has said so for each. */
             const gb_driver_id_t was = k->active;
-            st = lock_active(k);
-            if (st == GB_OK)
-                report(k, EV_IGNITION_OFF, SEV_INFO, was, "vault locked");
+            st = lock_all(k);
+            if (st == GB_OK) {
+                vault_closed(k);
+                report(k, EV_IGNITION_OFF, SEV_INFO, was, "every vault locked");
+            }
             break;
         }
         case GB_SUB_KEYD_LIST:
