@@ -517,6 +517,49 @@ static void test_real_log(void)
     TEST_ASSERT_NULL(strstr(s, "VERIFIED"));
 }
 
+/* -1 on the log at log_path, pinned to fp: true if it verified. */
+static bool verify_once(bool live)
+{
+    gbv_opts_t o;
+    memset(&o, 0, sizeof o);
+    o.log = log_path;
+    o.have_fp = true;
+    memcpy(o.fp, fp, sizeof o.fp);
+    gbcon_init(&con, NULL);
+    gbv_t g;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbv_begin(&g, &o));
+    const int fd = open(log_path, O_RDONLY);
+    TEST_ASSERT_TRUE(fd >= 0);
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, gbcon_once(&con, &g, fd, live));
+    (void)close(fd);
+    TEST_ASSERT_EQUAL(gbv_clean(&g), !con.fault);
+    return gbv_clean(&g);
+}
+
+/* UT-H3-02: -1 fails a partial record at the end, as gbverify does; -l skips it */
+static void test_once_trailing_bytes(void)
+{
+    real_log(6);
+    TEST_ASSERT_TRUE(verify_once(false));
+    TEST_ASSERT_TRUE(verify_once(true));
+
+    FILE *f = fopen(log_path, "ab"); /* up to one byte short of a record */
+    TEST_ASSERT_NOT_NULL(f);
+    for (size_t i = 0; i + 1u < gba_rec_len(); i++)
+        TEST_ASSERT_EQUAL_INT('G', fputc('G', f));
+    TEST_ASSERT_EQUAL_INT(0, fclose(f));
+
+    TEST_ASSERT_FALSE(verify_once(false));
+    TEST_ASSERT_EQUAL_UINT64(8, con.records);
+    TEST_ASSERT_NOT_NULL(strstr(con.fault_text, "record 9:"));
+    const char *s = draw(24, 120, false, 0, 0u);
+    TEST_ASSERT_NULL(strstr(s, "VERIFIED"));
+    TEST_ASSERT_NOT_NULL(strstr(s, "TAMPERED OR BROKEN"));
+
+    TEST_ASSERT_TRUE(verify_once(true));
+    TEST_ASSERT_EQUAL_UINT64(8, con.records);
+}
+
 /* UT-H3-02: arguments, and a terminal too small to draw in */
 static void test_arguments_and_size(void)
 {
@@ -534,9 +577,12 @@ static void test_arguments_and_size(void)
     TEST_ASSERT_EQUAL_UINT(100, o.poll_ms);
     char *once[] = {"gbconsole", "-u", "-1", "-g", "30x90", "log"};
     TEST_ASSERT_EQUAL_INT(0, gbcon_parse(6, once, &o, err));
-    TEST_ASSERT_TRUE(o.once && o.unpinned);
+    TEST_ASSERT_TRUE(o.once && o.unpinned && !o.live);
     TEST_ASSERT_EQUAL_UINT(30, o.rows);
     TEST_ASSERT_EQUAL_UINT(90, o.cols);
+    char *live[] = {"gbconsole", "-u", "-1", "-l", "log"};
+    TEST_ASSERT_EQUAL_INT(0, gbcon_parse(5, live, &o, err));
+    TEST_ASSERT_TRUE(o.once && o.live);
     char *replay[] = {"gbconsole", "-u", "-r", "10", "log"};
     TEST_ASSERT_EQUAL_INT(0, gbcon_parse(5, replay, &o, err));
     TEST_ASSERT_EQUAL_UINT(10, o.speed);
@@ -554,8 +600,9 @@ static void test_arguments_and_size(void)
         {"gbconsole", "-u", "a", "b", NULL, NULL},       /* two logs */
         {"gbconsole", "-f", "abc", "log", NULL, NULL},   /* short key */
         {"gbconsole", "-u", "-S", NULL, NULL, NULL},     /* no value */
+        {"gbconsole", "-u", "-l", "log", NULL, NULL},    /* -l without -1 */
     };
-    const int n[] = {2, 5, 2, 5, 5, 6, 5, 6, 4, 4, 4, 3};
+    const int n[] = {2, 5, 2, 5, 5, 6, 5, 6, 4, 4, 4, 3, 4};
     for (size_t i = 0; i < sizeof n / sizeof n[0]; i++)
         TEST_ASSERT_EQUAL_INT(GBV_USAGE, gbcon_parse(n[i], bad[i], &o, err));
     TEST_ASSERT_EQUAL_INT(0, fclose(err));
@@ -579,6 +626,7 @@ int main(void)
     RUN_TEST(test_boots);
     RUN_TEST(test_real_log);
     RUN_TEST(test_exit_status);
+    RUN_TEST(test_once_trailing_bytes);
     RUN_TEST(test_arguments_and_size);
     return UNITY_END();
 }

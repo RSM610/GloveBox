@@ -26,6 +26,7 @@ OUT=$2
     exit 2
 }
 demo_start "$@"
+build_info "$VM"
 SSH=$VM/ssh.sh
 SVC='(auditd|vaultd|keyd|canaryd|sentryd)_t'
 
@@ -67,6 +68,7 @@ say ""
 say "Provisioning, then a reboot:"
 car 'gb-provision.sh --yes 2>&1 | tail -n 3'
 check "provisioning finished" "$LAST_RC"
+sleep 3 # shutdown alone is a one-second burst: keep it from making a 2 s streak (R11)
 printf '%bcar# shutdown -S reboot%b\n' "$C_CMD" "$C_OFF"
 "$SSH" 'shutdown -S reboot' > /dev/null 2>&1
 sleep 10
@@ -75,7 +77,7 @@ car services
 n=$(printf '%s\n' "$LAST" | grep -cE "$SVC")
 [ "$n" -ge 5 ]
 check "after provisioning: all five services run under their own types" $?
-car 'mount | grep /data/vault; tail -n 1 /data/glovebox/log/gbmaint.log'
+car 'mount | grep /data/vault; tail -n 1 /data/glovebox/log/boot/gbmaint.log'
 check_has "the vault is mounted (gb-mount mounts it only with encryption on)" "/data/vault"
 
 chapter "WHAT IS NOT ON IT"

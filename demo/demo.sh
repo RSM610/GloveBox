@@ -55,6 +55,7 @@ for t in gbcarve gbverify gbconsole; do
 done
 # shellcheck disable=SC2086
 demo_start $Y $NB "$VM" "$OPEN" "$OUT"
+build_info "$VM"
 SSH=$VM/ssh.sh
 CARVE=$BIN/gbcarve/gbcarve
 SYSDISK=$VM/output/disk-qemu # the car's system disk (/data: audit log, keyd's state)
@@ -84,10 +85,11 @@ stop_feed() {
 trap stop_feed EXIT
 trap 'stop_feed; exit 1' INT TERM
 
-# gbconsole's view right now, as plain text, for the evidence.
+# gbconsole's view right now, as plain text, for the evidence (-l: the feed
+# is a live copy, so a record still being copied at its end is left out).
 frame() { # name
     [ -s "$OUT/feed/audit.log" ] || return 0
-    "$BIN/gbconsole/gbconsole" -f "$FP" -S "$OUT/feed/status" -1 -g 40x150 \
+    "$BIN/gbconsole/gbconsole" -f "$FP" -S "$OUT/feed/status" -1 -l -g 40x150 \
         "$OUT/feed/audit.log" > "$OUT/frames/$1.txt" 2>&1
 }
 
@@ -119,6 +121,7 @@ reboot_car() {
     feed=$FEED_PID
     stop_feed
     boot0=$("$SSH" 'pidin info | sed -n 1p' 2>/dev/null)
+    sleep 3 # shutdown alone is a one-second burst: keep it from making a 2 s streak (R11)
     printf '%bcar# shutdown -S reboot%b\n' "$C_CMD" "$C_OFF"
     "$SSH" 'shutdown -S reboot' > /dev/null 2>&1
     sleep 10
@@ -333,7 +336,7 @@ say "Then a monitor that cannot keep up: sentryd restarted with only two trace"
 say "buffers (a test option). It loses events even with the car's normal activity,"
 say "reports the drop gap (R12), orders every vault locked (L4), and lists every"
 say "process that started or ended while it could not see."
-car 'on -T sentryd_t -u 114:114 sentryd -b /proc/boot/sentry_baseline.conf -s /data/glovebox/st-sentry -f 200 -B 2 >> /data/glovebox/log/sentryd-B2.log 2>&1 &
+car 'on -T sentryd_t -u 114:114 sentryd -b /proc/boot/sentry_baseline.conf -s /data/glovebox/st-sentry -f 200 -B 2 >> /data/glovebox/log/sentryd/sentryd-B2.log 2>&1 &
 sleep 8; ui gbctl sentry-status'
 printf '%s\n' "$LAST" | grep -q 'drops=[1-9]'
 check "the two-buffer monitor reports lost events" $?
@@ -375,7 +378,7 @@ check_has "until the erase, the old owner cannot log in" "wrapper=phone result=e
 check_has "until the erase, nobody can enrol" "ENROL result=ebusy"
 keyd_secrets
 reboot_car
-car 'cat /data/glovebox/log/gbmaint.log | tail -n 2'
+car 'cat /data/glovebox/log/boot/gbmaint.log | tail -n 2'
 check_has "the boot-time erase ran" "erase done"
 say ""
 say "The new owner's mechanic copies the disks again and searches them:"
@@ -452,8 +455,14 @@ check "the log has sentryd's lockdown orders for the trace grab (R02) and the dr
 check "the log shows vaultd took the trace-grab and canary lockdowns" $?
 [ "$(count " ERASE_CERT ")" -ge 2 ] && [ "$(count " ERASE_DONE ")" -ge 1 ]
 check "the log has the erase certificates and the boot-time erase" $?
-! grep -q 'FLOOD .*type="user_root_t"' "$OUT/audit-records.txt"
-check "the demo's own shell never tripped the flood rule" $?
+# The flood rule (R11) counts every type, so a burst of the demo's own ssh
+# logins or root commands can be named in a HIGH FLOOD record; sentryd acts
+# (L2, L3) only on app types, and that is what is checked.
+grep -E 'rule=R11' "$OUT/audit-records.txt" | grep -vE 'type="(untrusted_app_t|navapp_t|phonesync_t)"' |
+    sed 's/^/   (named only) /'
+! grep -E 'detail="L[23] (throttle|kill)' "$OUT/audit-records.txt" |
+    grep -qvE 'type="(untrusted_app_t|navapp_t|phonesync_t)"'
+check "sentryd throttled or killed only apps, never the demo's own shell or logins" $?
 ! grep -q 'GBDEMO' "$OUT/audit-records.txt"
 check "the log holds no driver data" $?
 

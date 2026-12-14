@@ -50,7 +50,7 @@ rm changed.log
 build/host-cc-none/host/gbconsole/gbconsole -f $FP evidence/demo-run/audit.log
 ```
 
-Without a large enough terminal, or in a script, `-1` prints one screen and exits (`-g 40x150` sets its size): `gbconsole -f $FP -1 -g 40x150 evidence/demo-run/audit.log`.
+Without a large enough terminal, or in a script, `-1` prints one screen and exits (`-g 40x150` sets its size), with the same verdict and exit status as gbverify: `build/host-cc-none/host/gbconsole/gbconsole -f $FP -1 -g 40x150 evidence/demo-run/audit.log`.
 
 ## Part 2: what you need for the guests
 

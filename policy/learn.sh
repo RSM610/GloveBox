@@ -94,7 +94,7 @@ kill_and_wait() { # name
     echo "$1 was not restarted"; return 1
 }
 logs() {
-    for f in gbmaint gb-mount auditd vaultd keyd canaryd sentryd; do
+    for f in boot/gbmaint boot/gb-mount auditd/auditd vaultd/vaultd keyd/keyd canaryd/canaryd sentryd/sentryd; do
         echo "-- $GB/log/$f.log"; tail -n 20 "$GB/log/$f.log" 2>/dev/null
     done
 }
@@ -109,7 +109,7 @@ phase_run() {
     step "boot: SLM started every service under its type and user"
     wait_services || exit 1
     ls -ln /dev/hd2 /data/vault /data/glovebox
-    cat "$GB/log/gbmaint.log" "$GB/log/gb-mount.log" 2>/dev/null
+    cat "$GB/log/boot/gbmaint.log" "$GB/log/boot/gb-mount.log" 2>/dev/null
 
     step "S1: enrol two drivers, log in, each app writes and reads its classes"
     printf '%s\n%s\n%s\n' $PIN $FOB $SHARE1 | gbctl enrol --recovery-to-stdout | tee "$OUT/enrol1.txt"
@@ -152,7 +152,7 @@ phase_run() {
 
 phase_after() {
     step "after the reboot: gbmaint's erase, then a blank keystore"
-    cat "$GB/log/gbmaint.log" 2>/dev/null
+    cat "$GB/log/boot/gbmaint.log" 2>/dev/null
     cat "$GB/gbmaint/erase.note" 2>/dev/null
     cat "$GB/identity"
     wait_services || exit 1
@@ -172,14 +172,14 @@ phase_after() {
     slmctl "stop gb-sentryd"
     sleep 1
     on -T sentryd_t -u 114:114 sentryd -b /proc/boot/sentry_baseline.conf \
-        -s "$GB/st-sentry" -f 200 -B 2 >> "$GB/log/sentryd-B2.log" 2>&1 &
+        -s "$GB/st-sentry" -f 200 -B 2 >> "$GB/log/sentryd/sentryd-B2.log" 2>&1 &
     sleep 8
     on $BAD flooder 50 2; echo "flooder exit $?"
     sleep 2
     slay -f sentryd >/dev/null 2>&1
     sleep 1
     slmctl "start gb-sentryd"
-    tail -n 20 "$GB/log/sentryd-B2.log"
+    tail -n 20 "$GB/log/sentryd/sentryd-B2.log"
 
     step "done"
     sleep 2

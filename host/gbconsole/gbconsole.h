@@ -53,6 +53,7 @@ typedef struct {
     unsigned speed;      /* replay at this many times real time; 0: follow the log */
     unsigned poll_ms;    /* follow: wait between reads */
     bool once;           /* verify the log as it is, print one plain frame, exit */
+    bool live;           /* once: a live copy; a partial record at its end is left out */
     unsigned rows, cols; /* once: the frame size */
 } gbcon_opts_t;
 
@@ -143,6 +144,12 @@ void gbcon_verdict(gbcon_t *c, const gbv_t *g);
  * if reading the log failed. */
 int gbcon_finish(gbcon_t *c, const gbv_t *g, bool read_failed, const char *log, FILE *out,
                  FILE *err);
+
+/* -1: verify everything in fd now, feeding c, and take the verdict. Bytes
+ * after the last whole record are a fault (TRUNCATED, as gbverify says)
+ * unless live: then they are a record still being written and are left out.
+ * Returns the I/O status; the verdict is gbv_clean(g) and c->fault. */
+gb_status_t gbcon_once(gbcon_t *c, gbv_t *g, int fd, bool live);
 
 /* One line from "gbctl sentry-status", read at `now`. False if it is not
  * one (the pane then says what it was). */

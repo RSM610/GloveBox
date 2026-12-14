@@ -35,7 +35,7 @@ root-fs -> gb-gbmaint -> gb-mount  -> gb-vaultd -> gb-keyd -> gb-canaryd -> gb-s
 - **Restarts:** a service that ends abnormally (a crash, a SIGKILL) is restarted after 2 s, then 4 s, 6 s and so on; after 5 restarts in a minute it stays stopped. A service that exits normally (SIGTERM) is not restarted. These limits are SLM's `-b 2 -R 5/min`, given for the whole of SLM; the Glovebox components also set `repair backoff="2"` themselves. A component at its limit is logged as `terminated unexpectedly`, at high severity. SLM runs at its default slog2 level (`-V`, not mkqnximage's `-Vvv`): at `-Vvv` it logged a `Retry start action` line every 100 ms for as long as the component stayed stopped, which wrapped the slog2 buffer (results11).
 - **Order:** gbmaint first, so an erase is finished before any service can see the partitions. auditd starts after it so the erase is logged in the same boot (`auditd -e`). canaryd starts before sentryd, so sentryd sees a canary within 2P + grace and raises no R13. vaultd and keyd wait for the vault mount.
 - **Dependencies are stateless:** a restarted service doesn't take the others down. Each reconnects on its own: keyd waits for vaultd, vaultd stays locked until sentryd is HEALTHY again.
-- **Logs:** each component's stdout and stderr go to `/data/glovebox/log/<name>.log`.
+- **Logs:** each service's stdout and stderr go to `/data/glovebox/log/<name>/<name>.log`, a folder only that service's user (and root) can use; gbmaint and gb-mount, which run as root, log to `/data/glovebox/log/boot/`, root's alone. No log folder is writable by anyone else, so nobody can put a symlink where a log will be opened.
 
 ## Users and devices
 
@@ -48,7 +48,7 @@ root-fs -> gb-gbmaint -> gb-mount  -> gb-vaultd -> gb-keyd -> gb-canaryd -> gb-s
 | `gb-sentryd` (114) | `st-sentry` |
 | `gb-navapp` (120), `gb-phonesync` (121), `gb-ui` (122), `gb-untrusted` (123) | the apps' users (learn.sh and the scenarios start them with `on -T <type> -u <uid>`) |
 
-Each service refuses a state directory or device that isn't its own with no group or other access, so these owners are required, not cosmetic.
+Each service refuses a state directory or device that isn't its own with no group or other access, so these owners are required, not cosmetic. They keep the services and apps out of each other's files; they do not keep root out (JUDGE.md, "Limits").
 
 - **vaultd needs no root:** every `fs_crypto_domain_*()` call needs the caller to be in the group that owns the filesystem's mountpoint (QNX `fs_crypto` reference). `gb-mount.sh` gives the mountpoint to `gb-vaultd:gb-vaultd` each boot. That includes the boot after gbmaint has rebuilt the filesystem, because mkqnx6fs has no owner option.
 - **sentryd** reads other processes' `/proc` entries and sends L2 and L3 signals. As non-root, each is an ability its type must hold: `xprocess_query` (for root, sshd's UID 15, the platform UIDs, the services and the apps: `policy/README.md` has the list) and `signal` (9 for L3, 23 and 25 for L2's SIGSTOP and SIGCONT). Its threads run at FIFO 30 to 40 without a `priority` ability (`pidin` shows `40f` and `30f`).
@@ -96,7 +96,7 @@ Checked on the booted guest. `demo/release-check.sh <folder> <evidence folder>` 
 - **Absent:** qconn is not running (mkqnximage's `startup.sh` still has a qconn line, but the SLM configuration from `apply.sh` does not start it). There is no `/dev/secpolgenerate`, none of the attack apps or `fsencrypt`, and keyd writes no `export.list`.
 - **The root shell cannot act as the UI or an app.** `on -T ui_t …` gets "Operation not permitted", and gbctl run as root gets `eperm`. Enrolment and login therefore cannot be driven over ssh on a release image; the scenarios run on the test image, whose binaries differ only by keyd's export code. The refused `on -T` produced no refused-ability event. gbctl's `eperm` is the policy refusing the connect itself — only keyd, vaultd, sentryd, the UI and the tests may open auditd's channel (`glovebox.secpol`), so no request reaches auditd to be denied by name. That connect refusal is not absent from the log either: sentryd's MEDIUM rate cap can fold it into a "records suppressed" count rather than a record of its own.
 - **No binary on `/data` or `/tmp` runs.** A copy of `ls` put on either gets "cannot execute - Permission denied". (A script still runs through `sh`, and root can remount `/data` with exec: see Hardening.)
-- **The audit log** copied off the car verifies whole with gbverify (2,577 records in the saved run; the count varies by run). No Glovebox service type was refused anything. The only denials were the root shell's own `mount` listing, which sentryd reported as R10 without a kill (`not an app process`).
+- **The audit log** copied off the car verifies whole with gbverify (2,577 records in the saved run; the count varies by run). No Glovebox service type was refused anything. The only denials were the root shell's own `mount` listing, which sentryd reported as R10 without a kill (`not an app process`). Provisioning starts many short processes as root, so the flood rule may also name the root shell (`HIGH FLOOD ... type="user_root_t" ... rule=R11`): R11 names any type but acts only on apps.
 
 ## Checked on the target
 
@@ -105,4 +105,4 @@ These were written from the QNX documentation before the first run. Each now hol
 - **A file in `local/snippets` replaces mkqnximage's builtin snippet of the same name.** SLM runs at `-V` from `ifs_start.~30.builtin`, and the release image, built with its own `slm.builtin`, runs no qconn.
 - **devb keeps `chown`/`chmod` on `/dev/hd2`.** keyd, running as `gb-keyd`, opens the keystore partition on every boot (the demo lists `/dev/hd2` owned by 112, mode 0600).
 - **`mount -o crypto=enable,nosuid,noexec` is accepted for qnx6.** `gb-mount.sh` stops the boot if that mount fails, and vaultd refuses to start on a vault filesystem without encryption. Both start on every demo boot.
-- **SLM opens each component's log file.** Every component writes its `/data/glovebox/log/<name>.log`.
+- **SLM opens each component's log file as that component's user.** Every service writes its log in its own 0700 folder under `/data/glovebox/log/`.

@@ -9,7 +9,7 @@ The live Glovebox console on the host. It runs in a terminal (plain ANSI, no lib
 | `feed.sh` | Keeps the log copy, the status file and the key fingerprint current from the car over ssh |
 
 ```
-gbconsole (-f FINGERPRINT | -u) [-S STATUS] [-r SPEED] [-p MS] [-1 [-g RxC]] LOG
+gbconsole (-f FINGERPRINT | -u) [-S STATUS] [-r SPEED] [-p MS] [-1 [-l] [-g RxC]] LOG
 ```
 
 | Option | Meaning |
@@ -19,7 +19,8 @@ gbconsole (-f FINGERPRINT | -u) [-S STATUS] [-r SPEED] [-p MS] [-1 [-g RxC]] LOG
 | `-S` | The status file `feed.sh` writes: the last line of `gbctl sentry-status`. A status older than 5 s is shown as stale. |
 | `-r` | Replay: verify the whole log, then show its records at SPEED times their own pace (gaps are capped at 2 s). A fault shows when the replay reaches it. |
 | `-p` | Follow mode: wait between reads (50 to 5000 ms, default 500). |
-| `-1` | Verify the log as it is now, print one plain frame (no colour), and exit. A record still being written at the end of a live copy is left out, as when following; check a finished copy with gbverify. Use it for evidence and tests. `-g` sets the frame size (default 40x132). |
+| `-1` | Verify the whole log as it is now, print one plain frame (no colour), and exit. Bytes after the last whole record fail it (`TRUNCATED`, exit 1), as in gbverify. Use it for evidence, tests and scripts. `-g` sets the frame size (default 40x132). |
+| `-l` | With `-1`: the file is a copy of a live log, so a record still being written at its end is left out, as when following, and does not fail the check. Check a finished copy without it. |
 
 Keys: `q` quits, `a` switches the timeline between the records worth reading and every record. Exit status: 0 verified, 1 tampered or broken, 2 usage or I/O error. When the interactive console exits it prints one line, `gbconsole: OK n records verified` or a `FAULT ...` line, the verdict on every record read (a replay quit early still reports a fault further on); a log that cannot be read while following exits 2; `-1` prints only its frame, whose header says the same, and the exit status.
 

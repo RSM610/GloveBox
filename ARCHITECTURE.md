@@ -144,7 +144,7 @@ sequenceDiagram
 
 ## The audit log
 
-- Every record has the next sequence number, the SHA-256 of the record before it and an Ed25519 signature. The signing key is made on the car and never leaves auditd; record 1 carries the public key.
+- Every record has the next sequence number, the SHA-256 of the record before it and an Ed25519 signature. The signing key is made on the car and auditd never gives it out; record 1 carries the public key. It is a file, so root on the car can read it (JUDGE.md, "Limits").
 - A signed anchor next to the log names the last record known to be on disk, so records cut off the end are caught too.
 - **Off the car**, `gbverify` checks a copy against the key fingerprint the car reports (`gbctl audit-key`) and names the first bad record. With a state file (`gbverify -s`) it also catches an older log put back in place.
 - Records come from sentryd (what it saw and did), keyd and vaultd (through sentryd, or straight to auditd while sentryd is down), and gbmaint's erase.

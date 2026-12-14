@@ -31,6 +31,32 @@ demo_start() { # the script's own arguments
     : > "$OUT/checks.txt"
 }
 
+# What was run, for the evidence: the commit, whether the tree had changes,
+# and the sha256 of the guest's boot image, the target binaries the images
+# were built from and the host tools. Paths are relative (no home folder).
+build_info() { # guest folder
+    {
+        echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        if c=$(git -C "$REPO" rev-parse HEAD 2> /dev/null); then
+            echo "commit: $c"
+            if [ -z "$(git -C "$REPO" status --porcelain 2> /dev/null)" ]; then
+                echo "tree: clean"
+            else
+                echo "tree: has uncommitted changes"
+            fi
+        else
+            echo "commit: none (not a git checkout)"
+        fi
+        echo "guest boot image ($(basename "$1")/output/ifs.bin):"
+        (cd "$1" && sha256sum output/ifs.bin) | sed 's/^/  /'
+        echo "target binaries and host tools:"
+        (cd "$REPO" && sha256sum build/qnx-x86_64/bin/* build/qnx-x86_64-debug-export/bin/* \
+            build/host-cc-none/host/gbverify/gbverify build/host-cc-none/host/gbcarve/gbcarve \
+            build/host-cc-none/host/gbconsole/gbconsole 2> /dev/null) |
+            sed 's/^/  /'
+    } > "$OUT/build-info.txt"
+}
+
 if [ "${GB_DEMO_COLOR:-0}" = 1 ]; then
     C_HEAD='\033[1;36m' C_NOTE='\033[2m' C_CMD='\033[33m' C_OK='\033[1;32m' C_BAD='\033[1;31m' C_OFF='\033[0m'
 else

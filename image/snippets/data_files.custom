@@ -3,16 +3,21 @@
 # their uid). /data/glovebox itself and the gbmaint note directory are
 # root's and world-searchable: auditd reads gbmaint's note, keyd and vaultd
 # read the identity file (0644, written by provisioning and gbmaint).
-# log/ is sticky and world-writable, like /tmp: SLM opens each service's
-# stdout/stderr log after switching to that service's user (confirmed Dec
-# 13: a root-owned 0755 log/ stops every non-root service from starting),
-# so the dir must be writable by all of them. The sticky bit still stops
-# one user removing or replacing another's log, and SLM opens the five
-# service logs in boot order before any app or untrusted process runs, so
-# nothing is there to pre-plant a symlink; the logs carry no secrets.
+# SLM opens each service's stdout/stderr log after switching to that
+# service's user (confirmed Dec 13: a root-owned 0755 log folder stops every
+# non-root service from starting), so each service logs in a folder of its
+# own, 0700 and owned by its user. gbmaint and gb-mount run as root and log
+# in log/boot, root's alone. No log folder is writable by another user, so
+# nobody can put a symlink where root or a service will open a log.
 [uid=0 gid=0 dperms=755 type=dir] glovebox
 [uid=0 gid=0 dperms=755 type=dir] glovebox/gbmaint
-[uid=0 gid=0 dperms=1777 type=dir] glovebox/log
+[uid=0 gid=0 dperms=755 type=dir] glovebox/log
+[uid=0 gid=0 dperms=700 type=dir] glovebox/log/boot
+[uid=__GB_AUDITD_ID__ gid=__GB_AUDITD_ID__ dperms=700 type=dir] glovebox/log/auditd
+[uid=__GB_VAULTD_ID__ gid=__GB_VAULTD_ID__ dperms=700 type=dir] glovebox/log/vaultd
+[uid=__GB_KEYD_ID__ gid=__GB_KEYD_ID__ dperms=700 type=dir] glovebox/log/keyd
+[uid=__GB_CANARYD_ID__ gid=__GB_CANARYD_ID__ dperms=700 type=dir] glovebox/log/canaryd
+[uid=__GB_SENTRYD_ID__ gid=__GB_SENTRYD_ID__ dperms=700 type=dir] glovebox/log/sentryd
 [uid=__GB_AUDITD_ID__ gid=__GB_AUDITD_ID__ dperms=700 type=dir] glovebox/audit
 [uid=__GB_AUDITD_ID__ gid=__GB_AUDITD_ID__ dperms=700 type=dir] glovebox/st-audit
 [uid=__GB_VAULTD_ID__ gid=__GB_VAULTD_ID__ dperms=700 type=dir] glovebox/st-vault

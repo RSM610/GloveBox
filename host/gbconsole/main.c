@@ -204,17 +204,15 @@ int main(int argc, char *argv[])
     struct timespec status_seen = {0, 0};
 
     if (o.once) {
-        /* a record still being written at the end (a live copy) is left
-         * out, as when following; gbverify checks a finished copy whole */
-        gb_status_t st = gbv_step(&g, fd, true, feed, c);
+        /* the whole file, as gbverify checks it; with -l a record still
+         * being written at the end of a live copy is left out */
+        gb_status_t st = gbcon_once(c, &g, fd, o.live);
         (void)close(fd);
         if (st != GB_OK) {
             (void)fprintf(stderr, "gbconsole: read error on %s\n", o.log);
             free(c);
             return GBV_USAGE;
         }
-        gbv_end(&g);
-        gbcon_verdict(c, &g);
         read_status(c, o.status, &status_seen);
         gbcon_render(c, stdout, o.rows, o.cols, false, time(NULL), 0u);
         rc = gbv_clean(&g) ? GBV_OK : GBV_FAULT;

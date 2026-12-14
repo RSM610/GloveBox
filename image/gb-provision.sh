@@ -38,5 +38,5 @@ id=$(dd if=/dev/random bs=16 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
 for d in audit st-audit st-vault st-keyd st-sentry; do
     rm -rf "${GB:?}/$d/"* "$GB/$d/".[!.]* 2>/dev/null
 done
-rm -f "$GB/gbmaint/"* "$GB/log/"*
+rm -f "$GB/gbmaint/"* "$GB/log/"*/*
 echo "gb-provision: done; reboot now (shutdown -S reboot)"

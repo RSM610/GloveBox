@@ -75,13 +75,17 @@ static int usage(FILE *err, const char *why)
     if (why != NULL)
         (void)fprintf(err, "gbconsole: %s\n", why);
     (void)fputs(
-        "usage: gbconsole (-f FINGERPRINT | -u) [-S STATUS] [-r SPEED] [-p MS] [-1 [-g RxC]] LOG\n"
+        "usage: gbconsole (-f FINGERPRINT | -u) [-S STATUS] [-r SPEED] [-p MS] [-1 [-l] [-g RxC]] "
+        "LOG\n"
         "  -f  SHA-256 fingerprint of the audit key, 64 hex digits (gbctl audit-key)\n"
         "  -u  unpinned: take the key from GENESIS (shown in yellow)\n"
         "  -S  file holding the last line of \"gbctl sentry-status\" (feed.sh writes it)\n"
         "  -r  replay the log at SPEED times real time (1-1000) instead of following it\n"
         "  -p  follow: wait between reads, in ms (50-5000, default 500)\n"
-        "  -1  verify the log as it is, print one plain frame and exit\n"
+        "  -1  verify the log as it is, print one plain frame and exit; bytes after the\n"
+        "      last whole record fail it, as in gbverify\n"
+        "  -l  with -1: a copy of a live log; a record still being written at the end\n"
+        "      is left out\n"
         "  -g  the frame's size for -1, rows x columns (default 40x132)\n"
         "keys: q quit, a every record or only the ones worth reading\n"
         "exit: 0 verified, 1 tampered or broken, 2 usage or I/O error\n",
@@ -123,6 +127,8 @@ int gbcon_parse(int argc, char *const argv[], gbcon_opts_t *o, FILE *err)
             geom = true;
         } else if (strcmp(a, "-1") == 0) {
             o->once = true;
+        } else if (strcmp(a, "-l") == 0) {
+            o->live = true;
         } else if (a[0] == '-' || o->log != NULL) {
             return usage(err, a[0] == '-' ? "unknown option" : "one log file only");
         } else {
@@ -137,6 +143,8 @@ int gbcon_parse(int argc, char *const argv[], gbcon_opts_t *o, FILE *err)
         return usage(err, "-1 and -r do not go together");
     if (geom && !o->once)
         return usage(err, "-g is for -1; the live console uses the terminal's size");
+    if (o->live && !o->once)
+        return usage(err, "-l is for -1 (the live console always waits for a partial record)");
     return 0;
 }
 
@@ -527,6 +535,21 @@ int gbcon_finish(gbcon_t *c, const gbv_t *g, bool read_failed, const char *log, 
     }
     (void)fprintf(out, "gbconsole: OK %llu records verified\n", (unsigned long long)g->v.records);
     return GBV_OK;
+}
+
+static void once_feed(void *ctx, const gb_event_t *e)
+{
+    gbcon_feed(ctx, e);
+}
+
+gb_status_t gbcon_once(gbcon_t *c, gbv_t *g, int fd, bool live)
+{
+    const gb_status_t st = gbv_step(g, fd, live, once_feed, c);
+    if (st != GB_OK)
+        return st;
+    gbv_end(g);
+    gbcon_verdict(c, g);
+    return GB_OK;
 }
 
 static bool mon_name(const char *s, enum gbcon_mon *m)
