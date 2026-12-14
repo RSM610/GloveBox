@@ -1,0 +1,40 @@
+ GLOVEBOX  LOG FAILED VERIFICATION at record 95: record does not decode -- nothing after it is shown
++- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
+| State     locked, no driver logged in                                   || Live      no sentry-status yet (feed.sh writes it)                      |
+| Owner     none seen in this log                                         || From log  HEALTHY                                                       |
+| Enrolled  none                                                          ||                   this boot  whole log                                  |
+| Failed    0 logins this boot (0 in the log)                             || Lost/gaps               0/0        0/0                                  |
+| Erase     none in this log                                              || Canary misses             0          0                                  |
+| Last      3 INFO SELF_LOCK start: every vault locked until the next log || L3 kills                  0          0                                  |
+|                                                                         || L4 lockdowns              0          0                                  |
+|                                                                         || Restart limits            0          0                                  |
+|                                                                         ||                                                                         |
++-------------------------------------------------------------------------++-------------------------------------------------------------------------+
++- Timeline (worth reading) -------------------------------------------------------------++- Alerts (0 this boot, 0 in the log) ---------------------+
+|      1     1.2s INFO     GENESIS           auditd  auditd[auditd_t]: audit signing key || no alerts                                                |
+| ---- boot 1 -------------------------------------------------------------------------- ||                                                          |
+|      2     1.2s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 1, af ||                                                          |
+|      3     1.5s INFO     SELF_LOCK         vaultd  start: every vault locked until the ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
+|  TAMPERED OR BROKEN: record 95: record does not decode                                 ||                                                          |
++----------------------------------------------------------------------------------------++----------------------------------------------------------+
+ q quit   a show every record   timeline: 91 routine records hidden

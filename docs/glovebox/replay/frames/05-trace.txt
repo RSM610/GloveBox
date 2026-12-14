@@ -1,0 +1,40 @@
+ GLOVEBOX  VERIFIED 11422 records, seq 1-11422, auditd boot 1   key fde0674a64ca33c1... pinned
++- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
+| State     OPEN for driver 1                                             || Live      HEALTHY, 2 s ago                                              |
+| Owner     driver 1                                                      ||           lockdown ON  alerts 13  canary 179.6s  drops 0                |
+| Enrolled  2 drivers (1 2)                                               || From log  HEALTHY                                                       |
+| Failed    2 logins this boot (2 in the log)                             ||                   this boot  whole log                                  |
+| Erase     none in this log                                              || Lost/gaps               0/0        0/0                                  |
+| Last      11328 INFO LOGIN_OK gbctl[ui_t]: phone                        || Canary misses             0          0                                  |
+|                                                                         || L3 kills                  1          1                                  |
+|                                                                         || L4 lockdowns              1          1                                  |
+|                                                                         || Restart limits            0          0                                  |
++-------------------------------------------------------------------------++-------------------------------------------------------------------------+
++- Timeline (worth reading) -------------------------------------------------------------++- Alerts (16 this boot, 16 in the log) -------------------+
+|   5345    41.8s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1605670: phone wrap || 1626 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   5353    41.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 2347 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   5563    43.5s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1663015: phone      || 3479 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   5569    43.6s INFO     IGNITION_OFF      keyd    gbctl[ui_t] pid 1703971: every vaul || 4253 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   6036    46.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 5083 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   7501   110.6s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1871910: phone      || 5353 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   7729   111.9s MEDIUM   SECPOL_DENY       sentryd bin/sh[untrusted_app_t] pid 1945635 || 6036 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   7839   113.0s HIGH     VAULT_ACCESS_DENIED vaultd  malapp[untrusted_app_t] pid 19947 || 7839 HIGH VAULT_ACCESS_DENIED R04 malapp[untrusted_app_t |
+|   7840   113.0s HIGH     RESPONSE          sentryd malapp[untrusted_app_t] pid 1994787 || 7840 HIGH RESPONSE R04 malapp[untrusted_app_t]: L3 kill  |
+|   7921   113.1s MEDIUM   SECPOL_DENY       sentryd proc/boot/malapp[untrusted_app_t] p || 7950 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   7922   113.1s MEDIUM   SECPOL_DENY       sentryd proc/boot/malapp[untrusted_app_t] p || 8209 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   7950   113.8s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 9128 HIGH PROC_DEATH R09 keyd[keyd_t]: Glovebox service  |
+|   8209   118.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 9779 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   8651   127.1s MEDIUM   SECPOL_DENY       sentryd system/bin/dumper[dumper_t__run] pi || 10874 CRITICAL SECPOL_ABILITY R02 proc/boot/tracegrab[un |
+|   9016   130.8s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2199593: phone      || 10875 CRITICAL RESPONSE R02 L4 lockdown sent (alert seq  |
+|   9128   132.0s HIGH     PROC_DEATH        sentryd keyd[keyd_t] pid 213012: Glovebox s || 10876 CRITICAL RESPONSE R02 proc/boot/tracegrab[untruste |
+|   9218   132.0s MEDIUM   SECPOL_DENY       sentryd system/bin/dumper[dumper_t__run] pi ||                                                          |
+|   9779   138.8s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e ||                                                          |
+|  10605   173.5s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2441257: phone      ||                                                          |
+|  10874   174.7s CRITICAL SECPOL_ABILITY    sentryd proc/boot/tracegrab[untrusted_app_t ||                                                          |
+|  10875   174.7s CRITICAL RESPONSE          sentryd L4 lockdown sent (alert seq 10874)  ||                                                          |
+|  10876   174.7s CRITICAL RESPONSE          sentryd proc/boot/tracegrab[untrusted_app_t ||                                                          |
+|  10883   174.8s HIGH     LOCKDOWN          vaultd  sentryd[sentryd_t] pid 213014: orde ||                                                          |
+|  11327   178.5s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 2297891: cleared b ||                                                          |
+|  11328   178.5s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2625577: phone      ||                                                          |
++----------------------------------------------------------------------------------------++----------------------------------------------------------+
+ q quit   a show every record   timeline: 11380 routine records hidden

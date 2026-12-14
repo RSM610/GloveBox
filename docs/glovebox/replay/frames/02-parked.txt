@@ -1,0 +1,40 @@
+ GLOVEBOX  VERIFIED 7259 records, seq 1-7259, auditd boot 1   key fde0674a64ca33c1... pinned
++- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
+| State     locked, no driver logged in                                   || Live      HEALTHY, 0 s ago                                              |
+| Owner     driver 1                                                      ||           lockdown off  alerts 7  canary 107.1s  drops 0                |
+| Enrolled  2 drivers (1 2)                                               || From log  HEALTHY                                                       |
+| Failed    2 logins this boot (2 in the log)                             ||                   this boot  whole log                                  |
+| Erase     none in this log                                              || Lost/gaps               0/0        0/0                                  |
+| Last      5569 INFO IGNITION_OFF gbctl[ui_t]: every vault locked        || Canary misses             0          0                                  |
+|                                                                         || L3 kills                  0          0                                  |
+|                                                                         || L4 lockdowns              0          0                                  |
+|                                                                         || Restart limits            0          0                                  |
++-------------------------------------------------------------------------++-------------------------------------------------------------------------+
++- Timeline (worth reading) -------------------------------------------------------------++- Alerts (7 this boot, 7 in the log) ---------------------+
+|      1     1.2s INFO     GENESIS           auditd  auditd[auditd_t]: audit signing key || 1626 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+| ---- boot 1 -------------------------------------------------------------------------- || 2347 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|      2     1.2s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 1, af || 3479 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|      3     1.5s INFO     SELF_LOCK         vaultd  start: every vault locked until the || 4253 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|    616     6.6s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per || 5083 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   1626    10.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 5353 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   2347    17.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 6036 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   2759    22.9s LOW      ENROL             keyd    gbctl[ui_t] pid 913446: owner       ||                                                          |
+|   2978    24.6s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 970791: phone       ||                                                          |
+|   2979    24.6s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 213012: cleared by ||                                                          |
+|   3479    27.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e ||                                                          |
+|   3483    28.1s LOW      ENROL             keyd    gbctl[ui_t] pid 1105959: driver     ||                                                          |
+|   3743    29.8s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1183783: phone      ||                                                          |
+|   4253    32.8s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e ||                                                          |
+|   4479    33.9s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1384487: phone wrap ||                                                          |
+|   4735    38.3s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1441831: recovery c ||                                                          |
+|   5083    39.7s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e ||                                                          |
+|   5086    40.1s MEDIUM   WRAPPER_REPLACED  keyd    gbctl[ui_t] pid 1536039: phone wrap ||                                                          |
+|   5345    41.8s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1605670: phone wrap ||                                                          |
+|   5353    41.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e ||                                                          |
+|   5563    43.5s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1663015: phone      ||                                                          |
+|   5569    43.6s INFO     IGNITION_OFF      keyd    gbctl[ui_t] pid 1703971: every vaul ||                                                          |
+|   6036    46.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e ||                                                          |
+|                                                                                        ||                                                          |
+|                                                                                        ||                                                          |
++----------------------------------------------------------------------------------------++----------------------------------------------------------+
+ q quit   a show every record   timeline: 7237 routine records hidden
