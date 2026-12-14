@@ -446,6 +446,14 @@ static void test_arguments(void)
         {"-l", "L", "-r", "+5:5"}, {"-l", "L", "-r", "0x:5"}, {"-l", "L", "-n", " 5"}};
     for (size_t i = 0; i < 3; i++)
         TEST_ASSERT_EQUAL_INT(GBC_USAGE, run(signs[i], 4));
+    /* the message names the real problem */
+    const char *range[] = {"-l", "L", "-r", "-1:5", "img"};
+    TEST_ASSERT_EQUAL_INT(GBC_USAGE, run(range, 5));
+    assert_says("FROM + LENGTH within 64 bits");
+    const char *help[] = {"-h"};
+    TEST_ASSERT_EQUAL_INT(GBC_USAGE, run(help, 1));
+    assert_says("usage: gbcarve");
+    TEST_ASSERT_NULL(strstr(out_text, "unknown option"));
     const char *misaligned[] = {"-l", "L", "-r", "100:512", "-z", "512", "img"};
     TEST_ASSERT_EQUAL_INT(GBC_USAGE, run(misaligned, 7));
     assert_says("FROM must be a multiple of the block size");

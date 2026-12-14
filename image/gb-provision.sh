@@ -12,6 +12,7 @@
 #   gb-provision.sh --yes
 #
 # SPDX-License-Identifier: Apache-2.0
+set -eu
 VAULT_DEV=/dev/hd1
 KS_DEV=/dev/hd2
 MNT=/data/vault
@@ -21,11 +22,13 @@ GB=/data/glovebox
 fail() { echo "gb-provision: $*" >&2; exit 1; }
 
 for c in gb-sentryd gb-canaryd gb-keyd gb-vaultd gb-auditd; do
-    slmctl "stop $c" >/dev/null 2>&1
+    slmctl "stop $c" >/dev/null 2>&1 || true # not running is fine
 done
-slay -f sentryd canaryd keyd vaultd auditd >/dev/null 2>&1
+slay -f sentryd canaryd keyd vaultd auditd >/dev/null 2>&1 || true
 sleep 1
-umount "$MNT" 2>/dev/null
+umount "$MNT" 2>/dev/null || true
+# never make a filesystem under a mounted vault
+if mount | grep -q " on $MNT "; then fail "$MNT is still mounted: not provisioning"; fi
 
 dd if=/dev/zero of="$KS_DEV" bs=4k count=256 2>/dev/null || fail "cannot zero $KS_DEV"
 mkqnx6fs -q "$VAULT_DEV" || fail "mkqnx6fs $VAULT_DEV failed"

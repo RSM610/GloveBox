@@ -1,11 +1,12 @@
 # glovebox-learned.secpol - the rules secpolgenerate learned in stage 1
 # (learn.sh, learn-tests.sh; results12, Dec 10), after the review in
 # README.md. Compiled after glovebox.secpol into the secure image.
-# Do not edit by hand: learn again.
 #
 # secpolgenerate kept its state across the stage 1 boots (learn-host.sh
 # saves it before each one), so this is the last read (after the tests),
-# reviewed by review.py (results12/stage1).
+# reviewed as README.md says. Three rules were edited by hand after that
+# review, each listed in README.md ("Hand edits after the review"): edit
+# this file only that way, and list the edit there.
 
 type console_t;
 type devb_t;
@@ -387,11 +388,12 @@ allow pipe_t__run self:ability {
     setgid:24
 };
 
-# qconn_t (the remote debug agent) is declared above and named in slm_t's
-# settypeid/channel_connect, but its own abilities - pathspace, prot_exec,
-# untrusted_exec and xprocess_debug/mem_read over process 29 - are granted
-# only in glovebox-test-launch.secpol, so the release image (which leaves
-# that file out and does not start qconn) grants qconn_t nothing.
+# qconn_t (the remote debug agent) is declared above, but SLM's right to
+# start it (and the crash dumper, dumper_t) and its own abilities -
+# pathspace, prot_exec, untrusted_exec and xprocess_debug/mem_read over
+# process 29 - are granted only in glovebox-test-launch.secpol. The release
+# image leaves that file out and does not start either, so its SLM may not
+# start them and qconn_t gets nothing.
 
 # === Rules for type random_t ============
 allow_attach random_t {
@@ -450,7 +452,7 @@ allow slm_t self:ability {
     child_newapp
     xprocess_query:20-22,24-25,29-30,33-34,37-38,43-44,48,110-114
     channel_connect:slm_t,slogger2_t,pci_server_t,devb_t,random_t,devc_con_t,pipe_t,dumper_t,devc_pty_t,io_sock_t,mqueue_t,io_usb_t,fsevmgr_t
-    settypeid:slm_t,console_t,slogger2_t,pci_server_t,devb_t,random_t,devc_con_t,pipe_t,dumper_t,devc_pty_t,io_sock_t,mqueue_t,io_usb_t,fsevmgr_t,dhcpcd_t,ssh_t,qconn_t
+    settypeid:slm_t,console_t,slogger2_t,pci_server_t,devb_t,random_t,devc_con_t,pipe_t,devc_pty_t,io_sock_t,mqueue_t,io_usb_t,fsevmgr_t,dhcpcd_t,ssh_t
     iofunc/chown
     vfs/mount-blk
     network/admin
@@ -522,7 +524,7 @@ allow user_root_t self:ability {
     pgrp
     map_fixed
     xprocess_query:20-22,24-25,29-30,33-34,37-38,43-44,48,110-114
-    channel_connect:slm_t,slogger2_t,pci_server_t,devb_t,random_t,devc_con_t,pipe_t,dumper_t,devc_pty_t,io_sock_t,mqueue_t,io_usb_t,fsevmgr_t,qconn_t
+    channel_connect:slm_t,slogger2_t,pci_server_t,devb_t,random_t,devc_con_t,pipe_t,devc_pty_t,io_sock_t,mqueue_t,io_usb_t,fsevmgr_t
     untrusted_exec
     vfs/mount-blk
     network/jailroot
@@ -546,3 +548,25 @@ allow vaultd_t self:ability {
     channel_connect:devb_t,random_t
 };
 
+
+# === Added by hand: priorities above procnto's -P 20s cap ============
+# image/apply.sh starts procnto with -P 20s, so a thread without the
+# priority ability stays below 20. The platform servers need more:
+# - their own threads (measured on the test image without the cap): slm 30,
+#   io-sock and devb-eide 21, devc-ser8250 24;
+# - priority inheritance: a server that takes a message runs at the
+#   sender's priority, and above the cap that needs the ability too. No
+#   thread on the car runs above 40 (sentryd's reader), so each platform
+#   server may go up to 40. Without this every such message is refused and
+#   logged (results-dec14e and -dec14g: devb-eide, slogger2, io-usb-otg,
+#   random and pci-server, from the Glovebox services and from io-sock).
+# All but slm run under their own non-root users. Without it io-sock aborts
+# at start (no network). Stage 1 cannot learn any of this: without -P
+# nothing needs the ability.
+allow { devb_t devb_t__run slogger2_t slogger2_t__run io_sock_t io_sock_t__run
+        devc_con_t devc_con_t__run devc_pty_t devc_pty_t__run pci_server_t
+        random_t random_t__run pipe_t pipe_t__run mqueue_t mqueue_t__run
+        io_usb_t fsevmgr_t fsevmgr_t__run dumper_t dumper_t__run }
+    self:ability { nonroot priority:20-40 };
+# noinherit: slm starts every program, and none of them gets this from it.
+allow slm_t self:ability { noinherit priority:20-30 };

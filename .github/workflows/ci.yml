@@ -7,10 +7,9 @@
 name: ci
 
 on:
+  # every branch: work happens on feat/ and build/ branches too
   push:
-    branches: [main, integration]
   pull_request:
-    branches: [main, integration]
 
 permissions:
   contents: read
@@ -74,12 +73,13 @@ jobs:
         # deallocuse in tests/unit: cppcheck misreads TEST_ASSERT_EQUAL_INT(0,
         # fclose(f)) without Unity's headers, and cannot parse RUN_TEST with them
         run: >
-          git ls-files 'apps/*.c' ':!:apps/*/main.c' ':!:apps/*_qnx.c' | xargs
+          git ls-files 'lib/*.c' 'svc/*.c' 'host/*.c' 'tests/unit/*.c' 'tests/fuzz/*.c' 'apps/*.c'
+          ':!:apps/*/main.c' ':!:apps/*_qnx.c' ':!:svc/*_main.c' ':!:svc/*_qnx.c' | xargs
           cppcheck --std=c11 --enable=warning,style,portability --inline-suppr
           --suppress='deallocuse:tests/unit/*'
           --error-exitcode=1 -q -I include -I svc/keyd -I svc/vaultd -I svc/auditd -I svc/sentryd -I svc/canaryd -I svc/gbmaint
           -I host/gbverify -I host/gbcarve -I host/gbconsole
-          -I apps/common -I apps/malapp -I apps/flooder -I apps/crasher -I apps/gbctl lib svc host tests/unit tests/fuzz
+          -I apps/common -I apps/malapp -I apps/flooder -I apps/crasher -I apps/gbctl
       - name: clang-tidy (CERT C, bugprone, analyzer; see .clang-tidy)
         run: |
           # the apps' main.c and *_qnx.c files, the services' *_main.c and

@@ -35,7 +35,7 @@ Exit status:
 
 | Chapter | What happens | What is checked |
 |---|---|---|
-| Baseline | A plain head unit is factory reset, then its disk is carved | Every marker is found (`baseline/gbcarve-headunit.txt`) |
+| Baseline | A plain head unit is factory reset, then its disk is carved | Both drivers' history and contacts are found: all four driver markers (`baseline/gbcarve-headunit.txt`) |
 | A new car | `gb-provision.sh`, reboot, the services come up | No `/dev/secpolgenerate` (policy enforced); the car reports its audit key (`gbctl audit-key`) and the live feed has the same one |
 | S1 | Two drivers enrol and store data | Logins; both apps' writes; B cannot read A's record; later, A's list holds none of B's; a wrong PIN is refused (keyd's `ecrypto`) |
 | S2 | A lost phone: recovery code, replacement phone, then a forensic copy of the parked car | Old share refused (keyd's `ecrypto`); the vault disk holds written (non-zero) blocks, yet no markers; no markers on the system disk; keyd's stored secrets (the device secret and every wrapped key) are on the keystore disk and on no other disk |
@@ -58,9 +58,11 @@ S6's lost events come from the two-buffer setting itself, not from the app: with
 - `gbverify-*.txt`, `audit.log`, `audit-records.txt`: the audit log checks
 - `frames/`: gbconsole snapshots at each chapter
 - `s2-parked/`, `after-handover/`: the disk copies that were carved, each with a `sha256.txt` (kept in `evidence/` as `sha256-s2-parked.txt` and `sha256-after-handover.txt`). The system disk is carved in place: `<guest>/output/disk-qemu`, the raw disk that QEMU's `disk-qemu.vmdk` points at, so it is the disk the guest writes — carved in place, it is not copied and so not hashed
-- `keyd-secrets.lst`: keyd's test-build key list, as searched
+- `keyd-secrets.lst`: keyd's test-build key list, as searched (merged on the host: on the car it is in RAM and starts again at each boot); `keyd-secrets-before.lst`, the same before S2's phone replacement; `keyd-secrets-text.lst`, the keys as hex text, for the handover's last search
+- `control.lst`: the S4 positive control's marker (`GBDEMO-APPMEM`)
+- `build-info.txt`: the commit, whether the tree was clean, the hashes of the boot image, the target binaries and the host tools, and each target binary's hardening as `readelf` shows it
 - `console.sh`: the gbconsole command for this run's key
 
-The secrets in `demo.sh` (PINs, fob and phone shares) are demo values. The test image's keyd debug export (`export.list`) exists only in the test build. It is used only to search the disk copies for those exact keys: before the handover they are on the keystore disk, and after it they are on no disk.
+The secrets in `demo.sh` (PINs, fob and phone shares) are demo values. The test image's keyd debug export (`/dev/shmem/gb-keyd-export.list`, in RAM, so it is never on a disk that is carved) exists only in the test build. It is used only to search the disk copies for those exact keys: before the handover they are on the keystore disk, and after it they are on no disk, neither as bytes nor as hex text.
 
 keyd's list only grows, so it keeps keys that keyd has since replaced on the disk. In S2 the carve of the keystore finds every listed key but one: driver A's first phone wrapper, which replace-phone overwrote. That one is on no disk.

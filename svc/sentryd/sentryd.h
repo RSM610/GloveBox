@@ -93,6 +93,12 @@ _Static_assert((uint64_t)SENTRY_SECPOLEV_FLUSH_MS * 1000000u <
 
 /* Baseline (tab 6 "Expected behaviour"): policy/sentry_baseline.conf. */
 #define SENTRY_BASE_MAX 32u
+/* R09: SLM restarts a dead service at most 5 times a minute (-R 5/min,
+ * image/snippets/ifs_start.~30.builtin). The fifth death of one service
+ * type within a minute raises EV_RESTART_LIMIT: one more and SLM leaves it
+ * stopped. */
+#define SENTRY_RESTART_LIMIT     5u
+#define SENTRY_RESTART_WINDOW_NS (60u * SENTRY_SEC_NS)
 
 /* Security types the rules name (tab 5). Ability names as libsecpolev
  * reports them: spike S2 saw "trace" and "prot_exec"; "untrusted_exec" is
@@ -280,6 +286,9 @@ typedef struct {
     uint32_t lockdowns; /* VAULT_LOCKDOWN calls that succeeded */
     uint32_t alerts;    /* HIGH and CRITICAL alerts raised */
     uint32_t bad_inputs;
+    /* R09: own times of each baseline service type's last deaths, ring */
+    uint64_t svc_death_ns[SENTRY_BASE_MAX][SENTRY_RESTART_LIMIT];
+    uint32_t svc_death_next[SENTRY_BASE_MAX], svc_death_n[SENTRY_BASE_MAX];
 
     /* ---- M9: monitor health ---- */
     uint32_t state;           /* GB_MON_*; BLIND until the canary is seen 10 times */

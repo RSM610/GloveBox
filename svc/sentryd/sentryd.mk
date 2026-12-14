@@ -25,12 +25,12 @@ WARN := -Wall -Wextra -Wpedantic -Wformat=2 -Wconversion -Wshadow -Wstrict-proto
 
 # -std=c11 turns off qcc's implicit _QNX_SOURCE, which the resource manager,
 # procmgr and libsecpol headers need, so it is set here.
-CFLAGS := -Vgcc_nto$(ARCH) -std=c11 -D_QNX_SOURCE -O2 -g $(WARN) -D_FORTIFY_SOURCE=2 \
+CFLAGS := -Vgcc_nto$(ARCH) -std=c11 -D_QNX_SOURCE -O2 -g $(WARN) -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE \
           -Iinclude -Isvc/sentryd -Isvc/common -Iapps/common
 ifeq ($(ARCH),aarch64le)
 CFLAGS += -mbranch-protection=pac-ret+leaf
 endif
-LDFLAGS := -Vgcc_nto$(ARCH) -Wl,-z,defs
+LDFLAGS := -Vgcc_nto$(ARCH) -Wl,-z,defs -pie -Wl,-z,relro,-z,now
 
 # The wire codec and command table, the client call sentryd makes to auditd
 # and vaultd (gbapp_call, host-tested in UT-M11-01), the core and the glue.

@@ -41,7 +41,8 @@ boot() { # wait for ssh after start or reboot
 
 chapter "THE RELEASE IMAGE"
 say "The image a car would ship with: the release keyd (no debug export), no attack"
-say "apps, no remote debug agent, and no binary on /data or /tmp may run (noexec)."
+say "apps, no remote debug agent or crash dumper, and no binary on /data or /tmp may run"
+say "(noexec)."
 if guest_running "$VM"; then
     echo "the guest in $VM is running: stop it first (its disks are blanked)" >&2
     echo 2 > "$OUT/.status"
@@ -80,10 +81,27 @@ check "after provisioning: all five services run under their own types" $?
 car 'mount | grep /data/vault; tail -n 1 /data/glovebox/log/boot/gbmaint.log'
 check_has "the vault is mounted (gb-mount mounts it only with encryption on)" "/data/vault"
 
+say ""
+say "Priorities: procnto caps a thread without the priority ability below 20, under"
+say "sentryd's threads (20-40), which hold it (policy/glovebox.secpol)."
+car 'pidin -p 1 arg | tail -n 1'
+check_has "procnto runs with -P 20s" "-P 20s"
+# shellcheck disable=SC2016 # expands on the car
+car 'on -p 30 sh -c "pidin -F \"%N %p\" -p \$\$"'
+check_has "the root shell asks for priority 30 and gets 19" "19r"
+car 'pidin -F "%N %p" | grep sentryd'
+check_has "sentryd's reader thread runs at 40 (FIFO)" "40f"
+
 chapter "WHAT IS NOT ON IT"
-car 'pidin -f a | grep -c qconn'
+car 'pidin -f an | grep -c -e qconn -e dumper'
 [ "$LAST" = 0 ]
-check "no remote debug agent (qconn) runs" $?
+check "no remote debug agent (qconn) and no crash dumper run" $?
+car 'secpol -t test_t > /dev/null 2>&1; echo "test_t lookup exit $?"'
+check_has "the policy has no test type (test_t)" "test_t lookup exit 1"
+# shellcheck disable=SC2016 # expands on the car
+car 'pidin -f a_n | awk "NR > 1 && \$1 != 1 && \$2 == \"-\""; echo "listed"'
+[ "$LAST" = listed ]
+check "every process but procnto has a policy type" $?
 car 'ls /dev/secpolgenerate 2>&1'
 check_has "no policy learning device" "No such file"
 # shellcheck disable=SC2016 # expands on the car
@@ -93,8 +111,9 @@ check_not "none of the attack apps, nor fsencrypt" "/malapp"
 for a in crasher tracegrab flooder fsencrypt; do
     has "/$a" && check "no $a" 1
 done
-car 'ls /data/glovebox/st-keyd/export.list 2>&1'
-check_has "keyd writes no debug export" "No such file"
+# shellcheck disable=SC2016 # expands on the car
+car 'for f in /dev/shmem/gb-keyd-export.list /data/glovebox/st-keyd/export.list; do [ -e $f ] && echo "PRESENT $f"; done; echo "looked"'
+check_not "keyd writes no debug export" "PRESENT"
 
 chapter "WHAT ROOT CANNOT DO"
 car 'on -T ui_t -u 122:122 gbctl audit-key 2>&1; echo "exit $?"'

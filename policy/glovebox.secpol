@@ -30,7 +30,6 @@ type ui_t;              # gbctl, the driver UI
 type navapp_t;
 type phonesync_t;
 type untrusted_app_t;   # malapp, crasher, tracegrab, flooder: no grants
-type test_t;            # test harness; test images only, never the release image
 
 # ---- channel types (tab 3: one per server channel) ----
 type keyd_ch_t;
@@ -70,8 +69,8 @@ allow ui_t                                         keyd_ch_t:channel connect;
 allow { keyd_t sentryd_t }                         vault_admin_ch_t:channel connect;
 # untrusted apps may connect, so their refused requests reach vaultd and are reported
 allow { navapp_t phonesync_t untrusted_app_t }     vault_data_ch_t:channel connect;
-allow { keyd_t vaultd_t sentryd_t ui_t test_t }    audit_ch_t:channel connect;
-allow { keyd_t vaultd_t ui_t test_t }              sentry_ch_t:channel connect;
+allow { keyd_t vaultd_t sentryd_t ui_t }           audit_ch_t:channel connect;
+allow { keyd_t vaultd_t ui_t }                     sentry_ch_t:channel connect;
 allow canaryd_t                                    canary_ch_t:channel connect;
 # SLM's waitfor (image/snippets/slm.custom) looks each service's path up
 # before it starts the next component (learned in stage 1, results11)
@@ -87,7 +86,7 @@ allow canaryd_t   sentryd_t:glovebox_canary tick;
 allow sentryd_t   auditd_t:audit append;
 allow { keyd_t vaultd_t } auditd_t:audit self;
 allow vaultd_t    auditd_t:audit sign_cert;
-allow { test_t ui_t } auditd_t:audit key_info;
+allow ui_t        auditd_t:audit key_info;
 
 # ---- the supervisor (image/snippets/slm.custom) ----
 # SLM may start the Glovebox types, and only these, beyond its own. Unlike
@@ -104,6 +103,14 @@ allow slm_t self:ability {
 # Only sentryd_t holds trace, so no other process can take the trace system.
 # sentryd runs as its own user (114), so the grant needs nonroot.
 allow sentryd_t self:ability { nonroot trace public_channel };
+# procnto runs with -P 20s (image/apply.sh): a thread without the priority
+# ability stays below 20, so no app can run above sentryd's threads (20-40).
+# auditd and vaultd serve sentryd (its records, its lockdown orders) and are
+# raised to its priority while they do (priority inheritance), which needs
+# the same grant.
+allow sentryd_t self:ability { nonroot priority:20-40 };
+allow auditd_t self:ability { nonroot priority:20-40 };
+allow vaultd_t self:ability { nonroot priority:20-40 };
 # Once one of a type's paths names a channel type, all of them must
 # (secpolcompile), so the trace path gets one too. Nothing connects to it.
 allow_attach sentryd_t /dev/name/local/_tracelog sentry_trace_ch_t;

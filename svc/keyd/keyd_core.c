@@ -77,10 +77,21 @@ static gb_status_t commit_driver(keyd_t *k, gb_driver_id_t d, const ks_driver_t 
  * answers GB_ENOENT for a driver with no vault. */
 static gb_status_t lock_all(keyd_t *k)
 {
-    for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++) {
+    /* the vault keyd thinks open first, then every one: a lock that fails
+     * does not stop the others being tried; the first failure is returned
+     * and the lock stays owed */
+    gb_status_t first = GB_OK;
+    for (gb_driver_id_t i = 0; i <= GB_MAX_DRIVERS; i++) {
+        const gb_driver_id_t d = i == 0u ? k->active : i;
+        if (d == 0u || (i != 0u && d == k->active))
+            continue;
         const gb_status_t st = k->env.vault.lock(k->env.vault.ctx, d);
-        if (st != GB_OK && st != GB_ENOENT)
-            return st;
+        if (st != GB_OK && st != GB_ENOENT && first == GB_OK)
+            first = st;
+    }
+    if (first != GB_OK) {
+        k->lock_owed = true;
+        return first;
     }
     k->lock_owed = false;
     return GB_OK;
@@ -515,12 +526,17 @@ static gb_status_t do_enrol(keyd_t *k, const gb_enrol_req_t *q, gb_enrol_rep_t *
     if (st == GB_OK)
         st = k->env.vault.create(k->env.vault.ctx, d, &vkey);
     if (st == GB_EBUSY) {
-        /* A vault for a slot the keystore holds no wrapper for: left by an
-         * undone enrolment whose destroy failed. No key can ever open it,
-         * so it is destroyed (with its certificate) and made fresh. */
+        /* GB_EBUSY is a vault already there, or vaultd busy or not
+         * answering. A vault for a slot the keystore holds no wrapper for
+         * (an undone enrolment whose destroy failed, or this create's own
+         * lost answer) can never be opened: it is destroyed (with its
+         * certificate) and made fresh. If there is none to destroy, vaultd
+         * was only busy: the enrolment fails with GB_EBUSY. */
         gb_erase_rep_t er;
         st = k->env.vault.destroy(k->env.vault.ctx, d, &er);
-        if (st == GB_OK) {
+        if (st == GB_ENOENT)
+            st = GB_EBUSY;
+        else if (st == GB_OK) {
             report(k, EV_ENROL, SEV_MEDIUM, d, "vault with no wrapper destroyed");
             st = k->env.vault.create(k->env.vault.ctx, d, &vkey);
         }

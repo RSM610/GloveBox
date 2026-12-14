@@ -517,6 +517,27 @@ static void test_r09_service_died(void)
     TEST_ASSERT_EQUAL_UINT32(0, f.lockdowns);
 }
 
+/* UT-M8-01: R09 the fifth death of one service in a minute: CRITICAL, L4, once. */
+static void test_r09_restart_limit(void)
+{
+    /* four deaths, a fifth after the minute, another service between */
+    for (int32_t i = 0; i < 4; i++)
+        proc_ev(SENTRY_IN_PROC_DEATH, (1 + (uint64_t)i) * SEC, 30 + i, "keyd_t");
+    proc_ev(SENTRY_IN_PROC_DEATH, 5 * SEC, 40, "vaultd_t");
+    proc_ev(SENTRY_IN_PROC_DEATH, 61 * SEC, 34, "keyd_t");
+    TEST_ASSERT_EQUAL_UINT32(0, count_type(EV_RESTART_LIMIT));
+    TEST_ASSERT_EQUAL_UINT32(0, f.lockdowns);
+    /* deaths 2 to 5 and this one: five within 59.5 s */
+    proc_ev(SENTRY_IN_PROC_DEATH, 61 * SEC + SEC / 2, 35, "keyd_t");
+    TEST_ASSERT_EQUAL_UINT32(1, count_type(EV_RESTART_LIMIT));
+    TEST_ASSERT_EQUAL_UINT32(1, f.lockdowns);
+    TEST_ASSERT_EQUAL_UINT32(0, f.nacts); /* a service is never killed for it */
+    /* the count starts again: the next death alone does not repeat it */
+    proc_ev(SENTRY_IN_PROC_DEATH, 63 * SEC, 36, "keyd_t");
+    TEST_ASSERT_EQUAL_UINT32(1, count_type(EV_RESTART_LIMIT));
+    TEST_ASSERT_EQUAL_UINT32(8, count_type(EV_PROC_DEATH));
+}
+
 /* UT-M8-01: R10 five denials from one process in 10 s: HIGH, L3, once. */
 static void test_r10_probing_burst(void)
 {
@@ -1214,6 +1235,7 @@ int main(void)
     RUN_TEST(test_r06_unexpected_process);
     RUN_TEST(test_r07_untrusted_exec);
     RUN_TEST(test_r09_service_died);
+    RUN_TEST(test_r09_restart_limit);
     RUN_TEST(test_r10_probing_burst);
     RUN_TEST(test_r10_not_spread_out);
     RUN_TEST(test_r10_mixed_denials);

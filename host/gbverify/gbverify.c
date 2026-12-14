@@ -226,6 +226,8 @@ int gbv_parse(int argc, char *const argv[], gbv_opts_t *o, FILE *err)
             o->follow = true;
         } else if (strcmp(a, "-v") == 0) {
             o->verbose = true;
+        } else if (strcmp(a, "-h") == 0) {
+            return usage(err, NULL);
         } else if (a[0] == '-' || o->log != NULL) {
             return usage(err, a[0] == '-' ? "unknown option" : "one log file only");
         } else {
@@ -234,7 +236,9 @@ int gbv_parse(int argc, char *const argv[], gbv_opts_t *o, FILE *err)
     }
     if (o->log == NULL)
         return usage(err, "no log file");
-    if (o->have_fp == o->unpinned)
+    if (o->have_fp && o->unpinned)
+        return usage(err, "give the key fingerprint (-f) or -u, not both");
+    if (!o->have_fp && !o->unpinned)
         return usage(err, "give the key fingerprint (-f), or -u to check without one");
     return 0;
 }
@@ -570,8 +574,9 @@ int gbv_run(const gbv_opts_t *o, FILE *out, FILE *err, const volatile sig_atomic
     gb_status_t st = gbv_begin(&g, o);
     if (st != GB_OK) {
         (void)fprintf(err, "gbverify: cannot use %s\n",
-                      st == GB_EINVAL ? "the state file (damaged: check it by hand)"
-                                      : "the anchor or state file");
+                      st == GB_EINVAL
+                          ? "the state file (not a regular file, or damaged: check it by hand)"
+                          : "the anchor or state file");
         return GBV_USAGE;
     }
     const int fd = open(o->log, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);

@@ -113,7 +113,7 @@ The 13 rules (R01–R14; R08, a crash rule, was dropped) cover refused abilities
 
 **The monitor watches itself.** A monitor that has gone blind must not leave the vaults open:
 
-- canaryd sends a tick every 500 ms. sentryd checks a permission on each tick, and the kernel event of that check proves the trace is alive. One missed period makes the monitor SUSPECT, two make it BLIND, and BLIND means L4.
+- canaryd sends a tick every 500 ms. sentryd checks a permission on each tick, and the kernel event of that check proves the trace is alive. One missed period makes the monitor SUSPECT, two make it BLIND, and BLIND means L4. With canaryd's jitter and the trace's delivery time allowed for, BLIND comes at most 2.6 periods (1.3 s) after the last canary event (`svc/sentryd/README.md`).
 - libsecpolev's drop counter changing means events were lost: L4, then sentryd lists every process started or ended in the gap.
 - sentryd sends vaultd a heartbeat every period. vaultd enters LOCKDOWN on a BLIND or GAP heartbeat, or when no heartbeat has arrived for 3 periods. So a killed or hung sentryd also locks the vaults.
 - sentryd starts as BLIND and must see 10 good periods before vaultd takes a login. LOCKDOWN ends only with a fresh login, after a fresh HEALTHY heartbeat.

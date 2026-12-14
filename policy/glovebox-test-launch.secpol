@@ -15,6 +15,10 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+# test_t is declared here, not in glovebox.secpol, so the release image has
+# no such type at all.
+type test_t;
+
 allow user_root_t self:ability {
     settypeid:auditd_t,vaultd_t,keyd_t,canaryd_t,sentryd_t,gbmaint_t,ui_t,navapp_t,phonesync_t,untrusted_app_t,test_t
 };
@@ -33,7 +37,11 @@ allow user_root_t self:ability {
     spawn_setgid:110-113
 };
 
-# ---- test_t: the unit tests (learn-tests.sh), learned Dec 9 (results9) ----
+# ---- test_t: the unit tests (learn-tests.sh) ----
+# The tests talk to auditd and sentryd and read auditd's key.
+allow test_t { audit_ch_t sentry_ch_t }:channel connect;
+allow test_t auditd_t:audit key_info;
+# learned Dec 9 (results9)
 allow test_t self:ability {
     channel_connect:devb_t,random_t,pipe_t
 };
@@ -59,12 +67,17 @@ allow pipe_t__run self:ability {
     iofunc/exec
 };
 
-# ---- qconn_t: mkqnximage's remote debug agent, test images only ----
+# ---- qconn_t and dumper_t: mkqnximage's remote debug agent and crash dumper, test images only ----
 # The test image starts qconn (mkqnximage's own SLM entry); the release
 # image strips it (apply.sh) and leaves this file out, so these grants -
 # pathspace, prot_exec/map_fixed, untrusted_exec and xprocess_debug/
 # mem_read over process 29 - never reach a car. Learned in stage 1
 # (results12). qconn_t itself is declared in glovebox-learned.secpol.
+# SLM starts both (learned in stage 1 as part of slm_t's own lists).
+allow slm_t self:ability {
+    settypeid:dumper_t,qconn_t
+    channel_connect:dumper_t,qconn_t
+};
 allow_attach qconn_t {
     /dev/profiler
 };
@@ -80,3 +93,6 @@ allow qconn_t self:ability {
     untrusted_exec
     network/jailroot
 };
+# Priority inheritance above procnto's -P 20s cap, as for the platform
+# servers (glovebox-learned.secpol, last rule).
+allow qconn_t self:ability { nonroot priority:20-40 };

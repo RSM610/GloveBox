@@ -17,6 +17,7 @@
 # every boot.
 #
 # SPDX-License-Identifier: Apache-2.0
+set -eu
 VAULT_DEV=/dev/hd1
 KS_DEV=/dev/hd2
 MNT=/data/vault
@@ -29,6 +30,10 @@ if ! mount | grep -q " on $MNT "; then
         fail "cannot mount $VAULT_DEV on $MNT (not provisioned? see gb-provision.sh)"
 fi
 { chown gb-vaultd:gb-vaultd "$MNT" && chmod 0700 "$MNT"; } || fail "cannot hand $MNT to gb-vaultd"
+# /data/vault is vaultd's: a symlink there would make the chown and chmod
+# below act on its target as root, so it is refused (vaultd starts after
+# this script, so nothing can swap it in between)
+[ ! -L "$MNT/v" ] || fail "$MNT/v is a symlink: refused"
 [ -d "$MNT/v" ] || mkdir "$MNT/v" || fail "cannot make $MNT/v"
 { chown gb-vaultd:gb-vaultd "$MNT/v" && chmod 0700 "$MNT/v"; } || fail "cannot hand $MNT/v to gb-vaultd"
 { chown gb-keyd:gb-keyd "$KS_DEV" && chmod 0600 "$KS_DEV"; } || fail "cannot hand $KS_DEV to gb-keyd"

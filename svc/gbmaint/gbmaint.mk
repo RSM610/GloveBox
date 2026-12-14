@@ -23,12 +23,12 @@ endif
 WARN := -Wall -Wextra -Wpedantic -Wformat=2 -Wconversion -Wshadow -Wstrict-prototypes \
         -Wmissing-prototypes -Wcast-qual -Wvla -Werror
 
-CFLAGS := -Vgcc_nto$(ARCH) -std=c11 -D_QNX_SOURCE -O2 -g $(WARN) -D_FORTIFY_SOURCE=2 \
+CFLAGS := -Vgcc_nto$(ARCH) -std=c11 -D_QNX_SOURCE -O2 -g $(WARN) -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE \
           -Iinclude -Isvc/gbmaint -Isvc/keyd
 ifeq ($(ARCH),aarch64le)
 CFLAGS += -mbranch-protection=pac-ret+leaf
 endif
-LDFLAGS := -Vgcc_nto$(ARCH) -Wl,-z,defs
+LDFLAGS := -Vgcc_nto$(ARCH) -Wl,-z,defs -pie -Wl,-z,relro,-z,now
 
 # libgbsvc needs the wire codec and command table; the keystore codec needs
 # libgbcrypto (the new device secret comes from gbc_random).

@@ -26,6 +26,7 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 IMG=$REPO/image
 BIN=$REPO/build/qnx-$ARCH/bin
 DBG=$REPO/build/qnx-$ARCH-debug-export/bin
+VM=$(cd "$VM" 2> /dev/null && pwd) || { echo "$0: no folder $1" >&2; exit 1; }
 SNIP=$VM/local/snippets
 [ -d "$VM/local" ] || { echo "$0: $VM has no local/ folder (not a mkqnximage folder?)" >&2; exit 1; }
 
@@ -58,7 +59,8 @@ done
 # Per-mode definitions used by slm.custom.
 {
     if [ "$MODE" = test ]; then
-        echo "#define __GB_KEYD_EXTRA__ -X /data/glovebox/st-keyd/export.list"
+        # In RAM: the test-only list never reaches a disk the demo carves.
+        echo "#define __GB_KEYD_EXTRA__ -X /dev/shmem/gb-keyd-export.list"
     else
         echo "#define __GB_KEYD_EXTRA__"
     fi
@@ -66,14 +68,14 @@ done
 } > "$SNIP/definitions.custom"
 
 # sentryd's baseline. The test image ships policy/sentry_baseline.conf as
-# is; the release image drops the two test-only start types (test_t, the
-# unit tests; user_root_t, the root ssh shell) so that on a car a root
-# shell or a test process is an unexpected type and fires R06.
+# is; the release image drops the test-only start types (test_t, the unit
+# tests; user_root_t, the root ssh shell; qconn_t, never started there) so
+# that on a car any of them is an unexpected type and fires R06.
 if [ "$MODE" = test ]; then
     BASELINE=$REPO/policy/sentry_baseline.conf
 else
     BASELINE=$SNIP/sentry_baseline.conf
-    grep -vE '^start (test_t|user_root_t)$' \
+    grep -vE '^start (test_t|user_root_t|qconn_t)$' \
         "$REPO/policy/sentry_baseline.conf" > "$BASELINE"
 fi
 
@@ -105,18 +107,29 @@ fi
     fi
 } > "$SNIP/system_files.custom"
 
+: "${QNX_HOST:?source qnxsdp-env.sh first}"
+MKQ=$(dirname "$(dirname "$QNX_HOST")")/common/mkqnximage/snippets
+
+# Both modes: procnto with -P 20s, so a thread without the priority ability
+# (every app) stays below 20, under sentryd's threads (20-40, which hold
+# the ability: glovebox.secpol). The s makes a higher request use 19
+# instead of failing, so no platform program stops for asking.
+SRC=$MKQ/boot.builtin
+[ -f "$SRC" ] || { echo "$0: cannot find mkqnximage's boot.builtin" >&2; exit 1; }
+sed 's/__EXTRA_PROC_OPTIONS__$/__EXTRA_PROC_OPTIONS__ -P 20s/' "$SRC" > "$SNIP/boot.builtin"
+grep -q -- '-P 20s$' "$SNIP/boot.builtin" ||
+    { echo "$0: could not add -P 20s to procnto in $SNIP/boot.builtin" >&2; exit 1; }
+
 # Release: mkqnximage's SLM configuration without qconn (no remote debug
-# agent in a car). Test images keep mkqnximage's own.
+# agent in a car) and without dumper (no core files of anything in a car).
+# Test images keep mkqnximage's own: S4 shows a downloaded app's core.
 rm -f "$SNIP/slm.builtin"
 if [ "$MODE" = release ]; then
-    : "${QNX_HOST:?source qnxsdp-env.sh first}"
-    SRC=$(dirname "$(dirname "$QNX_HOST")")/common/mkqnximage/snippets/slm.builtin
-    [ -f "$SRC" ] || { echo "$0: cannot find mkqnximage's slm.builtin" >&2; exit 1; }
-    awk '/<SLM:component name="qconn">/ { skip = 1 }
+    awk '/<SLM:component name="(qconn|dumper)">/ { skip = 1 }
          !skip { print }
-         skip && /<\/SLM:component>/ { skip = 0 }' "$SRC" > "$SNIP/slm.builtin"
-    if grep -q qconn "$SNIP/slm.builtin"; then
-        echo "$0: qconn is still in $SNIP/slm.builtin" >&2
+         skip && /<\/SLM:component>/ { skip = 0 }' "$MKQ/slm.builtin" > "$SNIP/slm.builtin"
+    if grep -qE 'name="(qconn|dumper)"' "$SNIP/slm.builtin"; then
+        echo "$0: qconn or dumper is still in $SNIP/slm.builtin" >&2
         exit 1
     fi
 fi

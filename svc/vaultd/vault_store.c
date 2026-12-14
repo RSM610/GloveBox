@@ -585,7 +585,7 @@ static bool run_ok(const vs_run_t *r)
 {
     uint32_t bits = 0;
     for (uint32_t d = 0; d < 8u * VS_RUN_DONE_BYTES; d++) {
-        if ((r->done[d / 8u] >> (d % 8u) & 1u) == 0u)
+        if (((unsigned)r->done[d / 8u] >> (d % 8u) & 1u) == 0u)
             continue;
         if (d == 0u || d > GB_MAX_DRIVERS)
             return false;

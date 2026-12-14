@@ -62,10 +62,12 @@ guest_stop "$VM"
 cp "$IMG" "$OUT/headunit-after-reset.img"
 host "$BIN/gbcarve/gbcarve" -l "$MARKERS" -n 3 "$OUT/headunit-after-reset.img"
 printf '%s\n' "$LAST" > "$OUT/gbcarve-headunit.txt"
-[ "$LAST_RC" = 1 ] && has "RESULT FOUND" && has "GBDEMO-NAV-A"
-check "gbcarve finds driver A's data on the disk after the factory reset" $?
-has "GBDEMO-PH-B"
-check "gbcarve finds driver B's contacts too" $?
+# A marker's own line, not its name: gbcarve also lists a marker it did
+# not find ("none  ...").
+[ "$LAST_RC" = 1 ] && has 'FOUND "GBDEMO-NAV-A" ascii' && has 'FOUND "GBDEMO-PH-A" ascii'
+check "gbcarve finds driver A's history and contacts on the disk after the factory reset" $?
+has 'FOUND "GBDEMO-NAV-B" ascii' && has 'FOUND "GBDEMO-PH-B" ascii'
+check "gbcarve finds driver B's history and contacts too" $?
 say "Deleting files does not erase them: the next owner, a repair shop or a"
 say "scrap yard can read both drivers' history and contacts off the disk."
 demo_end

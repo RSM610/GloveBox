@@ -83,7 +83,7 @@ The identity file is two lines: the device id as 32 lowercase hex digits, and th
 
 ## Rules the code follows
 
-- C11 everywhere, tests included. POSIX `sh` for the scripts, and Python 3 for the stage-1 policy review (`policy/stage1/`) and the demo's tamper step.
+- C11 everywhere, tests included, and POSIX `sh` for the scripts. Nothing else.
 - Fail closed: any error leaves vaults locked.
 - Signatures and hashes cover serialized bytes, never raw struct memory.
 - Every test carries its requirement ID; CI fails if a required ID has no passing test.

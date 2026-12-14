@@ -642,6 +642,14 @@ static void test_arguments(void)
         TEST_ASSERT_EQUAL_INT(GBV_USAGE, run(bad[i], k));
         assert_says("usage: gbverify");
     }
+    /* the message names the real problem */
+    const char *both[] = {"-u", "-f", fp_arg(), copy_path};
+    TEST_ASSERT_EQUAL_INT(GBV_USAGE, run(both, 4));
+    assert_says("(-f) or -u, not both");
+    const char *help[] = {"-h"};
+    TEST_ASSERT_EQUAL_INT(GBV_USAGE, run(help, 1));
+    assert_says("usage: gbverify");
+    TEST_ASSERT_NULL(strstr(out_text, "unknown option"));
     gbv_opts_t o;
     const char *good[] = {"gbverify", "-v", "-F", "-a", "A", "-s", "S", "-u", "L"};
     TEST_ASSERT_EQUAL_INT(0, gbv_parse(9, (char *const *)(uintptr_t)good, &o, stderr));

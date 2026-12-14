@@ -104,7 +104,8 @@ int gbc_parse(int argc, char *const argv[], gbc_opts_t *o, FILE *err)
             o->list = argv[++i];
         } else if (strcmp(a, "-r") == 0) {
             if (!parse_range(argv[++i], &o->from, &o->length))
-                return usage(err, "-r takes FROM:LENGTH, LENGTH not 0");
+                return usage(err, "-r takes FROM:LENGTH, two whole numbers with LENGTH not 0 and "
+                                  "FROM + LENGTH within 64 bits");
         } else if (strcmp(a, "-z") == 0) {
             uint64_t b = 0;
             if (!parse_u64(argv[++i], &b) || b < 512u || b > (1u << 20) || (b & (b - 1u)) != 0u)
@@ -115,6 +116,8 @@ int gbc_parse(int argc, char *const argv[], gbc_opts_t *o, FILE *err)
             if (!parse_u64(argv[++i], &n) || n > 100000u)
                 return usage(err, "-n takes 0 to 100000");
             o->max_offsets = (size_t)n;
+        } else if (strcmp(a, "-h") == 0) {
+            return usage(err, NULL);
         } else if (a[0] == '-' || o->image != NULL) {
             return usage(err, a[0] == '-' ? "unknown option" : "one image only");
         } else {

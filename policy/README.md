@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | `glovebox.secpol` | Hand-written: types, custom classes, each server path's channel type, who may connect to which channel, who holds which custom permission, sentryd's trace grants | all |
 | `glovebox-learned.secpol` | What secpolgenerate learned in stage 1, after the review below | all |
-| `glovebox-test-launch.secpol` | Lets the root shell start the Glovebox types with `on -T`; `test_t`'s rules and the named-FIFO rules the unit tests need | **test images only** |
+| `glovebox-test-launch.secpol` | Lets the root shell start the Glovebox types with `on -T`; the `test_t` type itself and all its rules (so the release policy has no such type), and the named-FIFO rules the unit tests need | **test images only** |
 | `sentry_baseline.conf` | sentryd's expected types (`-b`) | all |
 | `learn.sh` | Stage 1 run, on the target, in three phases (`provision`, `run`, `after`) with a reboot after the first two: the SLM-started stack through every scenario step, a handover and gbmaint's erase, SLM restarts, the attack apps | — |
 | `learn-host.sh` | Drives `learn.sh` from the host: copies it over, runs the phases, reboots, collects `/dev/secpolgenerate/policy` after each phase | — |
@@ -68,7 +68,12 @@ Kept:
 ## Relearn (Dec 10, results12)
 Stage 1 was run again after the sentryd, SLM and `gbctl audit-key` changes.
 - **secpolgenerate kept its state this time.** `learn-host.sh` stops it with SIGTERM, which is when it saves, then syncs and power-cycles the guest. A plain `shutdown` hangs on the open image once secpolgenerate has stopped. The state file grew from 7,263 to 8,505 bytes across the boots, so the last read (`policy-tests`) holds everything.
-- **The review is now `stage1/review.py`**, after `stage1/merge.py` has joined the reads of each boot into one. It applies the Dec 10 review below to that read and writes `glovebox-learned.secpol` whole. It also keeps `pipe`'s `signal:13` while leaving its FIFO grant to the test-launch file, and it adds `shutdown`'s grant.
+- **The review was scripted** for this relearn: the reads of each boot were joined into one, then the Dec 10 review below was applied to that read and `glovebox-learned.secpol` written whole. It also kept `pipe`'s `signal:13` while leaving its FIFO grant to the test-launch file, and added `shutdown`'s grant. The two helper scripts were Python, so they are not part of the submission (the code is C and `sh` only); the file they wrote is.
+- **Hand edits after the review**, the only differences between that output and `glovebox-learned.secpol`:
+  - auditd's `xprocess_query` gained 112, keyd's UID: keyd sends auditd records too, like vaultd (111), sentryd (114) and the UI (122), already in the list.
+  - qconn's rules, and SLM's right to start qconn and the crash dumper (`settypeid` and `channel_connect` to `qconn_t` and `dumper_t`), moved to `glovebox-test-launch.secpol`, so the release image grants `qconn_t` nothing and its SLM may start neither.
+  - sentryd's `signal` is `9,23,25` (SIGKILL for L3, SIGSTOP and SIGCONT for L2), not `9` alone.
+  - The platform servers (devb-eide, slogger2, io-sock, devc-ser8250, devc-pty, pci-server, random, pipe, mqueue, io-usb-otg, fsevmgr, dumper; qconn in the test-launch file) get `nonroot priority:20-40`, and slm `noinherit priority:20-30`, added at the end of the file. procnto runs with `-P 20s` (`image/apply.sh`): slm, io-sock, devb-eide and devc-ser8250 have threads above 19 of their own (30, 21, 21, 24, measured without the cap), and a server runs at its client's priority (priority inheritance), up to 40 for sentryd. Stage 1, run without that cap, could not see that any of them need it.
 - **Changes from results11:**
   - auditd's `xprocess_query` now includes 122, so it can answer `gbctl audit-key` from the UI.
   - The root shell's `vfs/mount-blk` is now learned, because the vault was mounted when stage 1 provisioned.

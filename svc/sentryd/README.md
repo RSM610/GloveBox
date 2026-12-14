@@ -22,7 +22,7 @@ The core sees only normalized inputs (`sentry_in_t`), introspection snapshots an
 | R05 vault admin by non-keyd | the same report with an admin subtype (`VAULT_CREATE` to `VAULT_HEARTBEAT`) in `aux[0]` and `GB_PATH_VAULT_ADMIN` in `aux[1]`, from any type but `keyd_t` or `sentryd_t` | CRITICAL | L4 + L3 on the culprit |
 | R06 unexpected process | create of a type not in the baseline (`start`, `app` or `service`) | MEDIUM | L1 |
 | R07 exec from untrusted path | ability `untrusted_exec` or `prot_exec`, denied | HIGH | L3 |
-| R09 component died | death of a `service` type | HIGH | L1 (SLM restarts it) |
+| R09 component died | death of a `service` type; its fifth death within a minute, SLM's restart limit (`-R 5/min`), adds a `RESTART_LIMIT` record | HIGH; CRITICAL for the limit | L1 (SLM restarts it); L4 at the limit, since SLM leaves it stopped after one more |
 | R10 probing burst | 5 denials from one process within 10 s (abilities, attaches, R04 and R05 reports) | HIGH | L3 |
 | R11 event flood | one type above F events/s for 2 s in a row (`auditd_t` and `sentryd_t` are not counted: their rate follows the logging rate) | HIGH | L2 on that type's top emitter if it is an app type; any other type is named only (L1) |
 | R12 drop gap | the drop counter changed | HIGH | L4, then (M9) every process started or ended in the gap, and L2 on the suspected flooder |
@@ -128,3 +128,7 @@ All three are required. F comes from the benchmark (tab 6); there is no built-in
 R08 (a crash, as reported by a Glovebox dump handler) was dropped together with that handler: QNX's own dumper is kept away from driver data by the policy instead (S4).
 
 R15 (login brute force) is in tab 6 but not in the tab 0 baseline, so it is not built; keyd's own back-off covers it.
+
+The record cap is per process and spares HIGH and above (`JUDGE.md`, "Limits"). There is no cap per type, and a child's events are not counted against the process that started it, so a process that is refused over and over (R10 records), or one that keeps starting short-lived children, can still add many records.
+
+An L2 stop is undone when its time is up, or, if sentryd ended first, by the SIGCONT to every app-type process when sentryd starts again. If sentryd stops for good (SLM's restart limit), an app it had stopped stays stopped.

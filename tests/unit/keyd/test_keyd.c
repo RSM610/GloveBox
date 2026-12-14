@@ -34,7 +34,9 @@ static struct {
     gb_driver_id_t op_driver[256];
     size_t nops;
     bool fail_lock;
-    bool unlock_lost; /* the vault opens, but keyd hears GB_EBUSY */
+    gb_driver_id_t fail_lock_of; /* this driver's lock alone fails */
+    bool create_busy;            /* vaultd busy: create answers GB_EBUSY, nothing made */
+    bool unlock_lost;            /* the vault opens, but keyd hears GB_EBUSY */
     bool fail_destroy;
     bool fail_destroy_all;
     uint64_t seq;
@@ -55,6 +57,8 @@ static gb_status_t fv_create(void *ctx, gb_driver_id_t d, const gb_key_t *vkey)
 {
     (void)ctx;
     op(OP_CREATE, d);
+    if (fv.create_busy)
+        return GB_EBUSY;
     if (fv.exists[d])
         return GB_EBUSY; /* as vaultd: a vault already exists */
     fv.keys[d] = *vkey;
@@ -83,7 +87,7 @@ static gb_status_t fv_lock(void *ctx, gb_driver_id_t d)
 {
     (void)ctx;
     op(OP_LOCK, d);
-    if (fv.fail_lock)
+    if (fv.fail_lock || (fv.fail_lock_of != 0u && fv.fail_lock_of == d))
         return GB_EBUSY;
     if (!fv.exists[d])
         return GB_ENOENT;
@@ -507,6 +511,36 @@ static void test_ignition_off_and_logout(void)
     TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, simple(GB_SUB_KEYD_IGNITION_OFF, 0));
 }
 
+/* SR-15: one vault's lock failing does not leave another open */
+static void test_lock_all_tries_every_vault(void)
+{
+    gb_driver_id_t owner = 0, second = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &owner, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &second, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(second, GB_WRAP_PHONE, "222222", "FOB-1", SHARE_B));
+    TEST_ASSERT_EQUAL_UINT32(second, fv.open);
+
+    fv.fail_lock_of = owner; /* driver 1's lock fails: driver 2's still happens */
+    fv.nops = 0;
+    const size_t before = count_events(EV_IGNITION_OFF);
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, simple(GB_SUB_KEYD_IGNITION_OFF, 0));
+    TEST_ASSERT_EQUAL_UINT32(0, fv.open);
+    TEST_ASSERT_EQUAL_INT(OP_LOCK, fv.ops[0]); /* the open vault first */
+    TEST_ASSERT_EQUAL_UINT32(second, fv.op_driver[0]);
+    size_t locks = 0;
+    for (size_t i = 0; i < fv.nops; i++)
+        locks += fv.ops[i] == OP_LOCK;
+    TEST_ASSERT_EQUAL_size_t(GB_MAX_DRIVERS, locks);                 /* every driver tried */
+    TEST_ASSERT_EQUAL_size_t(before, count_events(EV_IGNITION_OFF)); /* not claimed */
+
+    /* still owed: the next command locks every vault before anything else */
+    fv.fail_lock_of = 0;
+    fv.nops = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, simple(GB_SUB_KEYD_LIST, 0));
+    TEST_ASSERT_EQUAL_INT(OP_LOCK, fv.ops[0]);
+}
+
 /* The owner removes a driver: vault destroyed, both wrappers overwritten. */
 static void test_remove_driver(void)
 {
@@ -785,6 +819,21 @@ static void test_orphan_vault_cleared_on_enrol(void)
     TEST_ASSERT_EQUAL_UINT32(1, d);
     TEST_ASSERT_EQUAL_UINT32(1, rep.u.enrol_rep.is_owner);
     TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "222222", "FOB-1", SHARE_B));
+}
+
+/* vaultd busy at an enrolment with no vault there: GB_EBUSY, and no
+ * "vault destroyed" record or erase certificate for a vault never made */
+static void test_enrol_busy_vaultd_is_not_an_orphan(void)
+{
+    gb_driver_id_t d = 0;
+    fv.create_busy = true;
+    nevents = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_EBUSY, enrol("111111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_size_t(0, count_events(EV_ENROL));
+    TEST_ASSERT_EQUAL_UINT64(0, fv.seq); /* no erase certificate */
+    assert_all_slots_empty();
+    fv.create_busy = false;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
 }
 
 /* A first enrolment cut off between its slot write and its header write (a
@@ -1443,8 +1492,10 @@ int main(void)
     RUN_TEST(test_enrol_rules_and_list);
     RUN_TEST(test_first_enrol_rolls_back);
     RUN_TEST(test_orphan_vault_cleared_on_enrol);
+    RUN_TEST(test_enrol_busy_vaultd_is_not_an_orphan);
     RUN_TEST(test_interrupted_first_enrol_undone_at_start);
     RUN_TEST(test_ignition_off_and_logout);
+    RUN_TEST(test_lock_all_tries_every_vault);
     RUN_TEST(test_remove_driver);
     RUN_TEST(test_remove_corrupt_slot_and_retry);
     RUN_TEST(test_handover);

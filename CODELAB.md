@@ -193,7 +193,7 @@ GloveBox/demo/demo.sh -y vm-test vm-plain results       # or straight through (a
 
 ## Part 6 (optional): the release image
 
-The image a car would ship: keyd without the debug export, no attack apps, qconn never started, and `/data` mounted `noexec`. The scenarios are not run on it, because its root shell cannot act as the UI or an app. `release-check.sh` checks what it leaves out. It shares port 2222 with the other guests, so stop `vm-test` first.
+The image a car would ship: keyd without the debug export, no attack apps, neither qconn nor the crash dumper started, no test type in its policy, and `/data` mounted `noexec`. The scenarios are not run on it, because its root shell cannot act as the UI or an app. `release-check.sh` checks what it leaves out. It shares port 2222 with the other guests, so stop `vm-test` first.
 
 **1. The folder, its key and the configuration.** The binaries are Part 3's: the first two lines of its step 1 build the release keyd (the `DEBUG_EXPORT=1` keyd goes to a separate folder, and `apply.sh release` refuses a keyd that has the export).
 
@@ -235,3 +235,4 @@ It blanks the guest's two disks, boots it, checks that only auditd runs before p
 | `apply.sh`: "… has no local/ folder" | Make it first: `mkdir -p <folder>/local` (Part 3 step 2, Part 6 step 1). |
 | Only auditd runs on the guest | The car is not provisioned (fail closed). The demo provisions it; by hand, run `gb-provision.sh --yes` and reboot. |
 | gbconsole looks broken | Make the terminal at least 120×35. |
+| The guest starts but `start.sh` says "VM did not come up"; `<guest>/output/qemu.out` shows "Can't mount /boot, /system, /data" | QEMU adds a `parentCID=` line to `<guest>/output/disk-qemu.vmdk` on each start. After many starts the 512-byte descriptor cuts off its last line, `RW <sectors> FLAT "disk-qemu" 0`. Stop the guest, keep a copy of the file, and put back one `parentCID=ffffffff` line and that last line (`<sectors>` is the size of `output/disk-qemu` divided by 512). Rebuilding the image with `--clean` also resets it. |

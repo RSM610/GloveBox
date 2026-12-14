@@ -362,7 +362,7 @@ static void test_state_machine(void)
                 st = lockdown();
                 break;
             }
-            char msg[32];
+            char msg[48]; /* room for two ints at any value: gcc checks it */
             (void)snprintf(msg, sizeof msg, "state %d event %d", s, e);
             TEST_ASSERT_EQUAL_UINT32_MESSAGE(want[s][e].st, st, msg);
             TEST_ASSERT_EQUAL_INT_MESSAGE(want[s][e].next, probe(d), msg);
@@ -754,15 +754,19 @@ static void test_domain_start(void)
     TEST_ASSERT_FALSE(fdom.unlocked[3]);
 
     fdom.no_crypto = true;
+    fdom.unlocked[3] = true; /* a refused start still locks every domain first */
     nevents = 0;
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, restart());
     TEST_ASSERT_TRUE(vd.broken);
+    TEST_ASSERT_EQUAL_size_t(0, fdom_unlocked_count());
     TEST_ASSERT_EQUAL_size_t(1, count_events(EV_SELF_LOCK));
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, unlock(3));
     TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, create(8));
     fdom.no_crypto = false;
     fdom.key_size = 0;
+    fdom.unlocked[3] = true;
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, restart());
+    TEST_ASSERT_EQUAL_size_t(0, fdom_unlocked_count());
     fdom.key_size = GBC_KEY_MAX + 1u;
     TEST_ASSERT_EQUAL_UINT32(GB_EINVAL, restart());
     fdom.key_size = 32; /* another size the filesystem might take */

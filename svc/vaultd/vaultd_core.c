@@ -460,7 +460,7 @@ static gb_status_t do_destroy_all(vaultd_t *v, gb_erase_rep_t *r)
     for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++) {
         if (!v->exists[d] && !v->cert_owed[d])
             continue;
-        if ((v->run.done[d / 8u] >> (d % 8u) & 1u) != 0u) {
+        if (((unsigned)v->run.done[d / 8u] >> (d % 8u) & 1u) != 0u) {
             /* counted and signed already; its run-file save failed last
              * time: save again, then the marker goes */
             st = save_run(v);
@@ -829,6 +829,14 @@ gb_status_t vaultd_init(vaultd_t *v, const vaultd_env_t *env)
     v->env = *env;
     v->lockdown = true; /* every start: all locked, drivers log in again */
 
+    /* vaultd may have been restarted with a domain left unlocked: lock
+     * them all, before anything else can stop the start (a refused
+     * partition below still leaves every domain locked). A failure counts
+     * only for a vault's domain (below): one with no vault holds nothing. */
+    bool lock_failed[GB_MAX_DRIVERS + 1u];
+    for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++)
+        lock_failed[d] = env->domain.lock(env->domain.ctx, d) != GB_OK;
+
     /* No silent downgrade: a vault partition that cannot encrypt, or a
      * master key size this code cannot give, stops vaultd. */
     const size_t ks = env->domain.key_size(env->domain.ctx);
@@ -840,13 +848,6 @@ gb_status_t vaultd_init(vaultd_t *v, const vaultd_env_t *env)
         report(v, EV_SELF_LOCK, SEV_CRITICAL, 0, "vault partition without encryption: refused");
         return st;
     }
-    /* vaultd may have been restarted with a domain left unlocked: lock
-     * them all. A failure counts only for a vault's domain (below): one
-     * with no vault holds nothing, and what a lock of a missing domain
-     * answers is verify in spike. */
-    bool lock_failed[GB_MAX_DRIVERS + 1u];
-    for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++)
-        lock_failed[d] = env->domain.lock(env->domain.ctx, d) != GB_OK;
 
     st = vs_init(env->root);
     if (st == GB_OK)
@@ -860,7 +861,8 @@ gb_status_t vaultd_init(vaultd_t *v, const vaultd_env_t *env)
         if (!v->cert_owed[d])
             continue;
         st = vs_dead_empty(env->root, d);
-        if (st == GB_OK && v->run_active && (v->run.done[d / 8u] >> (d % 8u) & 1u) != 0u) {
+        if (st == GB_OK && v->run_active &&
+            ((unsigned)v->run.done[d / 8u] >> (d % 8u) & 1u) != 0u) {
             st = vs_dead_clear(env->root, d);
             v->cert_owed[d] = false;
         }

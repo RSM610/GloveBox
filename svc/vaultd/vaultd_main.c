@@ -346,6 +346,11 @@ int main(int argc, char **argv)
         return 2;
     }
     g_mnt = args.mnt;
+    /* A domain left unlocked by a crash is locked before any check below
+     * can stop the start (vaultd_init locks them all again and counts the
+     * failures); it needs only the mountpoint. */
+    for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++)
+        (void)dom_lock(NULL, d);
 
     static vaultd_env_t env;
     memset(&env, 0, sizeof env);

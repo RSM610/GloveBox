@@ -187,7 +187,8 @@ static bool has_history(const sentry_proc_t *p, uint64_t t)
         return false;
     const uint64_t newest =
         p->deny_ns[(p->deny_next + SENTRY_PROBE_COUNT - 1u) % SENTRY_PROBE_COUNT];
-    return t - newest < SENTRY_PROBE_WINDOW_NS;
+    /* a denial stamped after t (clock skew between inputs) is recent too */
+    return t < newest || t - newest < SENTRY_PROBE_WINDOW_NS;
 }
 
 /* The entry for (pid, type). A pid seen with another type is a new process
@@ -552,14 +553,38 @@ static void on_create(sentry_t *s, const sentry_in_t *in, uint64_t t)
               "type not in the baseline"); /* R06 */
 }
 
+/* R09's restart limit: true when this is the type's SENTRY_RESTART_LIMIT-th
+ * death within SENTRY_RESTART_WINDOW_NS. */
+static bool restart_limit(sentry_t *s, uint32_t i, uint64_t t)
+{
+    uint64_t *ring = s->svc_death_ns[i];
+    ring[s->svc_death_next[i]] = t;
+    s->svc_death_next[i] = (s->svc_death_next[i] + 1u) % SENTRY_RESTART_LIMIT;
+    if (s->svc_death_n[i] < SENTRY_RESTART_LIMIT)
+        s->svc_death_n[i]++;
+    /* the oldest kept death is the slot written next */
+    const uint64_t oldest = ring[s->svc_death_next[i]];
+    return s->svc_death_n[i] == SENTRY_RESTART_LIMIT && t - oldest < SENTRY_RESTART_WINDOW_NS;
+}
+
 static void on_death(sentry_t *s, const sentry_in_t *in, uint64_t t)
 {
     sentry_proc_t *p = proc_get(s, in->pid, in->sec_type, t);
     const sentry_baseline_t *b = &s->env.baseline;
-    if (in->sec_type[0] != '\0' && in_list(&b->service[0][0], b->n_service, in->sec_type))
+    uint32_t i = 0;
+    while (in->sec_type[0] != '\0' && i < b->n_service && strcmp(b->service[i], in->sec_type) != 0)
+        i++;
+    if (in->sec_type[0] != '\0' && i < b->n_service) {
         alert(s, p, EV_PROC_DEATH, SEV_HIGH, 9, SENTRY_L1_ALERT, t, in,
               "Glovebox service died"); /* R09: SLM restarts it */
-    else
+        if (restart_limit(s, i, t)) {
+            /* SLM gives up on the next death: without the service the car
+             * must not stay open (only apps are ever killed for it). */
+            alert(s, p, EV_RESTART_LIMIT, SEV_CRITICAL, 9, SENTRY_L4_LOCKDOWN, t, in,
+                  "5 deaths in a minute: SLM restarts it no more");
+            s->svc_death_n[i] = 0; /* once per limit, not on every death after */
+        }
+    } else
         alert(s, p, EV_PROC_DEATH, SEV_INFO, 0, SENTRY_L0_LOG, t, in, "ended");
     flush_cap(s, p);
     p->used = false; /* the pid may be reused */

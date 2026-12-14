@@ -112,9 +112,24 @@ snapshot() { # folder
 # keyd's debug export (test build only): the device secret and each wrapped
 # key, as a gbcarve list. An all-zero entry is an empty slot, not a secret
 # (it would match any zeroed disk), so it is left out.
+# keyd's debug list (test build) is in RAM on the car, so it never reaches a
+# disk the demo carves, and starts again at each boot: what it held is
+# merged into the host's copy, which only grows, as the list itself does.
 keyd_secrets() {
-    "$SSH" 'cat /data/glovebox/st-keyd/export.list' 2> /dev/null |
-        grep -v '^hex:\(00\)*$' > "$OUT/keyd-secrets.lst"
+    { cat "$OUT/keyd-secrets.lst" 2> /dev/null
+        "$SSH" 'cat /dev/shmem/gb-keyd-export.list' 2> /dev/null |
+            grep '^hex:' | grep -v '^hex:\(00\)*$'; } |
+        awk '!seen[$0]++' > "$OUT/keyd-secrets.tmp" && mv "$OUT/keyd-secrets.tmp" "$OUT/keyd-secrets.lst"
+}
+
+# The same secrets as hex text, each written as the bytes of that text (so
+# gbcarve names a match by its line and never prints it): a copy of the
+# list on a disk would show up here, where a search for the raw bytes
+# misses it.
+keyd_secrets_as_text() {
+    sed -n 's/^hex://p' "$OUT/keyd-secrets.lst" | while read -r h; do
+        printf 'hex:%s\n' "$(printf '%s' "$h" | od -An -tx1 | tr -d ' \n')"
+    done > "$OUT/keyd-secrets-text.lst"
 }
 
 reboot_car() {
@@ -151,6 +166,8 @@ fi
 
 # ------------------------------------------------------------------- setup
 chapter "A NEW CAR WITH GLOVEBOX"
+say "Every PIN, fob value, phone share and recovery code in this run is a throwaway"
+say "demo value, printed so the run can be followed and repeated."
 say "The same QNX 8 head unit, now with Glovebox: five services, each under its own"
 say "security type and user, started by SLM under a secure security policy."
 guest_start "$VM" || { echo "cannot start the guest in $VM" >&2; echo 2 > "$OUT/.status"; exit 2; }
@@ -232,12 +249,22 @@ say "Driver A lost their phone: they log in with the recovery code from enrolmen
 say "and pair a new phone. The old phone's share stops working."
 car "secrets $PIN_A $FOB $RC_A | ui gbctl login 1 recovery"
 check_has "driver A logged in with the recovery code" "wrapper=recovery result=ok"
+keyd_secrets
+cp "$OUT/keyd-secrets.lst" "$OUT/keyd-secrets-before.lst"
 car "secrets $SHARE_A2 | ui gbctl replace-phone"
 check_has "driver A's new phone replaced the lost one" "REPLACE_PHONE result=ok"
 car "ui gbctl logout 1; secrets $PIN_A $FOB $SHARE_A | ui gbctl login 1 phone"
 check_has "the lost phone no longer opens the vault (keyd refuses it)" "wrapper=phone result=ecrypto"
 car "signin 1 $PIN_A $FOB $SHARE_A2; nav navapp list; ui gbctl ignition-off"
 check_has "the new phone works, and A's data is all there" "count=3"
+say "The vault's encryption, as the filesystem reports it: each driver's folder is"
+say "an encryption domain of its own, and with the car off both are locked."
+# shellcheck disable=SC2016 # expands on the car
+car 'for d in 001 002; do echo "v/$d domain $(fsencrypt -p /data/vault/v/$d -c get)"; done; fsencrypt -p /data/vault -c query-all'
+check_has "driver A's folder is encryption domain 1" "v/001 domain 1"
+check_has "driver B's folder is encryption domain 2" "v/002 domain 2"
+has "1 LOCKED" && has "2 LOCKED"
+check "with the car off, both domains are locked" $?
 check_not "driver B's history is not visible to driver A" "GBDEMO-NAV-B"
 say ""
 say "The car is parked. Someone with the hardware copies its disks and searches them"
@@ -256,7 +283,16 @@ check_has "parked car: no driver data on the system disk (logs, state)" "RESULT 
 say "What does make the vaults readable is on the keystore disk: the device secret and"
 say "each driver's wrapped key. (TEST BUILD ONLY: keyd exported them so we can search.)"
 carve s2-keystore "$OUT/s2-parked/keystore.img" "$OUT/keyd-secrets.lst"
-check_has "parked car: the keys are on the keystore disk (what a handover must destroy)" "RESULT FOUND"
+# Every secret keyd has written is found but one: keyd's list only grows,
+# and the one missing must be from before the phone replacement, which
+# destroyed the lost phone's wrapper.
+miss=$(sed -n 's/^none  hex pattern on list line \([0-9]*\) .*/\1/p' "$OUT/gbcarve-s2-keystore.txt")
+old=0
+for l in $miss; do
+    grep -qxF "$(sed -n "${l}p" "$OUT/keyd-secrets.lst")" "$OUT/keyd-secrets-before.lst" && old=$((old + 1))
+done
+[ "$(printf '%s\n' "$miss" | grep -c .)" = 1 ] && [ $old = 1 ] && has "RESULT FOUND"
+check "parked car: every key keyd holds is on the keystore disk (what a handover must destroy); the one secret not found is the lost phone's wrapper, from before the replacement" $?
 carve s2-vault-keys "$OUT/s2-parked/vault.img" "$OUT/keyd-secrets.lst"
 check_has "parked car: none of keyd's stored secrets on the vault disk" "RESULT NONE"
 carve s2-system-keys "$SYSDISK" "$OUT/keyd-secrets.lst"
@@ -287,6 +323,12 @@ say "QNX's dumper writes a core file when a program crashes. For a downloaded ap
 say "that is allowed: here is one, holding 64 KiB of its own data, and its core."
 car 'untrusted crasher GBDEMO-APPMEM 64 1 segv; echo "crasher exit $?"; ls /data/var/dumper'
 check_has "the downloaded app crashed and was dumped (the control)" "crasher.core"
+# The carve's own control: the same search that must find nothing below
+# finds the downloaded app's memory in that core, on the same disk.
+"$SSH" sync > /dev/null 2>&1
+printf 'GBDEMO-APPMEM\n' > "$OUT/control.lst"
+carve s4-system-control "$SYSDISK" "$OUT/control.lst"
+check_has "gbcarve finds the downloaded app's memory in its core on the system disk (the search works there)" 'FOUND "GBDEMO-APPMEM" ascii'
 say "The navigation app is given driver data. The same crash under its identity:"
 car 'rm -f /data/var/dumper/*; nav crasher GBDEMO-CRASH 64 1 segv; echo "crasher exit $?"; sleep 2; ls /data/var/dumper | wc -l'
 check_has "the crash under the navigation app's identity happened" "crasher exit 139"
@@ -393,6 +435,9 @@ carve after-system "$SYSDISK" "$MARKERS"
 check_has "after handover: no driver data on the system disk" "RESULT NONE"
 carve after-system-keys "$SYSDISK" "$OUT/keyd-secrets.lst"
 check_has "after handover: none of the old keys on the system disk" "RESULT NONE"
+keyd_secrets_as_text
+carve after-system-keys-text "$SYSDISK" "$OUT/keyd-secrets-text.lst"
+check_has "after handover: none of the old keys on the system disk as hex text either" "RESULT NONE"
 say "The new owner enrols. The car is theirs, with nothing of the old drivers."
 car "secrets $PIN_N $FOB $SHARE_N | ui gbctl enrol --recovery-to-stdout | grep ^ENROL; signin 1 $PIN_N $FOB $SHARE_N; nav navapp list"
 check_has "the new owner enrols" "ENROL result=ok driver=1 owner=1"
@@ -401,7 +446,7 @@ frame 08-handover
 pause
 
 # ---------------------------------------------------------------------- S7
-chapter "S7: A COMPROMISED SERVICE CANNOT FORGE THE AUDIT LOG"
+chapter "S7: A COMPROMISED SERVICE CANNOT FORGE ANOTHER'S RECORDS"
 say "The audit log is the car's record of every security event. Suppose an"
 say "attacker gets a downloaded app running, or takes over a service. Can they"
 say "write a false record, or hide a real one? The spoofprobe tool tries, over"
@@ -457,10 +502,11 @@ check "the log shows vaultd took the trace-grab and canary lockdowns" $?
 check "the log has the erase certificates and the boot-time erase" $?
 # The flood rule (R11) counts every type, so a burst of the demo's own ssh
 # logins or root commands can be named in a HIGH FLOOD record; sentryd acts
-# (L2, L3) only on app types, and that is what is checked.
+# (L2, L3) only on app types, and that is what is checked: for any other
+# type it logs the action as "not taken".
 grep -E 'rule=R11' "$OUT/audit-records.txt" | grep -vE 'type="(untrusted_app_t|navapp_t|phonesync_t)"' |
     sed 's/^/   (named only) /'
-! grep -E 'detail="L[23] (throttle|kill)' "$OUT/audit-records.txt" |
+! grep -E 'detail="L[23] (throttle|kill) (done|failed|not needed)' "$OUT/audit-records.txt" |
     grep -qvE 'type="(untrusted_app_t|navapp_t|phonesync_t)"'
 check "sentryd throttled or killed only apps, never the demo's own shell or logins" $?
 ! grep -q 'GBDEMO' "$OUT/audit-records.txt"
@@ -469,7 +515,11 @@ check "the log holds no driver data" $?
 say ""
 say "Someone edits one record in a copy of the log to hide what happened:"
 cp "$OUT/audit.log" "$OUT/audit-tampered.log"
-python3 -c "import sys; f = open(sys.argv[1], 'r+b'); f.seek(40000); b = f.read(1); f.seek(40000); f.write(bytes([b[0] ^ 1]))" "$OUT/audit-tampered.log"
+# the low bit of the byte at offset 40000 flipped, in place
+b=$(od -An -tu1 -j 40000 -N 1 "$OUT/audit-tampered.log" | tr -d ' ')
+# shellcheck disable=SC2059 # the format is the octal escape of the new byte
+printf "\\$(printf '%03o' $((b ^ 1)))" |
+    dd of="$OUT/audit-tampered.log" bs=1 seek=40000 count=1 conv=notrunc 2> /dev/null
 host "$BIN/gbverify/gbverify" -f "$FP" "$OUT/audit-tampered.log"
 printf '%s\n' "$LAST" > "$OUT/gbverify-tampered.txt"
 [ "$LAST_RC" = 1 ] && has "FAULT"

@@ -6,7 +6,7 @@
 |---|---|
 | `checks.txt` | One PASS/FAIL line per check, in run order |
 | `transcript.txt` | Every command the demo ran on the car (`car#`) and on the host (`host$`), with its output |
-| `baseline/` | The plain head unit: its checks, transcript, and the carve of its disk after the factory reset (all four drivers' markers found, 10 matches in all) |
+| `baseline/` | The plain head unit: its checks, transcript, and the carve of its disk after the factory reset (all four markers of the two drivers found, 10 matches in all) |
 | `gbcarve-s2-*.txt` | The parked car's disks searched for the drivers' data (vault, system disk), for keyd's keys (keystore, vault, system disk), and the vault's nonzero blocks (`-nonzero`: the disk is not blank — these blocks are the encryption domain, ciphertext and filesystem metadata, with none of the markers that plaintext records would carry) |
 | `gbcarve-s4-*.txt` | The system disk searched after the crashes, for driver data and keyd's keys |
 | `gbcarve-after-*.txt` | The disks searched again after the handover erase, for the drivers' data and for the old keys |
@@ -38,5 +38,5 @@ It prints `OK 14098 records, seq 1 to 14098, key 7096…`. The fingerprint is th
 
 ## What was left out, and what was changed
 
-- **Left out:** the disk images (about 530 MB), the gbconsole feed folder, the tampered log copy (the demo changes byte 40000 of a copy of `audit.log`), keyd's test-build key list (the car's keys), and a launcher script with paths for one machine.
-- **Changed:** in the text files, the absolute path of the folder the run was made from is replaced with `<work>`. Paths relative to it, such as `results/s2-parked/vault.img` (the run's evidence folder), are left as they were. Nothing else was edited. `audit.log` is byte for byte what the car wrote.
+- **Left out:** the disk images (about 600 MB), the gbconsole feed folder, the tampered log copy (the demo changes byte 40000 of a copy of `audit.log`), keyd's test-build key list (the car's keys), and a launcher script with paths for one machine.
+- **Changed:** in the text files, the absolute path of the folder the run was made from is replaced with `<work>`. Paths relative to it, such as `<evidence folder>/s2-parked/vault.img`, are left as they were; the evidence folder had a different name in each run. Nothing else was edited. `audit.log` is byte for byte what the car wrote.

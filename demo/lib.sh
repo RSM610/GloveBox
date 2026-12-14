@@ -54,6 +54,19 @@ build_info() { # guest folder
             build/host-cc-none/host/gbverify/gbverify build/host-cc-none/host/gbcarve/gbcarve \
             build/host-cc-none/host/gbconsole/gbconsole 2> /dev/null) |
             sed 's/^/  /'
+        # The hardening each target binary was linked with (the .mk files
+        # ask for it explicitly), read back with the host's readelf.
+        echo "target binary hardening (readelf):"
+        for b in "$REPO"/build/qnx-x86_64/bin/* "$REPO"/build/qnx-x86_64-debug-export/bin/*; do
+            [ -f "$b" ] || continue
+            pie=no now=no relro=no ssp=no fort=no
+            readelf -h "$b" 2> /dev/null | grep -q 'Type: *DYN' && pie=yes
+            readelf -d "$b" 2> /dev/null | grep -q 'BIND_NOW' && now=yes
+            readelf -l "$b" 2> /dev/null | grep -q 'GNU_RELRO' && relro=yes
+            readelf -s "$b" 2> /dev/null | grep -q '__stack_chk_fail' && ssp=yes
+            readelf -s "$b" 2> /dev/null | grep -E '__[a-z0-9]+_chk\b' | grep -qv '__stack_chk' && fort=yes
+            echo "  ${b#"$REPO"/}: PIE $pie, RELRO $relro, BIND_NOW $now, stack protector $ssp, fortified calls $fort"
+        done
     } > "$OUT/build-info.txt"
 }
 

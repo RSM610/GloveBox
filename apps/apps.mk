@@ -25,12 +25,12 @@ WARN := -Wall -Wextra -Wpedantic -Wformat=2 -Wconversion -Wshadow -Wstrict-proto
 
 # -std=c11 turns off qcc's implicit _QNX_SOURCE, which <devctl.h>,
 # <sys/dispatch.h>, <sys/resmgr.h> and TraceEvent() need, so it is set here.
-CFLAGS := -Vgcc_nto$(ARCH) -std=c11 -D_QNX_SOURCE -O2 -g $(WARN) -D_FORTIFY_SOURCE=2 \
+CFLAGS := -Vgcc_nto$(ARCH) -std=c11 -D_QNX_SOURCE -O2 -g $(WARN) -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE \
           -Iinclude -Iapps/common -Iapps/malapp -Iapps/flooder -Iapps/crasher -Iapps/gbctl
 ifeq ($(ARCH),aarch64le)
 CFLAGS += -mbranch-protection=pac-ret+leaf
 endif
-LDFLAGS := -Vgcc_nto$(ARCH) -Wl,-z,defs
+LDFLAGS := -Vgcc_nto$(ARCH) -Wl,-z,defs -pie -Wl,-z,relro,-z,now
 
 # The vault and keyd client: wire codec, command table, request and reply
 # handling, and the devctl transport.

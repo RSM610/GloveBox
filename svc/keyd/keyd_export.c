@@ -92,20 +92,17 @@ static gb_status_t load(export_set_t *s, const char *path)
     return st;
 }
 
+/* Written in place: the list is kept in RAM (/dev/shmem, image/apply.sh),
+ * where QNX has neither fsync nor rename, so that it never reaches a disk
+ * the demo searches. The demo reads it only between commands. */
 static gb_status_t store(const export_set_t *s, const char *path)
 {
-    char tmp[1024];
-    const int w = snprintf(tmp, sizeof tmp, "%s.new", path);
-    if (w <= 0 || (size_t)w >= sizeof tmp)
-        return GB_EINVAL;
-    (void)unlink(tmp);
-    const int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, S_IRUSR | S_IWUSR);
+    const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, S_IRUSR | S_IWUSR);
     if (fd < 0)
         return GB_EBUSY;
     FILE *f = fdopen(fd, "w");
     if (f == NULL) {
         (void)close(fd);
-        (void)unlink(tmp);
         return GB_EBUSY;
     }
     (void)fprintf(f, "%s\n# device secret and wrappers (gbcarve list, scenario S2)\n",
@@ -114,12 +111,8 @@ static gb_status_t store(const export_set_t *s, const char *path)
         (void)fprintf(f, "%s\n", s->line[i]);
     if (s->dropped != 0u)
         (void)fprintf(f, "# %lu more not kept (limit %u)\n", s->dropped, KEYD_EXPORT_MAX);
-    const bool ok = fflush(f) == 0 && fsync(fd) == 0 && !ferror(f);
-    if (fclose(f) != 0 || !ok || rename(tmp, path) != 0) {
-        (void)unlink(tmp);
-        return GB_EBUSY;
-    }
-    return GB_OK;
+    const bool ok = fflush(f) == 0 && !ferror(f);
+    return fclose(f) == 0 && ok ? GB_OK : GB_EBUSY;
 }
 
 gb_status_t keyd_export(const ks_backend_t *ks, const char *path)
