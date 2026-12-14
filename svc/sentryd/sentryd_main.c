@@ -118,8 +118,9 @@ static bool g_inq_kick; /* g_inq_lock: T3 asks T4 for a drop reading */
 static sentry_pidmap_t g_pids; /* g_pid_lock */
 static pthread_mutex_t g_pid_lock = PTHREAD_MUTEX_INITIALIZER;
 
-/* libsecpol's name lookups: called from several threads, and the docs do
- * not say they are thread-safe, so they are serialized. */
+/* libsecpol's lookups and the canary's permission check: called from
+ * several threads, and the docs do not say they are thread-safe, so they
+ * are serialized. A leaf lock: nothing else is taken while it is held. */
 static pthread_mutex_t g_secpol_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static uint64_t g_cps;    /* ClockCycles() per second */
@@ -707,7 +708,9 @@ static gb_status_t canary_gate(void *ctx, uint8_t sub)
 {
     (void)sub;
     resmgr_context_t *ctp = ctx;
+    lock(&g_secpol_lock); /* libsecpol is serialized, as in type_name() */
     const int r = secpol_check_permission(&ctp->info, g_self_type, g_tick_perm);
+    unlock(&g_secpol_lock);
     /* The check just made the canary event: flush now, so it reaches T1
      * at once instead of at libsecpolev's next periodic flush (S2 round 3
      * measured up to 277 ms under load with a 50 ms flush). */
@@ -863,6 +866,15 @@ int main(int argc, char **argv)
      * caller has a type, so stop rather than run blind. */
     if (secpol_open(NULL, SECPOL_USE_AS_DEFAULT) == NULL)
         fatal("secpol_open", errno != 0 ? errno : ENOENT);
+    /* -B is a test option (S6: too few buffers on purpose). Only a test
+     * image's policy has the test type (policy/glovebox-test-launch.secpol),
+     * so on a release image -B is refused rather than taken. */
+    if (args.buffers != 0u && secpol_get_type_id(NULL, SENTRY_TEST_TYPE) == SECPOL_INVALID_TYPE) {
+        (void)fputs("sentryd: -B is for test images only (the policy has no " SENTRY_TEST_TYPE
+                    ")\n",
+                    stderr);
+        return 2;
+    }
     if (args.buffers != 0u) {
         g_buffers = args.buffers;
         (void)fprintf(stderr,

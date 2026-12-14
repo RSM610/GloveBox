@@ -108,6 +108,7 @@ _Static_assert((uint64_t)SENTRY_SECPOLEV_FLUSH_MS * 1000000u <
 #define SENTRY_TYPE_AUDITD    "auditd_t"
 #define SENTRY_TYPE_CANARY    "canaryd_t"
 #define SENTRY_TYPE_UNTRUSTED "untrusted_app_t"
+#define SENTRY_TEST_TYPE      "test_t" /* only in a test image's policy */
 #define SENTRY_ABILITY_TRACE  "trace"
 #define SENTRY_ABILITY_UEXEC  "untrusted_exec"
 #define SENTRY_ABILITY_PEXEC  "prot_exec"

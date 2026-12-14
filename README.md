@@ -39,7 +39,7 @@ gbmaint -k <keystore partition> -V <vault partition> -m <vault mountpoint> -i <i
         -n <note file> [-M <mkqnx6fs>]
 ```
 
-`keyd -X` exists only in test builds (`keyd.mk DEBUG_EXPORT=1`), and `sentryd -B` is for testing only. The exact arguments the image uses are in `image/snippets/slm.custom`.
+`keyd -X` exists only in test builds (`keyd.mk DEBUG_EXPORT=1`), and `sentryd -B` is for testing only: sentryd refuses it when the policy has no `test_t` type, as on the release image. The exact arguments the image uses are in `image/snippets/slm.custom`.
 
 The identity file is two lines: the device id as 32 lowercase hex digits, and the keystore epoch in decimal. keyd and vaultd both refuse to start without it, and keyd also when its keystore's epoch differs.
 

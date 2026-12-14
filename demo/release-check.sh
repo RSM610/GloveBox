@@ -98,6 +98,10 @@ car 'pidin -f an | grep -c -e qconn -e dumper'
 check "no remote debug agent (qconn) and no crash dumper run" $?
 car 'secpol -t test_t > /dev/null 2>&1; echo "test_t lookup exit $?"'
 check_has "the policy has no test type (test_t)" "test_t lookup exit 1"
+# The baseline path does not exist, so sentryd stops either way: refused -B
+# here, or (if -B were taken) at the baseline. It never starts monitoring.
+car 'sentryd -b /nonexistent -s /tmp/rc-sentry -f 200 -B 2 2>&1; echo "exit $?"'
+check_has "sentryd refuses the test option -B (too few event buffers)" "-B is for test images only"
 # shellcheck disable=SC2016 # expands on the car
 car 'pidin -f a_n | awk "NR > 1 && \$1 != 1 && \$2 == \"-\""; echo "listed"'
 [ "$LAST" = listed ]

@@ -966,6 +966,60 @@ static void test_corrupt_keystore_fails_closed(void)
     TEST_ASSERT_EQUAL_size_t(0, fv.nops); /* vaultd never asked for anything else */
 }
 
+/* UT-M4-04: a keystore keyd cannot read still has every vault locked first */
+static void test_corrupt_keystore_locks_every_vault(void)
+{
+    gb_driver_id_t d = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &d, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(d, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(d, fv.open);
+    flip_both(0, 30);
+    fv.nops = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_ECRYPTO, restart());
+    TEST_ASSERT_EQUAL_UINT32(0, fv.open); /* the vault left open is shut */
+    bool locked[GB_MAX_DRIVERS + 1] = {false};
+    for (size_t i = 0; i < fv.nops; i++)
+        if (fv.ops[i] == OP_LOCK)
+            locked[fv.op_driver[i]] = true;
+    for (gb_driver_id_t x = 1; x <= GB_MAX_DRIVERS; x++)
+        TEST_ASSERT_TRUE(locked[x]);
+}
+
+/* UT-M4-04: a keystore of another epoch than the identity's: nothing is written */
+static void test_epoch_mismatch_writes_nothing(void)
+{
+    gb_driver_id_t owner = 0, second = 0;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("111111", SHARE_A, &owner, NULL));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, login(owner, GB_WRAP_PHONE, "111111", "FOB-1", SHARE_A));
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, enrol("222222", SHARE_B, &second, NULL));
+    fail_writes((int)second, 0); /* the handover stops at HANDOVER_STARTED */
+    TEST_ASSERT_EQUAL_UINT32(GB_EFULL, owner_cmd(GB_SUB_KEYD_HANDOVER, 0, "111111", SHARE_A));
+    fail_writes(-1, 0);
+    env.epoch = 2; /* the keystore is epoch 1 */
+    TEST_ASSERT_EQUAL_UINT32(GB_EVERSION, restart());
+    TEST_ASSERT_TRUE(kd.broken);
+    ks_header_t h;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_header(&env.ks, &h));
+    TEST_ASSERT_EQUAL_UINT32(KS_HANDOVER_STARTED, h.state); /* not resumed */
+    ks_driver_t r;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_driver(&env.ks, second, &r));
+    TEST_ASSERT_TRUE(r.enrolled); /* not erased */
+    ks_driver_wipe(&r);
+    /* the right epoch resumes it */
+    env.epoch = 1;
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, restart());
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_load_header(&env.ks, &h));
+    TEST_ASSERT_EQUAL_UINT32(KS_ERASE_PENDING, h.state);
+    /* a blank keystore beside an identity past epoch 1: no new header */
+    TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_erase_slot(&env.ks, 0));
+    for (gb_driver_id_t x = 1; x <= GB_MAX_DRIVERS; x++)
+        TEST_ASSERT_EQUAL_UINT32(GB_OK, ks_erase_slot(&env.ks, x));
+    env.epoch = 2;
+    TEST_ASSERT_EQUAL_UINT32(GB_EVERSION, restart());
+    TEST_ASSERT_EQUAL_UINT32(GB_ENOENT, ks_load_header(&env.ks, &h));
+    env.epoch = 0;
+}
+
 /* An all-zero header beside enrolled drivers is not a first boot: keyd must
  * not mint a new device secret and hand ownership to the next enrolment. */
 static void test_zero_header_with_drivers_fails_closed(void)
@@ -1505,6 +1559,8 @@ int main(void)
     RUN_TEST(test_handover_header_write_fails_live_retry);
     RUN_TEST(test_torn_slot_write_survived);
     RUN_TEST(test_corrupt_keystore_fails_closed);
+    RUN_TEST(test_corrupt_keystore_locks_every_vault);
+    RUN_TEST(test_epoch_mismatch_writes_nothing);
     RUN_TEST(test_zero_header_with_drivers_fails_closed);
     RUN_TEST(test_keystore_file_rules);
     RUN_TEST(test_restart_locks_every_vault);

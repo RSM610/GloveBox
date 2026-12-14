@@ -181,6 +181,13 @@ gb_status_t keyd_init(keyd_t *k, const keyd_env_t *env)
     memset(k, 0, sizeof *k);
     k->env = *env;
 
+    /* vaultd may still have a vault open from before this start. Locked
+     * before anything else, so even a keystore keyd cannot read leaves no
+     * vault open; if vaultd cannot be reached now, keyd_handle retries
+     * before every command. */
+    k->lock_owed = true;
+    (void)lock_all(k);
+
     gb_status_t st = ks_load_header(&k->env.ks, &k->hdr);
     if (st == GB_ENOENT) { /* first boot, or first start after the erase step */
         /* Both leave every driver slot zero. A zero header beside a used
@@ -194,6 +201,11 @@ gb_status_t keyd_init(keyd_t *k, const keyd_env_t *env)
             ks_driver_wipe(&r);
         }
     }
+    /* A new keystore is epoch 1, as a newly provisioned identity is. Any
+     * other identity epoch means the erase step did not finish: nothing
+     * is written (keyd_main stops). */
+    if (st == GB_ENOENT && k->env.epoch > 1u)
+        st = GB_EVERSION;
     if (st == GB_ENOENT) {
         k->hdr.epoch = 1;
         k->hdr.state = KS_NORMAL;
@@ -202,16 +214,16 @@ gb_status_t keyd_init(keyd_t *k, const keyd_env_t *env)
         if (st == GB_OK)
             st = store_header(k);
     }
+    /* The keystore must be the identity file's epoch (vaultd puts that one
+     * in erase certificates), checked before a handover is resumed or an
+     * enrolment cleaned up, which write the keystore. */
+    if (st == GB_OK && k->env.epoch != 0u && k->hdr.epoch != k->env.epoch)
+        st = GB_EVERSION;
     if (st != GB_OK) {
         k->broken = true; /* fail closed: no logins on an unreadable keystore */
         ks_header_wipe(&k->hdr);
         return st;
     }
-
-    /* vaultd may still have a vault open from before this start. If it
-     * cannot be reached now, keyd_handle retries before every command. */
-    k->lock_owed = true;
-    (void)lock_all(k);
 
     if (k->hdr.state == KS_HANDOVER_STARTED) {
         st = finish_handover(k, NULL);

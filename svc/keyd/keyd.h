@@ -50,6 +50,7 @@ typedef struct {
     void *clock_ctx;
     gbc_scrypt_params_t scrypt;
     uint32_t vkey_len; /* 32 (S1, Dec 7): vaultd derives the domain and record keys from it */
+    uint32_t epoch;    /* the identity file's epoch; 0: not checked */
 } keyd_env_t;
 
 /* Not thread-safe: the resource manager serializes every call on one
@@ -79,9 +80,10 @@ typedef struct {
     } session;
 } keyd_t;
 
-/* Load or create the keystore header, resume an interrupted handover,
- * restore lockouts (a restart never shortens one) and lock every enrolled
- * vault (lock_owed until vaultd has confirmed it). */
+/* Lock every vault first (lock_owed until vaultd has confirmed it), then
+ * load or create the keystore header, check it is env->epoch (GB_EVERSION,
+ * nothing written, if not), resume an interrupted handover and restore
+ * lockouts (a restart never shortens one). */
 gb_status_t keyd_init(keyd_t *k, const keyd_env_t *env);
 
 /* Step 6 for every keyd command. req is a validated request for `sub`; rep

@@ -114,6 +114,16 @@ static gb_status_t v_lock(void *ctx, gb_driver_id_t d)
     return vault_call(GB_SUB_VAULT_LOCK, &req, NULL);
 }
 
+/* A start that stops before keyd_init (which locks every vault itself)
+ * still locks them: vaultd may have one open from before this start. */
+static void lock_every_vault(void)
+{
+    gbq_lock(&g_core_lock);
+    for (gb_driver_id_t d = 1; d <= GB_MAX_DRIVERS; d++)
+        (void)v_lock(NULL, d);
+    gbq_unlock(&g_core_lock);
+}
+
 static gb_status_t v_destroy(void *ctx, gb_driver_id_t d, gb_erase_rep_t *rep)
 {
     (void)ctx;
@@ -226,12 +236,14 @@ int main(int argc, char **argv)
     if (st != GB_OK) {
         (void)fprintf(stderr, "keyd: identity %s refused (status %u)\n", args.identity,
                       (unsigned)st);
+        lock_every_vault();
         return 1;
     }
     st = gbsvc_count_next(args.state, "boot", &boot);
     if (st != GB_OK) {
         (void)fprintf(stderr, "keyd: boot counter in %s refused (status %u)\n", args.state,
                       (unsigned)st);
+        lock_every_vault();
         return 1;
     }
     static ks_file_t ks;
@@ -239,6 +251,7 @@ int main(int argc, char **argv)
     if (st != GB_OK) {
         (void)fprintf(stderr, "keyd: keystore %s refused (status %u)\n", args.keystore,
                       (unsigned)st);
+        lock_every_vault();
         return 1;
     }
 
@@ -253,6 +266,10 @@ int main(int argc, char **argv)
     env.now_s = now_s;
     env.scrypt = GBC_SCRYPT_DEFAULT;
     env.vkey_len = GBC_KEY_LEN;
+    /* The epoch in erase certificates (vaultd reads the identity file) must
+     * be the keystore's: keyd_init refuses any other (GB_EVERSION) before it
+     * writes anything, and keyd stops rather than certify the wrong one. */
+    env.epoch = epoch;
     gbq_lock(&g_core_lock);
     st = keyd_init(&g_core, &env); /* every vault locked first */
 #ifdef GB_DEBUG_EXPORT
@@ -261,15 +278,10 @@ int main(int argc, char **argv)
         (void)fprintf(stderr, "keyd: %s; exporting to %s\n", KEYD_EXPORT_BANNER + 2, g_export);
 #endif
     debug_export();
-    /* The epoch in erase certificates (vaultd reads the identity file)
-     * must be the keystore's: a mismatch means the boot-time erase step
-     * did not finish, and keyd stops rather than certify the wrong one. A
-     * damaged keystore refuses everything anyway. */
-    const bool epoch_bad = st == GB_OK && !g_core.broken && g_core.hdr.epoch != epoch;
     gbq_unlock(&g_core_lock);
-    if (st != GB_OK || epoch_bad) {
-        (void)fprintf(stderr, "keyd: start refused (status %u, keystore epoch %s)\n", (unsigned)st,
-                      epoch_bad ? "not the identity file's" : "ok");
+    if (st != GB_OK) {
+        (void)fprintf(stderr, "keyd: start refused (status %u%s)\n", (unsigned)st,
+                      st == GB_EVERSION ? ", keystore epoch not the identity file's" : "");
         gbq_lock(&g_core_lock);
         keyd_shutdown(&g_core);
         gbq_reports_drain(&g_reports, KEYD_DRAIN_NS);
