@@ -1,0 +1,26 @@
+{
+  "environment": "web",
+  "format": "html",
+  "prefix": "https://storage.googleapis.com",
+  "updated": "2026-12-15T00:55:52+05:00",
+  "id": "glovebox",
+  "duration": 41,
+  "title": "Glovebox: build it and run the demo on QNX 8.0",
+  "authors": "Syed Areeb Zaheer, Rida Shahid Malik",
+  "summary": "Build Glovebox on QNX 8.0, run the demo on QEMU, and check the evidence yourself",
+  "source": "codelab/glovebox.md",
+  "theme": "",
+  "status": [
+    "published"
+  ],
+  "category": [
+    "qnx",
+    "automotive",
+    "security"
+  ],
+  "tags": [
+    "web"
+  ],
+  "feedback": "https://github.com/RSM610/GloveBox/issues",
+  "url": "glovebox"
+}

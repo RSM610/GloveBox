@@ -1,5 +1,7 @@
 # Codelab: build Glovebox and run the demo yourself
 
+The same guide, step by step in the browser: <https://rsm610.github.io/GloveBox/glovebox/> (its source is `codelab/glovebox.md`, exported with Google's `claat` into `docs/glovebox/`).
+
 This takes you from a fresh clone to the full demo on two QEMU guests:
 
 - Part 1 needs nothing but Linux: build, test and check the saved evidence (about 6 minutes with the optional extras). The demo in Part 5 needs Part 1's host tools, so do Part 1 first.
