@@ -1,7 +1,7 @@
- GLOVEBOX  VERIFIED 2232 records, seq 1-2232, auditd boot 1   key 709635b0020bde42... pinned
+ GLOVEBOX  VERIFIED 2433 records, seq 1-2433, auditd boot 1   key fde0674a64ca33c1... pinned
 +- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
 | State     locked, no driver logged in                                   || Live      HEALTHY, 0 s ago                                              |
-| Owner     none seen in this log                                         ||           lockdown off  alerts 1  canary 19.1s  drops 0                 |
+| Owner     none seen in this log                                         ||           lockdown off  alerts 2  canary 19.1s  drops 0                 |
 | Enrolled  none                                                          || From log  HEALTHY                                                       |
 | Failed    0 logins this boot (0 in the log)                             ||                   this boot  whole log                                  |
 | Erase     none in this log                                              || Lost/gaps               0/0        0/0                                  |
@@ -10,14 +10,14 @@
 |                                                                         || L4 lockdowns              0          0                                  |
 |                                                                         || Restart limits            0          0                                  |
 +-------------------------------------------------------------------------++-------------------------------------------------------------------------+
-+- Timeline (worth reading) -------------------------------------------------------------++- Alerts (0 this boot, 0 in the log) ---------------------+
-|      1     1.3s INFO     GENESIS           auditd  auditd[auditd_t]: audit signing key || no alerts                                                |
-| ---- boot 1 -------------------------------------------------------------------------- ||                                                          |
-|      2     1.3s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 1, af ||                                                          |
-|      3     1.4s INFO     SELF_LOCK         vaultd  start: every vault locked until the ||                                                          |
-|    538     6.6s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per ||                                                          |
-|                                                                                        ||                                                          |
-|                                                                                        ||                                                          |
++- Timeline (worth reading) -------------------------------------------------------------++- Alerts (2 this boot, 2 in the log) ---------------------+
+|      1     1.2s INFO     GENESIS           auditd  auditd[auditd_t]: audit signing key || 1626 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+| ---- boot 1 -------------------------------------------------------------------------- || 2347 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|      2     1.2s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 1, af ||                                                          |
+|      3     1.5s INFO     SELF_LOCK         vaultd  start: every vault locked until the ||                                                          |
+|    616     6.6s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per ||                                                          |
+|   1626    10.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e ||                                                          |
+|   2347    17.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e ||                                                          |
 |                                                                                        ||                                                          |
 |                                                                                        ||                                                          |
 |                                                                                        ||                                                          |
@@ -37,4 +37,4 @@
 |                                                                                        ||                                                          |
 |                                                                                        ||                                                          |
 +----------------------------------------------------------------------------------------++----------------------------------------------------------+
- q quit   a show every record   timeline: 2228 routine records hidden
+ q quit   a show every record   timeline: 2427 routine records hidden

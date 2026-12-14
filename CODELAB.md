@@ -31,11 +31,11 @@ make -f host.mk coverage                                    # line coverage, gat
 **Check the saved demo run.** `evidence/demo-run/` is a real run of the demo. Verify its audit log against the key fingerprint the car reported:
 
 ```sh
-FP=709635b0020bde424262c33bd0f2e919518890e7e5d6c9f7d514a0a44694fc66
+FP=fde0674a64ca33c1e122829b6e1e34eb09096b51d6a9f0cfaa84b8ef778067c7
 build/host-cc-none/host/gbverify/gbverify -f $FP evidence/demo-run/audit.log
 ```
 
-It prints `OK 14098 records, seq 1 to 14098, …`. Now change one byte of a copy and check again:
+It prints `OK 19846 records, seq 1 to 19846, …`. Now change one byte of a copy and check again:
 
 ```sh
 cp evidence/demo-run/audit.log changed.log
@@ -182,7 +182,7 @@ GloveBox/demo/demo.sh -y vm-test vm-plain results       # or straight through (a
 
 **Watch it live.** Once the car is up, the demo prints a command like `results/console.sh`. Run it in a second terminal (at least 120×35) to watch gbconsole follow the car. Start it from `<work>`, as the demo was: its paths are relative to that folder. It shows logins, alerts, lockdowns and the erase as they happen.
 
-**When it ends**, it prints `ALL 84 CHECKS PASSED` (or what failed) and leaves the evidence in `results/`:
+**When it ends**, it prints `ALL 89 CHECKS PASSED` (or what failed) and leaves the evidence in `results/`:
 
 - `checks.txt` and `transcript.txt`: every check, and every command with its output
 - `gbcarve-*.txt`: each disk search
@@ -222,7 +222,7 @@ Add `start.sh` and `ssh.sh` from Part 2, with the same disks as `vm-test` (`DISK
 GloveBox/demo/release-check.sh -y vm-release release-results
 ```
 
-It blanks the guest's two disks, boots it, checks that only auditd runs before provisioning, provisions it and reboots. Then it checks what is missing and what root cannot do, verifies the audit log, and stops the guest. It ends with `ALL 19 CHECKS PASSED`, and `release-results/` holds the transcript and the log.
+It blanks the guest's two disks, boots it, checks that only auditd runs before provisioning, provisions it and reboots. Then it checks what is missing and what root cannot do, verifies the audit log, and stops the guest. It ends with `ALL 25 CHECKS PASSED`, and `release-results/` holds the transcript and the log.
 
 ## If something goes wrong
 

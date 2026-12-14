@@ -4,7 +4,13 @@ PASS before provisioning: keyd does not start
 PASS provisioning finished
 PASS after provisioning: all five services run under their own types
 PASS the vault is mounted (gb-mount mounts it only with encryption on)
-PASS no remote debug agent (qconn) runs
+PASS procnto runs with -P 20s
+PASS the root shell asks for priority 30 and gets 19
+PASS sentryd's reader thread runs at 40 (FIFO)
+PASS no remote debug agent (qconn) and no crash dumper run
+PASS the policy has no test type (test_t)
+PASS sentryd refuses the test option -B (too few event buffers)
+PASS every process but procnto has a policy type
 PASS no policy learning device
 PASS the benign app is there (the search works)
 PASS none of the attack apps, nor fsencrypt

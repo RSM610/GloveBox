@@ -1,0 +1,8 @@
+image "<work>/vm-test/output/disk-qemu", bytes 0 to 632631808 (632631808 bytes)
+none  hex pattern on list line 1 (64 bytes)
+none  hex pattern on list line 2 (120 bytes)
+none  hex pattern on list line 3 (120 bytes)
+none  hex pattern on list line 4 (120 bytes)
+none  hex pattern on list line 5 (120 bytes)
+none  hex pattern on list line 6 (120 bytes)
+RESULT NONE: nothing found

@@ -1,0 +1,5 @@
+image "<work>/vm-test/output/disk-qemu", bytes 0 to 632631808 (632631808 bytes)
+FOUND "GBDEMO-APPMEM" ascii: 4682 at 231129100, 231215632, 231215646, and 4679 more
+none  "GBDEMO-APPMEM" utf-16le
+none  "GBDEMO-APPMEM" utf-16be
+RESULT FOUND: 4682 matches

@@ -1,40 +1,40 @@
- GLOVEBOX  VERIFIED 5839 records, seq 1-5839, auditd boot 1   key 709635b0020bde42... pinned
+ GLOVEBOX  VERIFIED 7934 records, seq 1-7934, auditd boot 1   key fde0674a64ca33c1... pinned
 +- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
-| State     OPEN for driver 1                                             || Live      HEALTHY, 1 s ago                                              |
-| Owner     driver 1                                                      ||           lockdown off  alerts 2  canary 75.1s  drops 0                 |
+| State     OPEN for driver 1                                             || Live      HEALTHY, 2 s ago                                              |
+| Owner     driver 1                                                      ||           lockdown off  alerts 8  canary 113.1s  drops 0                |
 | Enrolled  2 drivers (1 2)                                               || From log  HEALTHY                                                       |
 | Failed    2 logins this boot (2 in the log)                             ||                   this boot  whole log                                  |
 | Erase     none in this log                                              || Lost/gaps               0/0        0/0                                  |
-| Last      5749 HIGH VAULT_ACCESS_DENIED R04 malapp[untrusted_app_t]: un || Canary misses             0          0                                  |
+| Last      7839 HIGH VAULT_ACCESS_DENIED R04 malapp[untrusted_app_t]: un || Canary misses             0          0                                  |
 |                                                                         || L3 kills                  1          1                                  |
 |                                                                         || L4 lockdowns              0          0                                  |
 |                                                                         || Restart limits            0          0                                  |
 +-------------------------------------------------------------------------++-------------------------------------------------------------------------+
-+- Timeline (worth reading) -------------------------------------------------------------++- Alerts (3 this boot, 3 in the log) ---------------------+
-|      1     1.3s INFO     GENESIS           auditd  auditd[auditd_t]: audit signing key || 2259 HIGH FLOOD R11 [ssh_t]: over 200 events/s for 2 s ( |
-| ---- boot 1 -------------------------------------------------------------------------- || 5749 HIGH VAULT_ACCESS_DENIED R04 malapp[untrusted_app_t |
-|      2     1.3s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 1, af || 5750 HIGH RESPONSE R04 malapp[untrusted_app_t]: L3 kill  |
-|      3     1.4s INFO     SELF_LOCK         vaultd  start: every vault locked until the ||                                                          |
-|    538     6.6s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per ||                                                          |
-|   2259    18.6s HIGH     FLOOD             sentryd [ssh_t] pid 856097: over 200 events ||                                                          |
-|   2440    22.0s LOW      ENROL             keyd    gbctl[ui_t] pid 913446: owner       ||                                                          |
-|   2625    23.5s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 970791: phone       ||                                                          |
-|   2626    23.5s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 213012: cleared by ||                                                          |
-|   3077    26.2s LOW      ENROL             keyd    gbctl[ui_t] pid 1105960: driver     ||                                                          |
-|   3302    27.7s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1183782: phone      ||                                                          |
-|   3972    31.3s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1384486: phone wrap ||                                                          |
-|   4165    35.1s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1441830: recovery c ||                                                          |
-|   4349    36.5s MEDIUM   WRAPPER_REPLACED  keyd    gbctl[ui_t] pid 1499175: phone wrap ||                                                          |
-|   4570    37.9s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1568807: phone wrap ||                                                          |
-|   4749    39.3s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1626150: phone      ||                                                          |
-|   4755    39.3s INFO     IGNITION_OFF      keyd    gbctl[ui_t] pid 1667107: every vaul ||                                                          |
-|   5453    72.6s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1781799: phone      ||                                                          |
-|   5664    73.8s MEDIUM   SECPOL_DENY       sentryd bin/sh[untrusted_app_t] pid 1855523 ||                                                          |
-|   5749    74.9s HIGH     VAULT_ACCESS_DENIED vaultd  malapp[untrusted_app_t] pid 19046 ||                                                          |
-|   5750    74.9s HIGH     RESPONSE          sentryd malapp[untrusted_app_t] pid 1904675 ||                                                          |
-|                                                                                        ||                                                          |
-|                                                                                        ||                                                          |
-|                                                                                        ||                                                          |
-|                                                                                        ||                                                          |
++- Timeline (worth reading) -------------------------------------------------------------++- Alerts (9 this boot, 9 in the log) ---------------------+
+|    616     6.6s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per || 1626 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   1626    10.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 2347 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   2347    17.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 3479 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   2759    22.9s LOW      ENROL             keyd    gbctl[ui_t] pid 913446: owner       || 4253 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   2978    24.6s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 970791: phone       || 5083 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   2979    24.6s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 213012: cleared by || 5353 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   3479    27.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 6036 HIGH FLOOD R11 [devb_t__run]: over 200 events/s for |
+|   3483    28.1s LOW      ENROL             keyd    gbctl[ui_t] pid 1105959: driver     || 7839 HIGH VAULT_ACCESS_DENIED R04 malapp[untrusted_app_t |
+|   3743    29.8s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1183783: phone      || 7840 HIGH RESPONSE R04 malapp[untrusted_app_t]: L3 kill  |
+|   4253    32.8s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e ||                                                          |
+|   4479    33.9s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1384487: phone wrap ||                                                          |
+|   4735    38.3s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1441831: recovery c ||                                                          |
+|   5083    39.7s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e ||                                                          |
+|   5086    40.1s MEDIUM   WRAPPER_REPLACED  keyd    gbctl[ui_t] pid 1536039: phone wrap ||                                                          |
+|   5345    41.8s MEDIUM   LOGIN_FAIL        keyd    gbctl[ui_t] pid 1605670: phone wrap ||                                                          |
+|   5353    41.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e ||                                                          |
+|   5563    43.5s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1663015: phone      ||                                                          |
+|   5569    43.6s INFO     IGNITION_OFF      keyd    gbctl[ui_t] pid 1703971: every vaul ||                                                          |
+|   6036    46.9s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e ||                                                          |
+|   7501   110.6s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 1871910: phone      ||                                                          |
+|   7729   111.9s MEDIUM   SECPOL_DENY       sentryd bin/sh[untrusted_app_t] pid 1945635 ||                                                          |
+|   7839   113.0s HIGH     VAULT_ACCESS_DENIED vaultd  malapp[untrusted_app_t] pid 19947 ||                                                          |
+|   7840   113.0s HIGH     RESPONSE          sentryd malapp[untrusted_app_t] pid 1994787 ||                                                          |
+|   7921   113.1s MEDIUM   SECPOL_DENY       sentryd proc/boot/malapp[untrusted_app_t] p ||                                                          |
+|   7922   113.1s MEDIUM   SECPOL_DENY       sentryd proc/boot/malapp[untrusted_app_t] p ||                                                          |
 +----------------------------------------------------------------------------------------++----------------------------------------------------------+
- q quit   a show every record   timeline: 5819 routine records hidden
+ q quit   a show every record   timeline: 7906 routine records hidden

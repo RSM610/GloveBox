@@ -21,11 +21,14 @@ PASS driver A logged in with the recovery code
 PASS driver A's new phone replaced the lost one
 PASS the lost phone no longer opens the vault (keyd refuses it)
 PASS the new phone works, and A's data is all there
+PASS driver A's folder is encryption domain 1
+PASS driver B's folder is encryption domain 2
+PASS with the car off, both domains are locked
 PASS driver B's history is not visible to driver A
 PASS the vault disk holds written data (53 nonzero 4096-byte blocks), none of it a marker
 PASS parked car: no driver data on the vault disk (it is encrypted)
 PASS parked car: no driver data on the system disk (logs, state)
-PASS parked car: the keys are on the keystore disk (what a handover must destroy)
+PASS parked car: every key keyd holds is on the keystore disk (what a handover must destroy); the one secret not found is the lost phone's wrapper, from before the replacement
 PASS parked car: none of keyd's stored secrets on the vault disk
 PASS parked car: none of keyd's stored secrets on the system disk
 PASS the dropped program is refused (the app cannot read /data: no disk-driver channel)
@@ -35,6 +38,7 @@ PASS the app cannot pose as the vault
 PASS the app cannot read the keystore disk
 PASS sentryd killed the app (L3)
 PASS the downloaded app crashed and was dumped (the control)
+PASS gbcarve finds the downloaded app's memory in its core on the system disk (the search works there)
 PASS the crash under the navigation app's identity happened
 PASS dumper may not read the navigation app's memory: no core file
 PASS keyd crashed and SLM started a new one
@@ -65,6 +69,7 @@ PASS after handover: none of the old keys on the keystore disk
 PASS after handover: none of the old keys on the vault disk
 PASS after handover: no driver data on the system disk
 PASS after handover: none of the old keys on the system disk
+PASS after handover: none of the old keys on the system disk as hex text either
 PASS the new owner enrols
 PASS the new owner's vault is empty
 PASS a downloaded app cannot connect to the audit log (secpol)
@@ -79,6 +84,6 @@ PASS the log has the drop gap (S6) and the canary miss
 PASS the log has sentryd's lockdown orders for the trace grab (R02) and the drop gap (R12)
 PASS the log shows vaultd took the trace-grab and canary lockdowns
 PASS the log has the erase certificates and the boot-time erase
-PASS the demo's own shell never tripped the flood rule
+PASS sentryd throttled or killed only apps, never the demo's own shell or logins
 PASS the log holds no driver data
 PASS the changed copy fails, naming the record

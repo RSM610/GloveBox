@@ -1,11 +1,12 @@
 
 ==== THE RELEASE IMAGE ====
 The image a car would ship with: the release keyd (no debug export), no attack
-apps, no remote debug agent, and no binary on /data or /tmp may run (noexec).
+apps, no remote debug agent or crash dumper, and no binary on /data or /tmp may run
+(noexec).
 
 Blank disks: gb-mount refuses the unformatted vault partition, so only auditd runs.
 car# pidin -f a_n | grep -E '(auditd|vaultd|keyd|canaryd|sentryd)_t'
-  114707 auditd_t         proc/boot/auditd                                                                 
+  114706 auditd_t         proc/boot/auditd                                                                 
    PASS before provisioning: auditd runs
    PASS before provisioning: vaultd does not start (fail closed)
    PASS before provisioning: keyd does not start
@@ -16,21 +17,55 @@ gb-provision: done; reboot now (shutdown -S reboot)
    PASS provisioning finished
 car# shutdown -S reboot
 car# services
-  114707 auditd_t         proc/boot/auditd                                                                 
-  213010 vaultd_t         proc/boot/vaultd                                                                 
-  213012 keyd_t           proc/boot/keyd                                                                   
-  213013 canaryd_t        proc/boot/canaryd                                                                
-  213014 sentryd_t        proc/boot/sentryd                                                                
+  114706 auditd_t         proc/boot/auditd                                                                 
+  213009 vaultd_t         proc/boot/vaultd                                                                 
+  213011 keyd_t           proc/boot/keyd                                                                   
+  213012 canaryd_t        proc/boot/canaryd                                                                
+  213013 sentryd_t        proc/boot/sentryd                                                                
    PASS after provisioning: all five services run under their own types
-car# mount | grep /data/vault; tail -n 1 /data/glovebox/log/gbmaint.log
+car# mount | grep /data/vault; tail -n 1 /data/glovebox/log/boot/gbmaint.log
 /dev/hd1 on /data/vault type qnx6 
 gbmaint: no erase pending
    PASS the vault is mounted (gb-mount mounts it only with encryption on)
 
+Priorities: procnto caps a thread without the priority ability below 20, under
+sentryd's threads (20-40), which hold it (policy/glovebox.secpol).
+car# pidin -p 1 arg | tail -n 1
+       1 procnto-smp-instr -mr -d 0777 -u 0777 -qt -P 20s 
+   PASS procnto runs with -P 20s
+car# on -p 30 sh -c "pidin -F \"%N %p\" -p \$\$"
+name               prio
+sh                  19r
+   PASS the root shell asks for priority 30 and gets 19
+car# pidin -F "%N %p" | grep sentryd
+sentryd             10r
+sentryd             10r
+sentryd             10r
+sentryd             10r
+sentryd             10r
+sentryd             10r
+sentryd             20r
+sentryd             40f
+sentryd             10f
+sentryd             30f
+sentryd             10r
+sentryd             10r
+   PASS sentryd's reader thread runs at 40 (FIFO)
+
 ==== WHAT IS NOT ON IT ====
-car# pidin -f a | grep -c qconn
+car# pidin -f an | grep -c -e qconn -e dumper
 0
-   PASS no remote debug agent (qconn) runs
+   PASS no remote debug agent (qconn) and no crash dumper run
+car# secpol -t test_t > /dev/null 2>&1; echo "test_t lookup exit $?"
+test_t lookup exit 1
+   PASS the policy has no test type (test_t)
+car# sentryd -b /nonexistent -s /tmp/rc-sentry -f 200 -B 2 2>&1; echo "exit $?"
+sentryd: -B is for test images only (the policy has no test_t)
+exit 2
+   PASS sentryd refuses the test option -B (too few event buffers)
+car# pidin -f a_n | awk "NR > 1 && \$1 != 1 && \$2 == \"-\""; echo "listed"
+listed
+   PASS every process but procnto has a policy type
 car# ls /dev/secpolgenerate 2>&1
 ls: /dev/secpolgenerate: No such file or directory
    PASS no policy learning device
@@ -39,8 +74,8 @@ car# for a in navapp malapp crasher tracegrab flooder fsencrypt; do command -v $
 search done
    PASS the benign app is there (the search works)
    PASS none of the attack apps, nor fsencrypt
-car# ls /data/glovebox/st-keyd/export.list 2>&1
-ls: /data/glovebox/st-keyd/export.list: No such file or directory
+car# for f in /dev/shmem/gb-keyd-export.list /data/glovebox/st-keyd/export.list; do [ -e $f ] && echo "PRESENT $f"; done; echo "looked"
+looked
    PASS keyd writes no debug export
 
 ==== WHAT ROOT CANNOT DO ====
@@ -63,9 +98,9 @@ sh: /data/rc-ls: cannot execute - Permission denied
    PASS it does not run from /data
 
 ==== THE AUDIT LOG ====
-host$ <work>/GloveBox/build/host-cc-none/host/gbverify/gbverify -u rel/audit.log
-OK 2577 records, seq 1 to 2577, key dce61ec2b3893a3d3e165933f285562003f6e3de1027ba559c7dedfce947a3b2 (unpinned: compare it with the car's AUDIT_KEY_INFO)
+host$ <work>/GloveBox/build/host-cc-none/host/gbverify/gbverify -u rel-dec14i/audit.log
+OK 3875 records, seq 1 to 3875, key 91bb86030ad4ed1d6eb2fb4f202beeb3568d2bc8caed61bec8970d66baaeb1f5 (unpinned: compare it with the car's AUDIT_KEY_INFO)
    PASS the audit log verifies whole
    PASS no Glovebox service was refused anything
 
-ALL 19 CHECKS PASSED  (evidence in rel)
+ALL 25 CHECKS PASSED  (evidence in rel-dec14i)

@@ -1,40 +1,40 @@
- GLOVEBOX  VERIFIED 14013 records, seq 1-14013, auditd boot 2   key 709635b0020bde42... pinned
+ GLOVEBOX  VERIFIED 19598 records, seq 1-19598, auditd boot 2   key fde0674a64ca33c1... pinned
 +- Vaults ----------------------------------------------------------------++- Monitor (sentryd) -----------------------------------------------------+
-| State     OPEN for driver 1                                             || Live      HEALTHY, 1 s ago                                              |
-| Owner     driver 1                                                      ||           lockdown off  alerts 0  canary 50.1s  drops 0                 |
+| State     OPEN for driver 1                                             || Live      HEALTHY, 0 s ago                                              |
+| Owner     driver 1                                                      ||           lockdown off  alerts 5  canary 80.2s  drops 0                 |
 | Enrolled  1 driver (1)                                                  || From log  HEALTHY                                                       |
 | Failed    0 logins this boot (2 in the log)                             ||                   this boot  whole log                                  |
-| Erase     done, now epoch 2; 2 certificates                             || Lost/gaps               0/0       45/6                                  |
-| Last      13167 INFO LOGIN_OK gbctl[ui_t]: phone                        || Canary misses             0          1                                  |
+| Erase     done, now epoch 2; 2 certificates                             || Lost/gaps               0/0     1264/8                                  |
+| Last      18496 INFO LOCKDOWN keyd[keyd_t]: cleared by a fresh login    || Canary misses             0          1                                  |
 |                                                                         || L3 kills                  0          2                                  |
 |                                                                         || L4 lockdowns              0          3                                  |
 |                                                                         || Restart limits            0          0                                  |
 +-------------------------------------------------------------------------++-------------------------------------------------------------------------+
-+- Timeline (worth reading) -------------------------------------------------------------++- Alerts (0 this boot, 36 in the log) --------------------+
-|   8925   141.1s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2859046: phone      || 8249 HIGH DROP_GAP R12 drop gap goes on: counter 21 (was |
-|   8926   141.1s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 2170915: cleared b || 8316 HIGH PROC_DEATH R12 sleep[user_root_t]: ended in th |
-|   9022   145.0s HIGH     PROC_DEATH        sentryd canaryd[canaryd_t] pid 213013: Glov || 8317 HIGH PROC_CREATE R12 sh[user_root_t]: started in th |
-|   9096   145.4s MEDIUM   MONITOR_SUSPECT   sentryd 1 period without the canary event;  || 8318 HIGH PROC_DEATH R12 sh[user_root_t]: ended in the d |
-|   9102   145.9s CRITICAL CANARY_MISS       sentryd 2 periods without the canary event; || 8319 HIGH PROC_DEATH R12 sh[user_root_t]: ended in the d |
-|   9103   145.9s CRITICAL RESPONSE          sentryd L4 lockdown sent (alert seq 9102) ( || 8320 HIGH PROC_DEATH R12 sshd-session[user_root_t]: ende |
-|   9105   145.9s HIGH     LOCKDOWN          vaultd  sentryd[sentryd_t] pid 2752546: ord || 8321 HIGH PROC_DEATH R12 sshd-session[user_root_t]: ende |
-|   9160   151.5s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per || 8322 HIGH DROP_GAP R12 drop gap goes on: counter 25 (was |
-|   9467   158.4s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 2170915: cleared b || 8459 HIGH PROC_CREATE R12 sshd[ssh_t]: started in the dr |
-|   9468   158.4s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 2994214: phone      || 8460 HIGH PROC_CREATE R12 sshd-session[ssh_t]: started i |
-|   9661   162.6s MEDIUM   DRIVER_REMOVED    keyd    gbctl[ui_t] pid 3051558: wrappers e || 8461 HIGH PROC_DEATH R12 sshd-session[ssh_t]: ended in t |
-|   9662   162.6s HIGH     ERASE_CERT        vaultd  auditd[auditd_t]: erase certificate || 8462 HIGH PROC_CREATE R12 sshd-session[user_root_t]: sta |
-|   9844   164.0s HIGH     ERASE_CERT        vaultd  auditd[auditd_t]: erase certificate || 8463 HIGH PROC_CREATE R12 sshd-session[user_root_t]: sta |
-|   9854   164.2s HIGH     HANDOVER          keyd    gbctl[ui_t] pid 3108903: erase pend || 8464 HIGH PROC_CREATE R12 sh[user_root_t]: started in th |
-|  10966   167.0s HIGH     PROC_DEATH        sentryd canaryd[canaryd_t] pid 2932769: Glo || 8465 HIGH DROP_GAP R12 drop gap goes on: counter 33 (was |
-|  10968   167.1s HIGH     PROC_DEATH        sentryd keyd[keyd_t] pid 2170915: Glovebox  || 8466 HIGH SECPOL_DENY R10 proc/boot/flooder[untrusted_ap |
-| ---- boot 2 -------------------------------------------------------------------------- || 8467 HIGH RESPONSE R10 proc/boot/flooder[untrusted_app_t |
-|  10977     2.8s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 2, af || 8494 HIGH PROC_DEATH R12 sh[user_root_t]: ended in the d |
-|  10978     2.9s HIGH     ERASE_DONE        gbmaint gbmaint[gbmaint_t]: boot-time erase || 8495 HIGH PROC_CREATE R12 sh[user_root_t]: started in th |
-|  10979     2.9s INFO     SELF_LOCK         vaultd  start: every vault locked until the || 8497 HIGH DROP_GAP R12 drop gap goes on: counter 45 (was |
-|  11131     8.1s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per || 9022 HIGH PROC_DEATH R09 canaryd[canaryd_t]: Glovebox se |
-|  13088    40.4s LOW      ENROL             keyd    gbctl[ui_t] pid 888872: owner       || 9102 CRITICAL CANARY_MISS R13 2 periods without the cana |
-|  13166    40.6s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 344085: cleared by || 9103 CRITICAL RESPONSE R13 L4 lockdown sent (alert seq 9 |
-|  13167    40.6s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 925734: phone       || 10966 HIGH PROC_DEATH R09 canaryd[canaryd_t]: Glovebox s |
-|  13393    44.9s MEDIUM   SECPOL_DENY       sentryd proc/boot/spoofprobe[untrusted_app_ || 10968 HIGH PROC_DEATH R09 keyd[keyd_t]: Glovebox service |
++- Timeline (worth reading) -------------------------------------------------------------++- Alerts (5 this boot, 59 in the log) --------------------+
+|  13367   225.7s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 2297891: cleared b || 11883 HIGH PROC_CREATE R12 sshd-session[user_root_t]: st |
+|  13368   225.7s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 3121190: phone      || 11884 HIGH PROC_CREATE R12 sshd-session[user_root_t]: st |
+|  13660   231.6s MEDIUM   DRIVER_REMOVED    keyd    gbctl[ui_t] pid 3178535: wrappers e || 11885 HIGH PROC_CREATE R12 sh[user_root_t]: started in t |
+|  13661   231.6s HIGH     ERASE_CERT        vaultd  auditd[auditd_t]: erase certificate || 11957 HIGH SECPOL_DENY R10 proc/boot/flooder[untrusted_a |
+|  13686   232.3s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 11958 HIGH RESPONSE R10 proc/boot/flooder[untrusted_app_ |
+|  13874   233.3s HIGH     ERASE_CERT        vaultd  auditd[auditd_t]: erase certificate || 11962 HIGH PROC_DEATH R12 sh[user_root_t]: ended in the  |
+|  13887   233.8s HIGH     HANDOVER          keyd    gbctl[ui_t] pid 3235879: erase pend || 11963 HIGH PROC_CREATE R12 sh[user_root_t]: started in t |
+|  13954   234.3s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 12004 HIGH DROP_GAP R12 drop gap goes on: counter 1264 ( |
+|  14588   236.8s HIGH     FLOOD             sentryd [user_root_t] pid 3461143: over 200 || 12005 HIGH FLOOD R11 [devb_t__run]: over 200 events/s fo |
+|  15154   239.8s HIGH     PROC_DEATH        sentryd canaryd[canaryd_t] pid 3059745: Glo || 12017 HIGH FLOOD R12 [devb_t__run]: flooder: 1181 events |
+|  15159   239.9s HIGH     PROC_DEATH        sentryd keyd[keyd_t] pid 2297891: Glovebox  || 12018 HIGH RESPONSE R12 [devb_t__run]: L2 throttle not t |
+| ---- boot 2 -------------------------------------------------------------------------- || 12783 HIGH PROC_DEATH R09 canaryd[canaryd_t]: Glovebox s |
+|  15171     5.9s INFO     AUDIT_START       auditd  auditd[auditd_t]: start: boot 2, af || 12834 CRITICAL CANARY_MISS R13 2 periods without the can |
+|  15172     5.9s HIGH     ERASE_DONE        gbmaint gbmaint[gbmaint_t]: boot-time erase || 12835 CRITICAL RESPONSE R13 L4 lockdown sent (alert seq  |
+|  15173     6.1s INFO     SELF_LOCK         vaultd  start: every vault locked until the || 12845 HIGH FLOOD R11 [devb_t__run]: over 200 events/s fo |
+|  16218    10.8s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 13686 HIGH FLOOD R11 [devb_t__run]: over 200 events/s fo |
+|  16231    11.2s LOW      MONITOR_RECOVERED sentryd monitor healthy after 10 canary per || 13954 HIGH FLOOD R11 [devb_t__run]: over 200 events/s fo |
+|  17016    17.7s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 14588 HIGH FLOOD R11 [user_root_t]: over 200 events/s fo |
+|  18395    64.9s LOW      ENROL             keyd    gbctl[ui_t] pid 888872: owner       || 15154 HIGH PROC_DEATH R09 canaryd[canaryd_t]: Glovebox s |
+|  18492    65.4s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 15159 HIGH PROC_DEATH R09 keyd[keyd_t]: Glovebox service |
+|  18495    65.4s INFO     LOGIN_OK          keyd    gbctl[ui_t] pid 925735: phone       || 16218 HIGH FLOOD R11 [devb_t__run]: over 200 events/s fo |
+|  18496    65.4s INFO     LOCKDOWN          vaultd  keyd[keyd_t] pid 385045: cleared by || 17016 HIGH FLOOD R11 [devb_t__run]: over 200 events/s fo |
+|  18854    71.6s MEDIUM   SECPOL_DENY       sentryd proc/boot/spoofprobe[untrusted_app_ || 18492 HIGH FLOOD R11 [devb_t__run]: over 200 events/s fo |
+|  19071    73.4s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 19071 HIGH FLOOD R11 [devb_t__run]: over 200 events/s fo |
+|  19403    75.4s HIGH     FLOOD             sentryd [devb_t__run] pid 53253: over 200 e || 19403 HIGH FLOOD R11 [devb_t__run]: over 200 events/s fo |
 +----------------------------------------------------------------------------------------++----------------------------------------------------------+
- q quit   a show every record   timeline: 13930 routine records hidden
+ q quit   a show every record   timeline: 19489 routine records hidden

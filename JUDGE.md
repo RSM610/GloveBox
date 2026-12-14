@@ -30,7 +30,7 @@ Host tools (Linux, no QNX needed): **gbverify** checks a copy of the audit log, 
 
 ## What the demo proves
 
-`demo/demo.sh` runs the whole story on the QEMU test image. What each chapter claims is a scripted PASS/FAIL check, and the evidence is saved. In the run in [evidence/demo-run/](evidence/demo-run/checks.txt), **84 of 84 checks passed**.
+`demo/demo.sh` runs the whole story on the QEMU test image. What each chapter claims is a scripted PASS/FAIL check, and the evidence is saved. In the run in [evidence/demo-run/](evidence/demo-run/checks.txt), **89 of 89 checks passed**.
 
 | Chapter | What happens | Shown by |
 |---|---|---|
@@ -55,14 +55,14 @@ Host tools (Linux, no QNX needed): **gbverify** checks a copy of the audit log, 
 make -f host.mk test        # every unit test, warnings as errors
 make -f host.mk tools       # gbverify, gbcarve, gbconsole
 build/host-cc-none/host/gbverify/gbverify \
-    -f 709635b0020bde424262c33bd0f2e919518890e7e5d6c9f7d514a0a44694fc66 evidence/demo-run/audit.log
+    -f fde0674a64ca33c1e122829b6e1e34eb09096b51d6a9f0cfaa84b8ef778067c7 evidence/demo-run/audit.log
 ```
 
-The last command verifies the demo car's audit log, all 14,098 records. To see the same log in the console, run gbconsole with the same `-f` fingerprint:
+The last command verifies the demo car's audit log, all 19,846 records. To see the same log in the console, run gbconsole with the same `-f` fingerprint:
 
 ```sh
 build/host-cc-none/host/gbconsole/gbconsole \
-    -f 709635b0020bde424262c33bd0f2e919518890e7e5d6c9f7d514a0a44694fc66 evidence/demo-run/audit.log
+    -f fde0674a64ca33c1e122829b6e1e34eb09096b51d6a9f0cfaa84b8ef778067c7 evidence/demo-run/audit.log
 ```
 
 **The full demo (QNX SDP 8.0 needed).** No prebuilt image is published. [CODELAB.md](CODELAB.md) builds both guests step by step; then run (about 6 minutes unattended):
@@ -76,11 +76,11 @@ Leave out `-y` to step through it with Enter. `demo/README.md` has the details.
 **Quality gates, from the repository:**
 
 - Host unit tests under gcc (warnings as errors) and clang with AddressSanitizer and UBSan.
-- Line coverage of about 94% of the portable code (gate 80%; 93.91% with Fedora 44's gcc, and the figure moves a little with the compiler). The entry points and QNX-only files (`*_main.c`, `main.c`, `*_qnx.c`, about 3,680 of 15,900 lines) are not in it. The QNX ones are exercised by the demo on QNX; the host tools' `main.c` files are run by the demo on the host.
+- Line coverage of about 94% of the portable code (gate 80%; 93.97% with Fedora 44's gcc, and the figure moves a little with the compiler). The entry points and QNX-only files (`*_main.c`, `main.c`, `*_qnx.c`, about 3,700 of 16,000 lines) are not in it. The QNX ones are exercised by the demo on QNX; the host tools' `main.c` files are run by the demo on the host.
 - QNX binaries built with warnings as errors, `_FORTIFY_SOURCE=2`, the stack protector, PIE, and full RELRO (`-z relro -z now`), set in each `.mk` file. Each run's `build-info.txt` reads them back from every binary with `readelf`.
 - libFuzzer targets for the wire codec, the access checks, the audit log format and the crypto layer.
 - A trace check that every required test ID has a passing test.
-- 14 of the 18 unit-test suites also run on the QNX target, under the secure test policy (`policy/learn-tests.sh`; the other 4 are the host tools and gbsvc, which is linked into the QNX services but has host tests only). The last run, 358 tests and 0 failures, is in `evidence/qnx-unit-tests.txt`.
+- 14 of the 18 unit-test suites also run on the QNX target, under the secure test policy (`policy/learn-tests.sh`; the other 4 are the host tools and gbsvc, which is linked into the QNX services but has host tests only). The last run, 363 tests and 0 failures, is in `evidence/qnx-unit-tests.txt`.
 
 ## Test image and release image
 
@@ -89,7 +89,7 @@ The demo runs on a **test image**. Two things make it a test image, and both exi
 - The root shell may start programs under any Glovebox type (the services', the UI's and the apps') and as the services' and the apps' users (`on -T … -u …`). The script uses this to drive logins and attacks over ssh, to restart sentryd with a test option in S6, and in S7 to run the spoofprobe attack client as keyd (`keyd_t`, UID 112).
 - keyd writes its keys to a debug list, so gbcarve can show the keys on the keystore disk before a handover and gone after it. This code is compiled only into test builds.
 
-The **release image** has neither. Its keyd contains no export code, it has no attack apps and no policy-learning tool, its policy has no test type, and neither qconn nor the crash dumper is started (the qconn binary is in the image, but started by hand as root it does not stay up). On both images procnto keeps a thread without the priority ability below 20, so no app can run above sentryd's threads (20 to 40). `/data` is mounted `noexec`, so no binary dropped there runs, whoever starts it. [CODELAB.md](CODELAB.md) Part 6 builds it, and `demo/release-check.sh` checks it: **19 of 19 checks passed** (`evidence/release-image/`; notes in `image/README.md`, "Release build"). On it, the root shell cannot act as the UI or an app. That is why the scenarios are not driven on it, and why the forensic results (S2, S4, the handover) are shown on the test image only.
+The **release image** has neither. Its keyd contains no export code, it has no attack apps and no policy-learning tool, its policy has no test type, and neither qconn nor the crash dumper is started (the qconn binary is in the image, but started by hand as root it does not stay up). On both images procnto keeps a thread without the priority ability below 20, so no app can run above sentryd's threads (20 to 40). `/data` is mounted `noexec`, so no binary dropped there runs, whoever starts it. [CODELAB.md](CODELAB.md) Part 6 builds it, and `demo/release-check.sh` checks it: **25 of 25 checks passed** (`evidence/release-image/`; notes in `image/README.md`, "Release build"). On it, the root shell cannot act as the UI or an app. That is why the scenarios are not driven on it, and why the forensic results (S2, S4, the handover) are shown on the test image only.
 
 ## Limits, stated plainly
 
@@ -99,7 +99,7 @@ The **release image** has neither. Its keyd contains no export code, it has no a
 - **Crash dumps:** on the test image, QNX's dumper may write a core file for downloaded apps (UID 123). It may not read the apps that get driver data, or the Glovebox services. The release image does not start the dumper.
 - **What stops a dropped program.** On the release image, `noexec` on `/data`. Pathtrust alone does not stop an app: on the test image, where `/data` keeps exec for the unit tests, the app's shell cannot read `/data` at all (it has no channel to the disk driver), but an app that starts a dropped binary itself with `posix_spawn` runs it. On the release image a root shell can still run a script by naming its interpreter (`sh /data/x`), or remount `/data` with exec; root keeps its mount rights.
 - **R03 and R07 do not fire on QNX.** They are unit-tested only. The attacks they look for are refused in S3, but sentryd never sees them as path or exec refusals. An app's fake-vault attach is refused for the `pathspace` ability, and libsecpolev reports it only as an ability denial, with no path: R01 logs it as MEDIUM `ability pathspace denied` (seen with `secpolmonitor` on Dec 12), and the path rule R03 (HIGH, L3) is never reached. In the demo runs that record does not survive the rate cap (next item): the saved log has no `pathspace` line (`grep -c pathspace evidence/demo-run/audit-records.txt` prints 0). The kernel emitted no `untrusted_exec` denial in any test.
-- **An attacker's MEDIUM refusals can be rate-capped.** sentryd keeps at most ten MEDIUM-or-lower records a second per source; past that it writes one "N records suppressed" line (`svc/sentryd/README.md`). In the saved S3 run every one of malapp's MEDIUM-or-lower records (its refused attach, connects and raw-disk read) was folded into two such lines; only the R04 vault denial and the L3 kill name malapp. To see them, take the pid from `grep 'proc="malapp".*L3 kill' evidence/demo-run/audit-records.txt` and grep for `pid=<that pid>` (with a space after it), leaving out the INFO lines. The connect refusal behind `gbctl`-as-root's `eperm` can be folded the same way. The kept record of the kill (R04) and every higher-severity event are never capped.
+- **An attacker's MEDIUM refusals can be rate-capped.** sentryd keeps at most ten MEDIUM-or-lower records a second per source; past that it writes one "N records suppressed" line (`svc/sentryd/README.md`). In the saved S3 run most of malapp's MEDIUM-or-lower records (its refused attach, connects and raw-disk read) were folded into two such lines (10 and 12 records); two of its refused connects were kept (`ability channel_connect denied`, under the name `proc/boot/malapp`). Only the R04 vault denial and the L3 kill name it `malapp`. To see them, take the pid from `grep 'proc="malapp".*L3 kill' evidence/demo-run/audit-records.txt` and grep for `pid=<that pid>` (with a space after it), leaving out the INFO lines. The connect refusal behind `gbctl`-as-root's `eperm` can be folded the same way. The kept record of the kill (R04) and every higher-severity event are never capped.
 - **The forensic carves' positive controls.** The searches that must find nothing (S2, S4, the handover) are paired with searches that must find something: on the system disk, S4's downloadable app's core holds `GBDEMO-APPMEM` and the carve finds it; on the keystore disk, S2 finds every key keyd holds; on a plain head unit, the baseline finds all four driver markers. `GBDEMO-APPMEM` is left out of `markers.lst`, so it never counts as driver data.
 - **Scenario numbering:** the canary chapter has no scenario number of its own.
 - **A compromised keyd or vaultd can still lie in its own name.** S7 shows it cannot claim another source, write an auditd-only event or forge the seal. It can still write, as itself, any of the events it normally reports (enrolments, logins, lockdowns and the rest, `lib/gbrm`) with details it makes up: auditd checks who sends a record and which types that sender may send, not that the event happened.
